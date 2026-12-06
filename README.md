@@ -66,7 +66,8 @@ Dica: no celular, use "Adicionar à tela inicial" pra abrir como app.
 
 | Arquivo | O que é |
 | --- | --- |
-| `index.html`, `styles.css` | página e visual |
+| `index.html`, `styles.css` | página e visual (post-its numa mesa; escuro por padrão, claro se o celular estiver no modo claro) |
+| `DESIGN.md` | cores, fontes e os motivos de cada escolha |
 | `app.js` | telas e fluxo do jogo (anfitrião e jogadores) |
 | `rules.js` | regras sem tela: contagem de votos, palpite, resultado, placar e prêmios |
 | `net.js` | conexão em tempo real e criptografia |
@@ -75,7 +76,7 @@ Dica: no celular, use "Adicionar à tela inicial" pra abrir como app.
 | `manifest.webmanifest`, `sw.js`, `icons/` | instalar como app no celular |
 | `vendor/` | [MQTT.js](https://github.com/mqttjs/MQTT.js) e [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) |
 | `fonts/` | Shantell Sans e Atkinson Hyperlegible Next (licença OFL) |
-| `tests/` | servidor local e testes (`words.mjs` das palavras, `rules.mjs` das regras e dos pares, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
+| `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
 | `tools/make-icons.mjs` | gera os ícones |
 
 ## Rodar e testar no computador

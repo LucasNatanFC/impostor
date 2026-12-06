@@ -52,6 +52,22 @@ const voteLimit = (r) => Math.max(1, r?.imps ?? r?.impostors?.length ?? 1);
 const brokerUrl = (b) => (typeof b === 'number' ? (BROKERS[b] ?? BROKERS[0]) : b);
 const nameIn = (players, id) => players.find((p) => p.id === id)?.name ?? 'alguém';
 
+// Cor de cada jogador (bolinha ao lado do nome): índice 0–7, escolhido quando a pessoa entra.
+const PLAYER_COLORS = 8;
+function colorOf(players, id) {
+  const c = players.find((p) => p.id === id)?.c;
+  return Number.isInteger(c) ? c % PLAYER_COLORS : null;
+}
+const pcStyle = (c) => (c === null || c === undefined ? '' : ` style="--pc: var(--p${c})"`);
+const pcOf = (players, id) => pcStyle(colorOf(players, id));
+const pcClass = (players, id) => (colorOf(players, id) === null ? '' : ' has-pc');
+
+function nextColor(players) {
+  const used = new Set(players.map((p) => p.c).filter(Number.isInteger));
+  for (let i = 0; i < PLAYER_COLORS; i++) if (!used.has(i)) return i;
+  return players.length % PLAYER_COLORS;
+}
+
 // Vibra só depois de a pessoa ter tocado na tela (antes disso o navegador bloqueia e reclama).
 const buzz = (ms) => {
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
@@ -120,7 +136,7 @@ async function hostCreate(name) {
     name,
     kp,
     seq: 0,
-    players: [{ id, name, pub: kp.pub, on: true }],
+    players: [{ id, name, pub: kp.pub, on: true, c: 0 }],
     kicked: [],
     settings: { cat: ALL.id, level: DEFAULT_LEVEL, impostors: 1, hint: true, similar: false },
     used: [],
@@ -177,6 +193,7 @@ async function publishState() {
   const H = S.host;
   if (!H || !net) return;
   H.seq += 1;
+  for (const p of H.players) if (!Number.isInteger(p.c)) p.c = nextColor(H.players); // salas antigas
   saveHost();
   const r = H.round;
   const state = {
@@ -184,7 +201,7 @@ async function publishState() {
     seq: H.seq,
     hs: session,
     host: { id: H.id, name: H.name, pub: H.kp.pub },
-    players: H.players.map((p) => ({ id: p.id, name: p.name, on: p.id === H.id || p.on })),
+    players: H.players.map((p) => ({ id: p.id, name: p.name, on: p.id === H.id || p.on, c: p.c })),
     kicked: H.kicked,
     cat: H.settings.cat,
     level: levelOf(H.settings.level),
@@ -272,7 +289,7 @@ async function hostOnMessage(topic, text) {
     const name = cleanName(m.name) || 'Jogador';
     let p = H.players.find((x) => x.id === m.id);
     if (p) Object.assign(p, { name, pub: m.pub, on: true, cid: m.cid });
-    else H.players.push((p = { id: m.id, name, pub: m.pub, on: true, cid: m.cid }));
+    else H.players.push((p = { id: m.id, name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
     H.names ??= {};
     H.names[m.id] = name;
     saveHost();
@@ -630,7 +647,7 @@ function scoreFor(H) {
   const ids = new Set([...here, ...Object.keys(total)]);
   const rows = [...ids]
     .filter((id) => here.has(id) || total[id])
-    .map((id) => ({ id, name: nameOf(id), pts: total[id] || 0, delta: delta[id] || 0 }))
+    .map((id) => ({ id, name: nameOf(id), pts: total[id] || 0, delta: delta[id] || 0, c: colorOf(H.players, id) }))
     .sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name, 'pt-BR'));
   const aw = awards(stats).map((a) => ({ title: a.title, desc: a.desc, names: a.ids.map(nameOf) }));
   return { rounds: all.length, rows, awards: aw };
@@ -1077,8 +1094,12 @@ function viewHome() {
   return `
   <section class="screen screen--home">
     <div class="hero">
-      <div class="paper tilt-l">
-        <div class="slip slip--logo"><span class="logo">Impostor<span class="logo-q">?</span></span></div>
+      <h1 class="logo">Impostor<span class="logo-q">?</span></h1>
+      <div class="deck" aria-hidden="true">
+        <span class="deal" style="--i: 0">Pizza</span>
+        <span class="deal" style="--i: 1">Pizza</span>
+        <span class="deal deal--odd" style="--i: 3">?</span>
+        <span class="deal" style="--i: 2">Pizza</span>
       </div>
       <p class="tagline">Todo mundo recebe a mesma palavra. Menos&nbsp;um.</p>
     </div>
@@ -1096,7 +1117,7 @@ function viewJoin() {
   const v = S.view;
   const names = (v?.players || []).map((p) => p.name);
   const slip = v?.host?.name
-    ? `<span class="slip-big">${esc(v.host.name)}</span><span class="slip-small">chamou você pra roda</span>`
+    ? `<span class="slip-big" data-fit>${esc(v.host.name)}</span><span class="slip-small">chamou você pra roda</span>`
     : `<span class="slip-small">Procurando a sala…</span>`;
   return `
   <section class="screen screen--home">
@@ -1133,7 +1154,7 @@ function rosterSlip(players, myId, canKick) {
     const tags = me
       ? '<span class="tag">você</span>'
       : `${p.on ? '' : '<span class="tag">sem conexão</span>'}${canKick ? `<button class="x" type="button" data-act="kick" data-id="${esc(p.id)}" aria-label="Tirar ${esc(p.name)} da roda">tirar</button>` : ''}`;
-    return `<li class="${p.on || me ? '' : 'is-off'}"><span class="dot" aria-hidden="true"></span><span class="nm">${esc(p.name)}</span>${tags}</li>`;
+    return `<li class="${p.on || me ? '' : 'is-off'}"${pcStyle(p.c)}><span class="dot" aria-hidden="true"></span><span class="nm">${esc(p.name)}</span>${tags}</li>`;
   });
   return `<div class="paper"><ul class="slip slip--list" aria-label="Pessoas na roda">${items.join('')}</ul></div>`;
 }
@@ -1237,7 +1258,7 @@ function judgeFace(card, players) {
   const multi = (card.impostors || []).length > 1;
   return `<span class="face face--judge">
        <span class="face-label">A palavra</span>
-       <span class="word">${esc(card.word)}</span>
+       <span class="word" data-fit>${esc(card.word)}</span>
        <span class="judge-imp">${multi ? 'Impostores' : 'Impostor'}: <span data-judge-imps>${esc(names)}</span></span>
        ${card.impWord ? `<span class="judge-impword">com a palavra <span data-judge-impword>${esc(card.impWord)}</span></span>` : ''}
      </span>`;
@@ -1254,14 +1275,14 @@ function secretSlip(card, n, players) {
   if (judge) face = judgeFace(card, players);
   else if (card.role === 'impostor') {
     face = `<span class="face face--imp">
-         <span class="imp">${card.multi ? 'Você é um dos impostores' : 'Você é o impostor'}</span>
+         <span class="imp" data-fit>${card.multi ? 'Você é um dos impostores' : 'Você é o impostor'}</span>
          ${card.hint ? `<span class="hint">Tema: ${esc(card.hint)}</span>` : ''}
          <span class="face-note">Descubra a palavra sem se entregar.</span>
        </span>`;
   } else {
     face = `<span class="face face--word">
          <span class="face-label">Sua palavra</span>
-         <span class="word">${esc(card.word)}</span>
+         <span class="word" data-fit>${esc(card.word)}</span>
        </span>`;
   }
   const sub = judge ? 'a palavra e quem é o impostor' : `sua palavra da rodada ${n}`;
@@ -1310,8 +1331,8 @@ function miniSlip(card, players) {
   const judge = card.role === 'judge';
   let face;
   if (judge) face = judgeFace(card, players);
-  else if (card.role === 'impostor') face = `<span class="face face--imp"><span class="imp">${card.multi ? 'Você é um dos impostores' : 'Você é o impostor'}</span></span>`;
-  else face = `<span class="face face--word"><span class="word">${esc(card.word)}</span></span>`;
+  else if (card.role === 'impostor') face = `<span class="face face--imp"><span class="imp" data-fit>${card.multi ? 'Você é um dos impostores' : 'Você é o impostor'}</span></span>`;
+  else face = `<span class="face face--word"><span class="word" data-fit>${esc(card.word)}</span></span>`;
   const label = judge ? 'Segure pra lembrar a palavra e o impostor' : 'Segure pra lembrar sua palavra';
   return `<div class="paper"><button type="button" class="slip slip--secret slip--mini${judge ? ' slip--mini-judge' : ''}" data-slip aria-pressed="false" aria-label="${label}">
     <span class="cover"><span class="cover-main">${label}</span></span>
@@ -1344,7 +1365,7 @@ function viewVote(isHost) {
 
   const ballot = iJudge
     ? `<div class="paper"><div class="slip slip--judge">
-         <span class="slip-big">Você é o juiz</span>
+         <span class="slip-big" data-fit>Você é o juiz</span>
          <span class="slip-small" data-judge-novote>Nesta rodada você não vota. Só acompanha.</span>
        </div></div>
        <p class="muted" data-progress>${progress}</p>`
@@ -1354,7 +1375,7 @@ function viewVote(isHost) {
            ${options.map((id) => {
              const on = mine.includes(id);
              const off = full && !on; // já circulou o máximo: só dá pra desmarcar
-             return `<li><button type="button" class="vote-opt" role="${multi ? 'checkbox' : 'radio'}" aria-checked="${on}"${off ? ' aria-disabled="true"' : ''} data-act="vote" data-id="${esc(id)}"><span class="nm">${esc(nameIn(players, id))}</span></button></li>`;
+             return `<li><button type="button" class="vote-opt${pcClass(players, id)}"${pcOf(players, id)} role="${multi ? 'checkbox' : 'radio'}" aria-checked="${on}"${off ? ' aria-disabled="true"' : ''} data-act="vote" data-id="${esc(id)}"><span class="nm">${esc(nameIn(players, id))}</span></button></li>`;
            }).join('')}
          </ul>
        </div></div>
@@ -1383,7 +1404,7 @@ function viewVote(isHost) {
 function tallySlip(r, t, players, myId) {
   const who = (id) => (id === myId ? 'você' : nameIn(players, id));
   const lines = t.rows.map(({ target, voters }) => `
-      <li class="tally-row"><span class="nm${r.impostors.includes(target) ? ' is-imp' : ''}">${esc(nameIn(players, target))}${target === myId ? ' (você)' : ''}</span><span class="n-votes">${voters.length} ${voters.length === 1 ? 'voto' : 'votos'}</span></li>
+      <li class="tally-row${pcClass(players, target)}"${pcOf(players, target)}><span class="nm${r.impostors.includes(target) ? ' is-imp' : ''}">${esc(nameIn(players, target))}${target === myId ? ' (você)' : ''}</span><span class="n-votes">${voters.length} ${voters.length === 1 ? 'voto' : 'votos'}</span></li>
       <li class="tally-by"><span>de ${esc(joinNames(voters.map(who)))}</span></li>`).join('');
   return `
     <section>
@@ -1395,7 +1416,7 @@ function tallySlip(r, t, players, myId) {
 // Placar: quem tem quantos pontos (e quanto ganhou nesta rodada, na revelação).
 function scoreSlip(score, myId, { delta = false, plain = false } = {}) {
   const rows = score.rows.map((x) => `
-      <li class="score-row${x.id === myId ? ' is-me' : ''}"><span class="nm">${esc(x.name)}${x.id === myId ? ' (você)' : ''}</span>${delta && x.delta ? `<span class="delta">+${x.delta}</span>` : ''}<span class="pts">${x.pts} ${x.pts === 1 ? 'pt' : 'pts'}</span></li>`).join('');
+      <li class="score-row${x.id === myId ? ' is-me' : ''}${Number.isInteger(x.c) ? ' has-pc' : ''}"${pcStyle(x.c)}><span class="nm">${esc(x.name)}${x.id === myId ? ' (você)' : ''}</span>${delta && x.delta ? `<span class="delta">+${x.delta}</span>` : ''}<span class="pts">${x.pts} ${x.pts === 1 ? 'pt' : 'pts'}</span></li>`).join('');
   if (plain) return `<ol class="score-list" data-score>${rows}</ol>`;
   return `<div class="paper"><ol class="slip slip--list slip--score" data-score>${rows}</ol></div>`;
 }
@@ -1427,7 +1448,7 @@ function impostorSlip(r, players, myId) {
   const names = r.impostors.map((id) => (id === myId ? 'você' : nameIn(players, id)));
   return `<div class="paper tilt-r drop"><div class="slip slip--reveal">
       <span class="face-label">${r.impostors.length > 1 ? 'Os impostores eram' : 'O impostor era'}</span>
-      <span class="reveal-name" data-impostors>${esc(joinNames(names))}</span>
+      <span class="reveal-name" data-impostors data-fit>${esc(joinNames(names))}</span>
     </div></div>`;
 }
 
@@ -1461,7 +1482,7 @@ function viewGuess(isHost) {
   } else {
     const lines = guessers.map((id) => {
       const done = !waiting.includes(id);
-      return `<li class="${done ? '' : 'is-off'}"><span class="dot" aria-hidden="true"></span><span class="nm">${esc(id === myId ? 'Você' : nameOf(id))}</span><span class="tag">${done ? 'já chutou' : 'pensando…'}</span></li>`;
+      return `<li class="${done ? '' : 'is-off'}"${pcOf(players, id)}><span class="dot" aria-hidden="true"></span><span class="nm">${esc(id === myId ? 'Você' : nameOf(id))}</span><span class="tag">${done ? 'já chutou' : 'pensando…'}</span></li>`;
     }).join('');
     body = `${myGuess ? `<p class="lead" data-my-guess>Seu palpite: “${esc(myGuess)}”.</p>` : ''}
       <div class="paper"><ul class="slip slip--list" data-guessers aria-label="Quem vai chutar">${lines}</ul></div>
@@ -1499,7 +1520,7 @@ function guessesBlock(r, o, players, myId, decider) {
            <button class="chip chip--mini" type="button" data-act="rule" data-id="${esc(id)}" data-ok="0" aria-pressed="${!right}">Não valeu</button>
          </li>`
       : '';
-    return `<li class="guess-row" data-guess="${esc(id)}"><span class="nm">${esc(name)}</span><span class="guess-text">${g ? `“${esc(g.text)}”` : 'não chutou'}</span>${g ? `<span class="tag ${right ? 'is-right' : 'is-wrong'}">${right ? 'acertou' : 'errou'}</span>` : ''}</li>${rule}`;
+    return `<li class="guess-row${pcClass(players, id)}"${pcOf(players, id)} data-guess="${esc(id)}"><span class="nm">${esc(name)}</span><span class="guess-text">${g ? `“${esc(g.text)}”` : 'não chutou'}</span>${g ? `<span class="tag ${right ? 'is-right' : 'is-wrong'}">${right ? 'acertou' : 'errou'}</span>` : ''}</li>${rule}`;
   }).join('');
   return `
     <section>
@@ -1518,7 +1539,7 @@ function tipsBlock(r, players, myId, isHost) {
     <section>
       <h2 class="section-title">Quem deu a melhor dica?</h2>
       <div class="chips" role="group" aria-label="Melhor dica" data-tips>
-        ${options.map((id) => `<button class="chip" type="button" data-act="tip" data-id="${esc(id)}" aria-pressed="${mine === id}">${esc(nameIn(players, id))}</button>`).join('')}
+        ${options.map((id) => `<button class="chip${pcClass(players, id)}"${pcOf(players, id)} type="button" data-act="tip" data-id="${esc(id)}" aria-pressed="${mine === id}">${esc(nameIn(players, id))}</button>`).join('')}
       </div>
       <p class="row-sub note">Vale ${POINTS.tip} ponto no placar pro mais votado. Toque de novo pra desfazer.</p>
     </section>`;
@@ -1543,7 +1564,7 @@ function viewReveal(isHost) {
     ${impostorSlip(r, players, myId)}
     <div class="paper tilt-l drop drop--late"><div class="slip">
       <span class="face-label">${r.similar ? 'A palavra da roda era' : 'A palavra era'}</span>
-      <span class="word" data-word>${esc(r.word)}</span>
+      <span class="word" data-word data-fit>${esc(r.word)}</span>
       ${r.similar && r.impWord ? `<span class="slip-small imp-word">${multi ? 'os impostores tinham' : 'o impostor tinha'} <span data-imp-word>${esc(r.impWord)}</span></span>` : ''}
       ${r.judge ? `<span class="slip-small" data-chosen-by>escolhida por ${esc(r.judge === myId ? 'você' : nameOf(r.judge))}</span>` : ''}
     </div></div>
@@ -1579,7 +1600,7 @@ function viewChoosing(isHost) {
     <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
     <div class="paper tilt-r"><div class="slip slip--judge">
       <span class="face-label">Juiz da rodada</span>
-      <span class="slip-big" data-judge>${esc(judge?.name ?? 'alguém')}</span>
+      <span class="slip-big" data-judge data-fit>${esc(judge?.name ?? 'alguém')}</span>
       <span class="slip-small">está escolhendo a palavra…</span>
     </div></div>
     <p class="muted">${note}</p>
@@ -1625,7 +1646,7 @@ function viewJudgePick(isHost, r) {
   <section class="screen screen--judge" data-round="${r.n}">
     <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
     <div class="paper tilt-l"><div class="slip slip--judge">
-      <span class="slip-big">Você é o juiz</span>
+      <span class="slip-big" data-fit>Você é o juiz</span>
       <span class="slip-small">desta rodada</span>
     </div></div>
     <p class="muted">${similar ? 'Escreva a palavra da roda e uma parecida pro impostor.' : 'Escreva a palavra da rodada.'} Você fica de fora: não recebe palavra nem vota, mas vai saber quem é o impostor.</p>
@@ -1656,7 +1677,7 @@ function viewMessage(title, body, primary, secondary) {
   return `
   <section class="screen screen--msg">
     <div class="paper tilt-l"><div class="slip slip--msg">
-      <span class="slip-big">${title}</span>
+      <span class="slip-big" data-fit>${title}</span>
       ${body ? `<span class="slip-small">${body}</span>` : ''}
     </div></div>
     <div class="actions">
@@ -1736,9 +1757,29 @@ function render() {
     }
     if (key !== lastKey) window.scrollTo(0, 0);
     lastKey = key;
+    fitText();
   }
   renderBanner();
 }
+
+// Palavras grandes encolhem até a maior palavra caber na largura (em vez de quebrar no meio).
+function fitText() {
+  for (const el of app.querySelectorAll('[data-fit]')) {
+    el.style.fontSize = '';
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    for (let i = 0; i < 14 && el.scrollWidth > el.clientWidth + 1 && size > 18; i++) {
+      size = Math.max(18, size * 0.92);
+      el.style.fontSize = `${size}px`;
+    }
+  }
+}
+
+document.fonts?.ready.then(fitText);
+let fitTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(fitText, 120);
+});
 
 function renderBanner() {
   let msg = '';
