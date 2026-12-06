@@ -75,11 +75,31 @@ export async function setup() {
   }
 
   const shot = (p, file, fullPage = false) => p.page.screenshot({ path: `${SHOTS}${file}.png`, fullPage });
-  // Como uma pessoa faria: rola até o botão ficar no meio da tela e toca.
+  // Como uma pessoa faria: rola até o botão ficar no meio da tela e toca. Se a tela se
+  // redesenhar bem na hora (chegou uma atualização), tenta de novo.
   const click = async (p, sel) => {
-    await p.page.$eval(sel, (el) => el.scrollIntoView({ block: 'center' })).catch(() => {});
-    await p.page.click(sel);
+    for (let i = 0; ; i++) {
+      try {
+        await p.page.$eval(sel, (el) => el.scrollIntoView({ block: 'center' })).catch(() => {});
+        await p.page.click(sel);
+        return;
+      } catch (err) {
+        if (i >= 3 || !/not clickable|detached|not an Element/i.test(err.message)) throw err;
+        await sleep(150);
+      }
+    }
   };
+
+  // Toca no botão [data-act=act] cujo texto (ou nome) é `label`.
+  async function clickLabeled(p, act, label) {
+    const id = await p.page.waitForFunction((a, n) => {
+      const b = [...document.querySelectorAll(`[data-act=${a}]`)]
+        .find((x) => (x.querySelector('.nm') || x).textContent.trim() === n);
+      return b?.dataset.id || null;
+    }, {}, act, label).then((h) => h.jsonValue());
+    await click(p, `[data-act=${act}][data-id="${id}"]`);
+    return id;
+  }
   const text = (p, sel) => p.page.$eval(sel, (el) => el.textContent.trim()).catch(() => null);
   const waitText = (p, sel, value) =>
     p.page.waitForFunction((q, v) => document.querySelector(q)?.textContent.trim() === v, {}, sel, value);
@@ -165,9 +185,7 @@ export async function setup() {
   const optionNames = (p) => p.page.$$eval('[data-act=vote] .nm', (els) => els.map((e) => e.textContent.trim()));
 
   async function vote(p, name) {
-    const opt = await p.page.waitForFunction((n) => [...document.querySelectorAll('[data-act=vote]')]
-      .find((b) => b.querySelector('.nm').textContent.trim() === n), {}, name);
-    await opt.asElement().click();
+    await clickLabeled(p, 'vote', name);
     await p.page.waitForFunction((n) => [...document.querySelectorAll('[data-act=vote]')]
       .find((b) => b.querySelector('.nm').textContent.trim() === n)?.getAttribute('aria-checked') === 'true', {}, name);
   }
@@ -180,7 +198,7 @@ export async function setup() {
 
   async function verdictOf(p) {
     await p.page.waitForSelector('.screen--reveal');
-    return p.page.$eval('[data-verdict]', (el) => ({ kind: el.dataset.verdict, text: el.textContent.trim() })).catch(() => null);
+    return verdictNow(p);
   }
 
   const tallyOf = (p) =>
@@ -188,6 +206,69 @@ export async function setup() {
       r.querySelector('.nm').textContent.replace(' (você)', '').trim(),
       parseInt(r.querySelector('.n-votes').textContent, 10),
     ])));
+
+  // Impostor pego chuta a palavra.
+  async function guess(p, value) {
+    await p.page.waitForSelector('.screen--guess form[data-form=guess] #palpite');
+    await p.page.type('#palpite', value);
+    await click(p, 'form[data-form=guess] button[type=submit]');
+  }
+
+  // Fase do palpite: a palavra não pode estar em lugar nenhum da tela.
+  async function wordHidden(p, word) {
+    await p.page.waitForSelector('.screen--guess');
+    return p.page.evaluate((w) => !document.querySelector('[data-word]')
+      && !document.body.innerText.toLowerCase().includes(w.toLowerCase()), word);
+  }
+
+  const verdictNow = (p) => p.page.$eval('[data-verdict]', (el) => ({
+    kind: el.dataset.verdict,
+    text: el.textContent.trim(),
+    sub: document.querySelector('[data-verdict-sub]')?.textContent.trim() || '',
+  })).catch(() => null);
+
+  // Espera a frase do resultado mudar pra um tipo (ex.: depois do "valeu").
+  async function waitVerdict(p, kind) {
+    await p.page.waitForFunction((k) => document.querySelector('[data-verdict]')?.dataset.verdict === k, {}, kind);
+    return verdictNow(p);
+  }
+
+  async function rule(p, name, ok) {
+    const sel = await p.page.evaluate((n, okv) => {
+      const row = [...document.querySelectorAll('[data-guesses] .guess-row')].find((r) => r.querySelector('.nm').textContent.trim() === n);
+      return row ? `[data-act=rule][data-id="${row.dataset.guess}"][data-ok="${okv ? 1 : 0}"]` : null;
+    }, name, ok);
+    if (!sel) throw new Error(`palpite de ${name} não encontrado`);
+    await click(p, sel);
+  }
+
+  async function tip(p, name) {
+    await clickLabeled(p, 'tip', name);
+    await p.page.waitForFunction((n) => [...document.querySelectorAll('[data-act=tip]')]
+      .find((b) => b.textContent.trim() === n)?.getAttribute('aria-pressed') === 'true', {}, name);
+  }
+
+  const scoreOf = (p) => p.page.$$eval('[data-score] .score-row', (rows) => Object.fromEntries(rows.map((r) => [
+    r.querySelector('.nm').textContent.replace(' (você)', '').trim(),
+    parseInt(r.querySelector('.pts').textContent, 10),
+  ])));
+
+  // Espera o placar ficar igual ao esperado (os votos na melhor dica chegam aos poucos).
+  async function waitScore(p, expected) {
+    const want = JSON.stringify(Object.entries(expected).sort());
+    try {
+      await p.page.waitForFunction((w) => {
+        const rows = [...document.querySelectorAll('[data-score] .score-row')].map((r) => [
+          r.querySelector('.nm').textContent.replace(' (você)', '').trim(),
+          parseInt(r.querySelector('.pts').textContent, 10),
+        ]);
+        return JSON.stringify(rows.sort()) === w;
+      }, { timeout: 6000 }, want);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   async function finish(err) {
     if (err) {
@@ -205,5 +286,6 @@ export async function setup() {
   return {
     s, browser, check, phone, shot, click, text, waitText, createRoom, join, waitCard, cards, checkRound,
     snoop, listen, optionNames, vote, waitVoted, verdictOf, tallyOf, finish,
+    guess, wordHidden, verdictNow, waitVerdict, rule, tip, scoreOf, waitScore, clickLabeled,
   };
 }

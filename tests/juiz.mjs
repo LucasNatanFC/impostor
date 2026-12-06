@@ -7,6 +7,7 @@ import { poolFor } from '../words.js';
 const {
   check, phone, shot, click, text, waitText, createRoom, join, waitCard, cards, checkRound,
   listen, optionNames, vote, waitVoted, verdictOf, tallyOf, finish,
+  guess, wordHidden, verdictNow, waitVerdict, rule, tip, waitScore,
 } = await setup();
 
 // Espera a rodada n ter um juiz definido em todos os celulares: só ele vê o formulário,
@@ -124,11 +125,26 @@ try {
   check(true, 'o juiz acompanha quem já votou');
   await shot(j1, '25-juiz-na-votacao');
   await click(host, '[data-act=reveal]');
+  const imp1Phone = all.find((p) => p.name === imp1);
+  check(await wordHidden(j1, 'Torre Eiffel') && await wordHidden(watcher, 'Torre Eiffel'), 'na hora do palpite, a palavra fica escondida (até no celular do juiz)');
+  await guess(imp1Phone, 'Torre de TV');
   for (const p of all) {
     const v = await verdictOf(p);
     if (v?.kind !== 'caught') check(false, `${p.name} devia ver que a roda acertou (viu "${v?.text}")`);
   }
-  check(true, 'todo mundo vê que a roda acertou');
+  check(true, 'todo mundo vê que a roda acertou e que o chute foi errado');
+  if (j1 !== host) {
+    check(!!(await j1.page.$('[data-act=rule]')), 'o juiz também decide se o palpite vale');
+    await rule(j1, imp1, true);
+    await waitVerdict(watcher, 'stolen');
+    check(true, 'o juiz marca "valeu" e todo mundo vê a vitória roubada');
+    await rule(j1, imp1, false);
+    await waitVerdict(watcher, 'caught');
+  }
+  await tip(j1, scapegoat);
+  check(await waitScore(host, Object.fromEntries(all.map((p) => [p.name,
+    (p.name === imp1 ? 0 : p === j1 ? 0 : 1) + (p.name === scapegoat ? 1 : 0)]))),
+  'o juiz não pontua, mas pode votar na melhor dica');
   check((await text(watcher, '[data-chosen-by]')) === `escolhida por ${j1.name}` && (await text(j1, '[data-chosen-by]')) === 'escolhida por você',
     'a revelação mostra quem escolheu a palavra');
   const t1 = await tallyOf(host);
@@ -169,8 +185,10 @@ try {
     check(again.judge && again.judgeWord === suggested, 'o juiz recarrega a página e continua com a carta de juiz');
   }
   await click(host, '[data-act=reveal]');
+  await host.page.waitForSelector('.screen--guess [data-act=reveal-word]');
+  await click(host, '[data-act=reveal-word]');
   for (const p of all) await p.page.waitForSelector('.screen--reveal [data-chosen-by]');
-  check(!(await host.page.$('[data-verdict]')), 'revelar sem votar também funciona com juiz');
+  check(!(await host.page.$('[data-verdict]')), 'revelar sem votar e pular o palpite ("Mostrar a palavra agora") também funciona com juiz');
 
   console.log('\n5. Anfitrião como juiz');
   await click(host, '[data-act=start]');
@@ -235,6 +253,8 @@ try {
 
   console.log('\n7. Desligar o juiz');
   await click(host, '[data-act=reveal]');
+  await host.page.waitForSelector('.screen--guess [data-act=reveal-word]');
+  await click(host, '[data-act=reveal-word]');
   await host.page.waitForSelector('.screen--reveal');
   await click(host, '[data-act=lobby]');
   await click(host, 'input[data-act=judge]');

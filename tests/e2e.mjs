@@ -9,7 +9,11 @@ const inPool = (word, cat, level) => poolFor(cat, level).some((w) => w.word === 
 const {
   check, phone, shot, click, text, waitText, join, waitCard, cards, checkRound,
   snoop, listen, vote, waitVoted, verdictOf, tallyOf, finish, s,
+  guess, wordHidden, verdictNow, waitVerdict, rule, tip, scoreOf, waitScore, clickLabeled,
 } = await setup();
+
+// Como alguém digitaria no celular: tudo minúsculo e sem acento.
+const sloppy = (w) => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 try {
   console.log('\n1. Criar sala');
@@ -83,17 +87,35 @@ try {
     check(open && closed, `${p.name}: carta abre ao segurar e fecha ao soltar`);
   }
 
-  console.log('\n6. Revelar sem votar');
+  console.log('\n6. Revelar sem votar: o impostor chuta antes de a palavra aparecer');
   await click(host, '[data-act=reveal]');
-  for (const p of all) {
-    await p.page.waitForSelector('.screen--reveal [data-impostors]');
-    const who = await text(p, '[data-impostors]');
-    const expected = r1.impostors[0] === p.name ? 'você' : r1.impostors[0];
-    check(who === expected && (await text(p, '[data-word]')) === r1.word, `${p.name} vê o impostor (${who}) e a palavra`);
-  }
-  check(!(await host.page.$('[data-verdict]')), 'sem votação, a revelação não mostra placar');
+  const hidden = [];
+  for (const p of all) hidden.push(await wordHidden(p, r1.word));
+  check(hidden.every(Boolean), 'na hora do palpite, a palavra não aparece em nenhum celular');
+  const watcher1 = all.find((p) => p !== imp && p !== host) || civ;
+  check((await text(watcher1, '[data-impostors]')) === imp.name, 'todo mundo já vê quem era o impostor');
+  check(!!(await imp.page.$('form[data-form=guess]')) && !(await watcher1.page.$('form[data-form=guess]')), 'só o impostor tem onde chutar');
+  await sleep(600);
+  await shot(watcher1, '07-palpite-esperando');
+  await shot(imp, '07b-palpite-impostor');
+  await guess(imp, 'Zzzz');
+  for (const p of all) await p.page.waitForSelector('.screen--reveal [data-word]');
+  check((await text(watcher1, '[data-word]')) === r1.word, 'depois do chute, a palavra aparece pra todo mundo');
+  let v1 = await verdictNow(watcher1);
+  check(v1?.kind === 'none' && v1.text === 'O impostor errou a palavra.' && v1.sub === `${imp.name} chutou “Zzzz” e errou.`, `sem votação, a revelação mostra o chute errado ("${v1?.text} ${v1?.sub}")`);
+  await rule(host, imp === host ? 'Você' : imp.name, true);
+  v1 = await waitVerdict(watcher1, 'stolen');
+  check(v1.text === `${imp.name} acertou a palavra e roubou a vitória!`, 'o anfitrião marca "valeu" e o impostor rouba a vitória');
+  check(!(await watcher1.page.$('[data-act=rule]')), 'só o anfitrião (ou o juiz) decide se o palpite vale');
+  await rule(host, imp === host ? 'Você' : imp.name, false);
+  await waitVerdict(watcher1, 'none');
+  check(true, '"não valeu" volta atrás');
   await sleep(700);
-  await shot(civ.name === 'Lucas' ? ana : civ, '07-revelacao');
+  await shot(watcher1, '07c-revelacao', true);
+  await click(host, '[data-act=lobby]');
+  await host.page.waitForSelector('.screen--lobby [data-score]');
+  check(true, 'a sala mostra o placar depois da primeira rodada');
+  await click(host, '[data-act=round]');
 
   console.log('\n7. Rodada 2 e recarregar página');
   await click(host, '[data-act=start]');
@@ -150,12 +172,31 @@ try {
   check(voteMsgs >= 3 && readable === 0, `os ${voteMsgs} votos enviados não abrem com a chave da sala`);
   await click(host, '[data-act=reveal]');
   for (const p of all) {
-    const v = await verdictOf(p);
+    await p.page.waitForSelector('.screen--guess');
+    const v = await verdictNow(p);
     const expected = p.name === imp2 ? 'Pegaram você!' : 'A roda acertou!';
-    check(v?.kind === 'caught' && v.text === expected, `${p.name} vê "${v?.text}"`);
+    check(v?.text === expected, `${p.name} vê "${v?.text}" e a palavra continua escondida`);
   }
+  const msgsG = await snoop(room);
+  const stG = await openWith(k, msgsG.get(`jogo-impostor/v1/${room}/s`));
+  check(stG.round.phase === 'guess' && !stG.round.word && !JSON.stringify(stG).includes(r2.word), 'na hora do palpite, nem a mensagem da sala tem a palavra');
+  await guess(impPhone2, sloppy(r2.word));
+  for (const p of all) {
+    const v = await verdictOf(p);
+    const expected = p.name === imp2 ? 'Você acertou a palavra e roubou a vitória!' : `${imp2} acertou a palavra e roubou a vitória!`;
+    check(v?.kind === 'stolen' && v.text === expected, `${p.name} vê "${v?.text}"`);
+  }
+  check((await text(voteShot, '[data-guesses] .tag')) === 'acertou', `chute sem acento e minúsculo vale ("${sloppy(r2.word)}")`);
   const t2 = await tallyOf(host);
-  check(t2[imp2] === 3 && t2[firstCiv.name] === 1, `placar certo (${JSON.stringify(t2)})`);
+  check(t2[imp2] === 3 && t2[firstCiv.name] === 1, `votos certos (${JSON.stringify(t2)})`);
+
+  // Melhor dica: quase todo mundo vota em firstCiv.
+  for (const p of all) await tip(p, p === firstCiv ? otherCivs[0].name : firstCiv.name);
+  const expectScore = { [firstCiv.name]: 2, [imp2]: 2 };
+  for (const p of otherCivs) expectScore[p.name] = 1;
+  check(await waitScore(host, expectScore), `placar: voto certo +1, roubo +2, melhor dica +1 (${JSON.stringify(await scoreOf(host))})`);
+  check(await waitScore(voteShot, expectScore), 'os jogadores veem o mesmo placar');
+  check((await text(host, `[data-score] .delta`)) !== null, 'o placar mostra quanto cada um ganhou na rodada');
   await sleep(800);
   await shot(voteShot, '15-resultado', true);
   await shot(impPhone2, '15b-resultado-impostor');
@@ -254,9 +295,7 @@ try {
     b.getAttribute('aria-checked') === 'true' ? 'on' : b.getAttribute('aria-disabled') === 'true' ? 'off' : '',
   ])));
   async function unvote(p, name) {
-    const opt = await p.page.waitForFunction((n) => [...document.querySelectorAll('[data-act=vote]')]
-      .find((b) => b.querySelector('.nm').textContent.trim() === n), {}, name);
-    await opt.asElement().click();
+    await clickLabeled(p, 'vote', name);
     await p.page.waitForFunction((n) => [...document.querySelectorAll('[data-act=vote]')]
       .find((b) => b.querySelector('.nm').textContent.trim() === n)?.getAttribute('aria-checked') === 'false', {}, name);
   }
@@ -297,11 +336,19 @@ try {
   }
   await waitVoted(host, 6, 6);
   await click(host, '[data-act=reveal]');
+  const p1Phone = everyone.find((p) => p.name === P1);
+  const p2Phone = everyone.find((p) => p.name === P2);
+  check(!!(await p1Phone.page.waitForSelector('form[data-form=guess]')) && !(await p2Phone.page.$('form[data-form=guess]')), 'só o impostor pego chuta; o que escapou, não');
+  await guess(p1Phone, 'Nada a ver');
   for (const p of everyone) {
     const v = await verdictOf(p);
     const expected = p.name === P1 ? 'Pegaram você!' : p.name === P2 ? 'Você escapou!' : 'A roda pegou 1 de 2 impostores.';
     check(v?.kind === 'partial' && v.text === expected, `${p.name} vê "${v?.text}"`);
   }
+  check((await verdictNow(civ5)).sub === `${P1} chutou “Nada a ver” e errou. Um escapou.`, 'a frase conta o chute errado e que um escapou');
+  await rule(host, host.name === P1 ? 'Você' : P1, true);
+  const vSteal = await waitVerdict(p2Phone, 'stolen');
+  check(vSteal.text === `${P1} acertou a palavra e roubou a vitória!` && vSteal.sub === 'Vitória dos impostores.', '"valeu" no chute: o outro impostor vê a vitória dos impostores');
   const t5 = await tallyOf(host);
   check(t5[P1] === 4 && t5[I1] === 5 && t5[I2] === 3, `cada nome circulado conta 1 voto (${JSON.stringify(t5)})`);
   await sleep(800);
@@ -321,10 +368,35 @@ try {
   await waitVoted(host, 6, 6);
   await click(host, '[data-act=reveal]');
   for (const p of everyone) {
-    const v = await verdictOf(p);
+    await p.page.waitForSelector('.screen--guess');
+    const v = await verdictNow(p);
     const expected = r6.impostors.includes(p.name) ? 'Pegaram você!' : 'A roda pegou os impostores!';
-    check(v?.kind === 'caught' && v.text === expected, `${p.name} vê "${v?.text}"`);
+    check(v?.text === expected, `${p.name} vê "${v?.text}"`);
   }
+  const [G1, G2] = r6.impostors.map((n) => everyone.find((p) => p.name === n));
+  await guess(G1, 'Chute secreto');
+  await G1.page.waitForSelector('[data-my-guess]');
+  await G2.page.waitForFunction(() => document.querySelector('[data-guessers]')?.textContent.includes('já chutou') || true);
+  const g2Text = await G2.page.evaluate(() => document.body.innerText);
+  check((await text(G1, '[data-guess-wait]')) === `A palavra aparece quando ${G2.name} chutar.` && !g2Text.includes('Chute secreto'),
+    'quem já chutou espera o outro, e o outro não vê o chute do primeiro');
+  await guess(G2, sloppy(r6.word));
+  for (const p of everyone) {
+    const v = await verdictOf(p);
+    const expected = p === G2 ? 'Você acertou a palavra e roubou a vitória!' : `${G2.name} acertou a palavra e roubou a vitória!`;
+    check(v?.kind === 'stolen' && v.text === expected, `${p.name} vê "${v?.text}"`);
+  }
+
+  await click(host, '[data-act=menu]');
+  await host.page.waitForSelector('#dlg[open] [data-ret=score]');
+  await click(host, '#dlg [data-ret=score]');
+  await host.page.waitForSelector('#dlg[open] [data-awards]');
+  const awardTitles = await host.page.$$eval('#dlg .award-title', (els) => els.map((e) => e.textContent.trim()));
+  check(['Detetive', 'Ladrão de vitória', 'Melhor dica', 'Bode expiatório'].every((t) => awardTitles.includes(t)), `prêmios da noite (${awardTitles.join(', ')})`);
+  await sleep(450);
+  await shot(host, '19-placar-e-premios');
+  await click(host, '#dlg [data-ret=ok]');
+  await sleep(200);
 
   console.log('\n14. Sair da sala e encerrar');
   await click(edu, '[data-act=menu]');

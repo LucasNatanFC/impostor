@@ -7,6 +7,10 @@ import {
   newKeyPair, deriveShared, randomId, randInt, shuffle,
 } from './net.js';
 import { CATEGORIES, ALL, LEVELS, DEFAULT_LEVEL, poolFor, labelFor, levelOf } from './words.js';
+import { pairsFor, pairKey } from './pairs.js';
+import {
+  asList, joinNames, tally, normalize, guessMatches, guessersFor, outcome, verdictText, scoreboard, awards, POINTS,
+} from './rules.js';
 import qrcode from './vendor/qrcode.js';
 
 const MIN_PLAYERS = 3;
@@ -41,9 +45,8 @@ const judgeOn = (H) => !!H?.settings?.judge;
 const minPlayers = (H) => MIN_PLAYERS + (judgeOn(H) ? 1 : 0);
 const maxImpFor = (H) => maxImpostors(H.players.length - (judgeOn(H) ? 1 : 0));
 const inPlay = (r) => r.participants.filter((id) => id !== r.judge);
+const similarOn = (H) => !!H?.settings?.similar;
 
-// Voto pode ser um nome (versão antiga) ou uma lista de nomes.
-const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 // Em quantos nomes cada um pode votar: um por impostor da rodada.
 const voteLimit = (r) => Math.max(1, r?.imps ?? r?.impostors?.length ?? 1);
 const brokerUrl = (b) => (typeof b === 'number' ? (BROKERS[b] ?? BROKERS[0]) : b);
@@ -54,11 +57,6 @@ const buzz = (ms) => {
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   navigator.vibrate?.(ms);
 };
-
-function joinNames(names) {
-  if (names.length < 2) return names.join('');
-  return `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`;
-}
 
 const store = {
   get(k) {
@@ -124,9 +122,11 @@ async function hostCreate(name) {
     seq: 0,
     players: [{ id, name, pub: kp.pub, on: true }],
     kicked: [],
-    settings: { cat: ALL.id, level: DEFAULT_LEVEL, impostors: 1, hint: true },
+    settings: { cat: ALL.id, level: DEFAULT_LEVEL, impostors: 1, hint: true, similar: false },
     used: [],
     round: null,
+    history: [], //  rodadas reveladas, pro placar
+    names: { [id]: name },
   };
   store.set(NAME_KEY, name);
   saveHost();
@@ -188,7 +188,9 @@ async function publishState() {
     kicked: H.kicked,
     cat: H.settings.cat,
     level: levelOf(H.settings.level),
-    hint: !!H.settings.hint,
+    hint: !!H.settings.hint && !similarOn(H),
+    similar: similarOn(H),
+    score: scoreFor(H),
     // Durante a rodada o estado não diz quem é o impostor nem qual é a palavra.
     // Na votação diz só QUEM já votou (e qual versão do voto chegou); os votos aparecem na revelação.
     round: r && {
@@ -197,6 +199,7 @@ async function publishState() {
       first: r.first,
       phase: r.phase,
       ...(r.judge ? { judge: r.judge, draw: r.draw } : {}),
+      ...(r.similar ? { similar: true } : {}),
       // Quantos impostores tem a rodada (não quem): com 2 ou mais, cada um vota em até esse número.
       ...(r.phase === 'playing' || r.phase === 'voting' ? { imps: r.impostors.length } : {}),
       ...(r.phase === 'voting'
@@ -205,7 +208,21 @@ async function publishState() {
           acks: { ...(r.vseq || {}) }, // última versão do voto que chegou de cada um (inclui quem desmarcou tudo)
         }
         : {}),
-      ...(r.phase === 'reveal' ? { impostors: r.impostors, word: r.word, cat: r.cat, votes: r.votes || {} } : {}),
+      // Palpite: já dá pra saber quem era o impostor e os votos, mas a palavra continua escondida
+      // (e os chutes também, pra um impostor não copiar o do outro).
+      ...(r.phase === 'guess'
+        ? {
+          impostors: r.impostors, votes: r.votes || {}, noVote: !!r.noVote, guessers: r.guessers,
+          guessed: Object.keys(r.guesses || {}),
+        }
+        : {}),
+      ...(r.phase === 'reveal'
+        ? {
+          impostors: r.impostors, word: r.word, impWord: r.impWord || null, cat: r.cat, votes: r.votes || {},
+          noVote: !!r.noVote, guessers: r.guessers || [], guesses: r.guesses || {}, rulings: r.rulings || {},
+          tacks: { ...(r.tseq || {}) },
+        }
+        : {}),
     },
   };
   net.publish(T.state, await seal(roomKey, state), true);
@@ -223,7 +240,9 @@ function cardFor(id) {
   const r = S.host.round;
   if (!r || r.phase === 'choosing') return null;
   // O juiz fica de fora da rodada e sabe tudo: a palavra e quem é o impostor.
-  if (r.judge === id) return { t: 'card', n: r.n, role: 'judge', word: r.word, impostors: r.impostors };
+  if (r.judge === id) return { t: 'card', n: r.n, role: 'judge', word: r.word, impWord: r.impWord || null, impostors: r.impostors };
+  // Palavra parecida: a carta do impostor é igual à dos outros, só que com a outra palavra.
+  if (r.similar && r.impostors.includes(id)) return { t: 'card', n: r.n, role: 'civil', word: r.impWord };
   if (r.impostors.includes(id)) {
     return { t: 'card', n: r.n, role: 'impostor', multi: r.impostors.length > 1, hint: r.hint };
   }
@@ -254,6 +273,8 @@ async function hostOnMessage(topic, text) {
     let p = H.players.find((x) => x.id === m.id);
     if (p) Object.assign(p, { name, pub: m.pub, on: true, cid: m.cid });
     else H.players.push((p = { id: m.id, name, pub: m.pub, on: true, cid: m.cid }));
+    H.names ??= {};
+    H.names[m.id] = name;
     saveHost();
     if (H.round?.participants.includes(m.id)) await publishCard(m.id);
     schedulePublish();
@@ -300,10 +321,22 @@ async function hostOnMessage(topic, text) {
     try { w = await unseal(await sharedFor(p), m.box); } catch { return; }
     if (w?.n !== r.n || w.draw !== r.draw) return;
     const word = cleanWord(w.word);
-    if (word) await finishChoosing(word, cleanWord(w.hint, 24));
+    if (word) await finishChoosing(word, cleanWord(w.hint, 24), cleanWord(w.impWord));
   } else if (m.t === 'pass') {
     const r = H.round;
     if (r?.phase === 'choosing' && r.judge === m.id && m.n === r.n && m.draw === r.draw) await redrawJudge();
+  } else if ((m.t === 'guess' || m.t === 'rule' || m.t === 'tip') && typeof m.box === 'string') {
+    // Palpite do impostor, decisão do juiz ("valeu"/"não valeu") e voto na melhor dica:
+    // tudo cifrado só pra nós, como o voto.
+    const r = H.round;
+    const p = H.players.find((x) => x.id === m.id);
+    if (!r || !p) return;
+    let v;
+    try { v = await unseal(await sharedFor(p), m.box); } catch { return; }
+    if (v?.n !== r.n) return;
+    if (m.t === 'guess') await takeGuess(m.id, v.text);
+    else if (m.t === 'rule' && m.id === r.judge) await ruleGuess(v.target, v.ok);
+    else if (m.t === 'tip') takeTip(m.id, v.target ?? null, Number.isFinite(v.seq) ? v.seq : 0);
   }
 }
 
@@ -314,11 +347,13 @@ async function removePlayer(id, kick) {
   if (kick && !H.kicked.includes(id)) H.kicked.push(id);
   if (H.round?.votes) delete H.round.votes[id];
   if (H.round?.vseq) delete H.round.vseq[id];
+  if (H.round?.tips) delete H.round.tips[id];
   net?.publish(T.card(id), '', true);
   saveHost();
   // Saiu justo quem ia escolher a palavra: sorteia outro juiz.
   if (H.round?.phase === 'choosing' && H.round.judge === id) await redrawJudge();
-  else await publishState();
+  // Saiu quem faltava chutar: mostra a palavra.
+  else if (!(await maybeFinishGuess())) await publishState();
   render();
 }
 
@@ -352,6 +387,7 @@ function drawJudge(exclude = []) {
 // Modo juiz: a rodada começa sem palavra, esperando o juiz escrever.
 async function startChoosing() {
   const H = S.host;
+  archiveRound();
   H.round = {
     n: (H.round?.n ?? 0) + 1,
     participants: H.players.map((p) => p.id),
@@ -389,10 +425,12 @@ async function redrawJudge() {
 }
 
 // O juiz mandou a palavra: sorteia o impostor entre os outros e distribui as cartas.
-async function finishChoosing(word, hint) {
+async function finishChoosing(word, hint, impWord) {
   const H = S.host;
   const r = H?.round;
   if (r?.phase !== 'choosing' || !word) return;
+  // Palavra parecida: o juiz escreve as duas. Sem a segunda (ou igual à primeira), vira rodada clássica.
+  const similar = similarOn(H) && !!impWord && normalize(impWord) !== normalize(word);
   const participants = H.players.map((p) => p.id); // inclui quem chegou enquanto o juiz escrevia
   const players = participants.filter((id) => id !== r.judge);
   if (!players.length) return;
@@ -401,7 +439,9 @@ async function finishChoosing(word, hint) {
     participants,
     impostors: shuffle(players).slice(0, nImp),
     word,
-    hint: H.settings.hint ? hint || null : null,
+    impWord: similar ? impWord : null,
+    similar,
+    hint: H.settings.hint && !similar ? hint || null : null,
     first: players[randInt(players.length)],
     phase: 'playing',
     at: Date.now(),
@@ -417,27 +457,52 @@ async function startRound() {
   const H = S.host;
   if (!H || H.players.length < minPlayers(H)) return;
   if (judgeOn(H)) return startChoosing();
+  archiveRound();
   const participants = H.players.map((p) => p.id);
   const nImp = Math.max(1, Math.min(H.settings.impostors, maxImpostors(participants.length)));
 
-  // Palavra sem repetir até acabarem as do tema e do nível.
-  const pool = poolFor(H.settings.cat, H.settings.level);
-  let fresh = pool.filter((w) => !H.used.includes(w.word));
-  if (!fresh.length) {
-    const inPool = new Set(pool.map((w) => w.word));
-    H.used = H.used.filter((w) => !inPool.has(w));
-    fresh = pool;
+  let word;
+  let impWord = null;
+  let cat;
+  if (similarOn(H)) {
+    // Palavra parecida: sorteia um par sem repetir e o lado de cada um.
+    const pool = pairsFor(H.settings.cat, H.settings.level);
+    H.usedPairs ??= [];
+    let fresh = pool.filter((x) => !H.usedPairs.includes(pairKey(x.pair)));
+    if (!fresh.length) {
+      const inPool = new Set(pool.map((x) => pairKey(x.pair)));
+      H.usedPairs = H.usedPairs.filter((k) => !inPool.has(k));
+      fresh = pool;
+    }
+    const pick = fresh[randInt(fresh.length)];
+    H.usedPairs.push(pairKey(pick.pair));
+    const flip = randInt(2);
+    [word, impWord] = [pick.pair[flip], pick.pair[1 - flip]];
+    cat = pick.cat;
+  } else {
+    // Palavra sem repetir até acabarem as do tema e do nível.
+    const pool = poolFor(H.settings.cat, H.settings.level);
+    let fresh = pool.filter((w) => !H.used.includes(w.word));
+    if (!fresh.length) {
+      const inPool = new Set(pool.map((w) => w.word));
+      H.used = H.used.filter((w) => !inPool.has(w));
+      fresh = pool;
+    }
+    const pick = fresh[randInt(fresh.length)];
+    H.used.push(pick.word);
+    word = pick.word;
+    cat = pick.cat;
   }
-  const pick = fresh[randInt(fresh.length)];
-  H.used.push(pick.word);
 
   H.round = {
     n: (H.round?.n ?? 0) + 1,
     participants,
     impostors: shuffle(participants).slice(0, nImp),
-    word: pick.word,
-    cat: pick.cat,
-    hint: H.settings.hint ? labelFor(pick.cat) : null,
+    word,
+    impWord,
+    similar: !!impWord,
+    cat,
+    hint: H.settings.hint && !impWord ? labelFor(cat) : null,
     first: participants[randInt(participants.length)],
     phase: 'playing',
     at: Date.now(),
@@ -462,14 +527,122 @@ async function openVoting() {
   render();
 }
 
+// Fim da votação (ou "revelar sem votar"). Se a roda pegou algum impostor, ele chuta a palavra
+// antes de ela aparecer. Sem votação no app, todos os impostores podem chutar.
 async function revealRound() {
   const r = S.host?.round;
-  if (!r || r.phase === 'choosing') return;
-  r.phase = 'reveal';
+  if (r?.phase !== 'playing' && r?.phase !== 'voting') return;
   r.votes ??= {};
+  r.noVote = r.phase === 'playing' || !Object.keys(r.votes).length;
+  Object.assign(r, { guesses: {}, rulings: {}, tips: {}, tseq: {} });
+  r.guessers = guessersFor(r);
+  r.phase = r.guessers.length ? 'guess' : 'reveal';
   saveHost();
   await publishState();
   buzz(60);
+  render();
+}
+
+// Chute de um impostor (uma chance só). Quando todo mundo que podia chutar chutou, mostra a palavra.
+async function takeGuess(id, text) {
+  const r = S.host?.round;
+  if (r?.phase !== 'guess' || !r.guessers.includes(id) || r.guesses[id]) return;
+  const t = cleanWord(text);
+  if (!t) return;
+  r.guesses[id] = { text: t, ok: guessMatches(t, r.word) };
+  saveHost();
+  if (!(await maybeFinishGuess())) {
+    await publishState();
+    render();
+  }
+}
+
+async function maybeFinishGuess() {
+  const H = S.host;
+  const r = H?.round;
+  if (r?.phase !== 'guess') return false;
+  const waiting = r.guessers.filter((id) => H.players.some((p) => p.id === id) && !r.guesses[id]);
+  if (waiting.length) return false;
+  await showWord();
+  return true;
+}
+
+// Mostra a palavra (também serve pra pular o palpite de quem não chutou).
+async function showWord() {
+  const r = S.host?.round;
+  if (r?.phase !== 'guess') return;
+  r.phase = 'reveal';
+  saveHost();
+  await publishState();
+  buzz(60);
+  render();
+}
+
+// "Valeu" / "não valeu" pro palpite, decidido pelo anfitrião ou pelo juiz com a palavra já na tela.
+async function ruleGuess(target, ok) {
+  const r = S.host?.round;
+  if (r?.phase !== 'reveal' || !r.guesses?.[target] || typeof ok !== 'boolean') return;
+  r.rulings ??= {};
+  r.rulings[target] = ok;
+  saveHost();
+  await publishState();
+  render();
+}
+
+// Voto na melhor dica da rodada (qualquer um da rodada, inclusive o juiz; não vale votar em si).
+function takeTip(voter, target, seq) {
+  const r = S.host?.round;
+  if (r?.phase !== 'reveal' || !r.participants.includes(voter)) return;
+  if (target !== null && (target === voter || target === r.judge || !inPlay(r).includes(target))) return;
+  r.tips ??= {};
+  r.tseq ??= {};
+  if (seq < (r.tseq[voter] ?? -1)) return;
+  if (target) r.tips[voter] = target;
+  else delete r.tips[voter];
+  r.tseq[voter] = seq;
+  saveHost();
+  schedulePublish();
+  render();
+}
+
+// ---------- placar ----------
+
+// Guarda a rodada revelada no histórico antes de começar a próxima.
+function archiveRound() {
+  const H = S.host;
+  const r = H.round;
+  if (r?.phase !== 'reveal') return;
+  H.history ??= [];
+  const { n, participants, judge, impostors, votes, noVote, guessers, guesses, rulings, tips } = r;
+  H.history.push({ n, participants, judge, impostors, votes, noVote, guessers, guesses, rulings, tips });
+}
+
+function scoreFor(H) {
+  const from = H.scoreFrom ?? 0;
+  const done = (H.history || []).filter((x) => x.n > from);
+  const cur = H.round?.phase === 'reveal' && H.round.n > from ? [H.round] : [];
+  const all = [...done, ...cur];
+  if (!all.length) return null;
+  const { total, stats, last } = scoreboard(all);
+  const delta = cur.length ? last : {};
+  const nameOf = (id) => H.names?.[id] ?? nameIn(H.players, id);
+  const here = new Set(H.players.map((p) => p.id));
+  const ids = new Set([...here, ...Object.keys(total)]);
+  const rows = [...ids]
+    .filter((id) => here.has(id) || total[id])
+    .map((id) => ({ id, name: nameOf(id), pts: total[id] || 0, delta: delta[id] || 0 }))
+    .sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name, 'pt-BR'));
+  const aw = awards(stats).map((a) => ({ title: a.title, desc: a.desc, names: a.ids.map(nameOf) }));
+  return { rounds: all.length, rows, awards: aw };
+}
+
+async function resetScore() {
+  const H = S.host;
+  if (!H) return;
+  H.history = [];
+  H.scoreFrom = H.round?.n ?? 0;
+  saveHost();
+  await publishState();
   render();
 }
 
@@ -575,6 +748,8 @@ async function sendHello(rejoin = false) {
 
 let lastVote = 0;
 let lastWord = 0;
+let lastGuess = 0;
+let lastTip = 0;
 let retryTimer = null;
 
 // Quem já votou, no formato novo ({id: versão}) ou antigo ([id]).
@@ -605,13 +780,27 @@ function wordPending() {
   return !!w && r?.phase === 'choosing' && r.judge === S.me.id && r.n === w.n && r.draw === w.draw;
 }
 
+function guessPending() {
+  const g = S.me?.guess;
+  const r = S.view?.round;
+  return !!g && r?.phase === 'guess' && r.n === g.n && !asList(r.guessed).includes(S.me.id);
+}
+
+function tipPending() {
+  const t = S.me?.tip;
+  const r = S.view?.round;
+  return !!t && r?.phase === 'reveal' && r.n === t.n && r.tacks?.[S.me.id] !== t.seq;
+}
+
 // O celular pode perder a conexão no meio do caminho: reenvia até o anfitrião confirmar.
 function scheduleRetry() {
   clearTimeout(retryTimer);
-  if (!votePending() && !wordPending()) return;
+  if (!votePending() && !wordPending() && !guessPending() && !tipPending()) return;
   retryTimer = setTimeout(async () => {
     if (votePending()) await sendVote();
     if (wordPending()) await sendWord();
+    if (guessPending()) await sendGuess();
+    if (tipPending()) await sendTip();
     scheduleRetry();
   }, 4000);
 }
@@ -630,9 +819,68 @@ async function sendWord() {
   const w = S.me?.judgeWord;
   if (!wordPending() || !hostKey || !net) return;
   lastWord = Date.now();
-  const box = await seal(hostKey, { n: w.n, draw: w.draw, word: w.word, hint: w.hint });
+  const box = await seal(hostKey, { n: w.n, draw: w.draw, word: w.word, hint: w.hint, impWord: w.impWord });
   net.publish(T.inbox, await seal(roomKey, { t: 'word', id: S.me.id, box }), false);
   scheduleRetry();
+}
+
+// Mensagem cifrada só pro anfitrião (palpite, decisão do juiz, melhor dica).
+async function sendSecret(t, payload) {
+  if (!hostKey || !net) return;
+  const box = await seal(hostKey, payload);
+  net.publish(T.inbox, await seal(roomKey, { t, id: S.me.id, box }), false);
+}
+
+async function sendGuess() {
+  if (!guessPending()) return;
+  lastGuess = Date.now();
+  await sendSecret('guess', { n: S.me.guess.n, text: S.me.guess.text });
+  scheduleRetry();
+}
+
+async function sendTip() {
+  const t = S.me?.tip;
+  if (!t || S.view?.round?.n !== t.n) return;
+  lastTip = Date.now();
+  await sendSecret('tip', { n: t.n, target: t.target, seq: t.seq });
+  scheduleRetry();
+}
+
+// O impostor pego chuta a palavra (uma chance).
+async function submitGuess(text) {
+  if (S.mode === 'host') return takeGuess(S.host.id, text);
+  const r = S.view?.round;
+  if (r?.phase !== 'guess' || !asList(r.guessers).includes(S.me.id) || S.me.guess?.n === r.n) return;
+  S.me.guess = { n: r.n, text };
+  saveMe();
+  render();
+  await sendGuess();
+}
+
+// Melhor dica: toca num nome pra votar; toca de novo pra desfazer.
+async function castTip(target) {
+  if (S.mode === 'host') {
+    const r = S.host?.round;
+    if (r?.phase !== 'reveal') return;
+    const next = r.tips?.[S.host.id] === target ? null : target;
+    takeTip(S.host.id, next, (r.tseq?.[S.host.id] ?? 0) + 1);
+    return;
+  }
+  const r = S.view?.round;
+  if (r?.phase !== 'reveal' || !r.participants.includes(S.me.id) || target === S.me.id) return;
+  const cur = S.me.tip?.n === r.n ? S.me.tip : null;
+  S.me.tip = { n: r.n, target: cur?.target === target ? null : target, seq: (cur?.seq ?? 0) + 1 };
+  saveMe();
+  render();
+  await sendTip();
+}
+
+// "Valeu" / "não valeu" pro palpite (anfitrião ou juiz).
+async function castRuling(target, ok) {
+  if (S.mode === 'host') return ruleGuess(target, ok);
+  const r = S.view?.round;
+  if (r?.phase !== 'reveal' || r.judge !== S.me.id) return;
+  await sendSecret('rule', { n: r.n, target, ok });
 }
 
 // Voto do anfitrião fica direto na rodada; o dos jogadores vai cifrado pro anfitrião.
@@ -663,14 +911,14 @@ async function castVote(target) {
 }
 
 // O juiz escreveu a palavra.
-async function submitWord(word, hint) {
+async function submitWord(word, hint, impWord) {
   if (S.mode === 'host') {
-    if (S.host.round?.judge === S.host.id) await finishChoosing(word, hint);
+    if (S.host.round?.judge === S.host.id) await finishChoosing(word, hint, impWord);
     return;
   }
   const r = S.view?.round;
   if (r?.phase !== 'choosing' || r.judge !== S.me.id) return;
-  S.me.judgeWord = { n: r.n, draw: r.draw, word, hint };
+  S.me.judgeWord = { n: r.n, draw: r.draw, word, hint, impWord };
   saveMe();
   render();
   await sendWord();
@@ -687,15 +935,31 @@ async function passJudge() {
 
 function suggestWord() {
   const src = S.mode === 'host' ? S.host.settings : S.view;
-  const pool = poolFor(src?.cat || ALL.id, src?.level);
-  const pick = pool[randInt(pool.length)];
   const input = document.getElementById('palavra');
   const theme = document.getElementById('tema');
+  const imp = document.getElementById('palavra-impostor');
+  let word;
+  let cat;
+  if (imp) {
+    // Palavra parecida: sugere um par inteiro.
+    const pool = pairsFor(src?.cat || ALL.id, src?.level);
+    const pick = pool[randInt(pool.length)];
+    const flip = randInt(2);
+    word = pick.pair[flip];
+    imp.value = pick.pair[1 - flip];
+    imp.classList.remove('is-empty');
+    cat = pick.cat;
+  } else {
+    const pool = poolFor(src?.cat || ALL.id, src?.level);
+    const pick = pool[randInt(pool.length)];
+    word = pick.word;
+    cat = pick.cat;
+  }
   if (input) {
-    input.value = pick.word;
+    input.value = word;
     input.classList.remove('is-empty');
   }
-  if (theme) theme.value = labelFor(pick.cat);
+  if (theme) theme.value = labelFor(cat);
 }
 
 async function playerOnMessage(topic, text) {
@@ -721,6 +985,8 @@ async function playerOnMessage(topic, text) {
       // Votei (ou escrevi a palavra), mas o anfitrião não recebeu: manda de novo.
       if (votePending() && Date.now() - lastVote > 2000) sendVote();
       if (wordPending() && Date.now() - lastWord > 2000) sendWord();
+      if (guessPending() && Date.now() - lastGuess > 2000) sendGuess();
+      if (tipPending() && Date.now() - lastTip > 2000) sendTip();
       if (prevPhase && r && prevPhase !== phaseKey(r) && r.participants.includes(S.me.id)) {
         // Vibra quando é a vez de agir: virou juiz, abriu a votação ou saiu o resultado.
         if (r.phase === 'choosing' ? r.judge === S.me.id : r.phase !== 'playing') buzz(40);
@@ -879,6 +1145,7 @@ function viewLobby() {
   const maxImp = maxImpFor(H);
   const imp = Math.min(H.settings.impostors, maxImp);
   const level = levelOf(H.settings.level);
+  const score = scoreFor(H);
   const r = H.round;
   const ready = H.broker != null;
   const extra = judgeOn(H) ? 1 : 0; // o juiz não conta na rodada
@@ -895,8 +1162,9 @@ function viewLobby() {
       <button class="btn btn-primary" type="button" data-act="start" ${missing ? 'disabled' : ''}>${missing ? faltam : 'Próxima rodada'}</button>
       <button class="btn btn-ghost" type="button" data-act="round">Ver resultado da rodada ${r.n}</button>`;
   } else {
+    const back = r.phase === 'voting' ? 'Voltar pra votação' : r.phase === 'guess' ? 'Voltar pro palpite' : `Voltar pra rodada ${r.n}`;
     actions = `
-      <button class="btn btn-primary" type="button" data-act="round">${r.phase === 'voting' ? 'Voltar pra votação' : `Voltar pra rodada ${r.n}`}</button>
+      <button class="btn btn-primary" type="button" data-act="round">${back}</button>
       <button class="btn btn-ghost" type="button" data-act="start" ${missing ? 'disabled' : ''}>Sortear outra rodada</button>`;
   }
 
@@ -918,6 +1186,10 @@ function viewLobby() {
       <h2 class="section-title">Na roda <span class="count">${n}</span></h2>
       ${rosterSlip(H.players, H.id, true)}
     </section>
+    ${score ? `<section>
+      <h2 class="section-title">Placar <span class="count">${score.rounds} ${score.rounds === 1 ? 'rodada' : 'rodadas'}</span></h2>
+      ${scoreSlip(score, H.id)}
+    </section>` : ''}
 
     <section class="settings" aria-label="Ajustes da rodada">
       <div>
@@ -942,9 +1214,13 @@ function viewLobby() {
         </div>
       </div>
       <label class="row">
+        <span><span class="row-title">Impostor com palavra parecida</span><span class="row-sub">Ele recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
+        <input class="switch" type="checkbox" data-act="similar" ${similarOn(H) ? 'checked' : ''}>
+      </label>
+      ${similarOn(H) ? '' : `<label class="row">
         <span><span class="row-title">Dica pro impostor</span><span class="row-sub">Ele fica sabendo o tema da palavra.</span></span>
         <input class="switch" type="checkbox" data-act="hint" ${H.settings.hint ? 'checked' : ''}>
-      </label>
+      </label>`}
       <label class="row">
         <span><span class="row-title">Juiz escolhe a palavra</span><span class="row-sub">A cada rodada, alguém é sorteado pra escrever a palavra e fica de fora. Precisa de 4 pessoas.</span></span>
         <input class="switch" type="checkbox" data-act="judge" ${judgeOn(H) ? 'checked' : ''}>
@@ -963,6 +1239,7 @@ function judgeFace(card, players) {
        <span class="face-label">A palavra</span>
        <span class="word">${esc(card.word)}</span>
        <span class="judge-imp">${multi ? 'Impostores' : 'Impostor'}: <span data-judge-imps>${esc(names)}</span></span>
+       ${card.impWord ? `<span class="judge-impword">com a palavra <span data-judge-impword>${esc(card.impWord)}</span></span>` : ''}
      </span>`;
 }
 
@@ -1014,6 +1291,7 @@ function viewRound(isHost) {
       <p class="first" data-first>${first}</p>
       <p class="muted">${how}</p>
       ${impNote}
+      ${r.similar && !iJudge ? '<p class="muted" data-similar-note>Alguém recebeu uma palavra parecida e não sabe que é o impostor. Pode ser você.</p>' : ''}
       ${r.judge && !iJudge ? `<p class="muted" data-judge-note>${esc(nameIn(players, r.judge))} é o juiz e está fora desta rodada.</p>` : ''}
     </div>
     ${isHost
@@ -1102,62 +1380,6 @@ function viewVote(isHost) {
   </section>`;
 }
 
-// Placar da votação. Com N impostores, os N mais votados são os "acusados"; se houver
-// empate bem na linha de corte, os empatados nessa linha não contam como acusados.
-// Resultado: pegou todos ('caught'), só parte ('partial'), nenhum ('missed') ou empate ('tie').
-function tally(r) {
-  const k = Math.max(1, r.impostors.length);
-  const byTarget = new Map();
-  for (const [voter, v] of Object.entries(r.votes || {})) {
-    for (const target of asList(v)) {
-      if (!byTarget.has(target)) byTarget.set(target, []);
-      byTarget.get(target).push(voter);
-    }
-  }
-  const rows = [...byTarget].map(([target, voters]) => ({ target, voters }))
-    .sort((a, b) => b.voters.length - a.voters.length);
-  if (!rows.length) return { rows, verdict: null, accused: [], caught: [] };
-  let accused = rows.slice(0, k);
-  if (rows.length > k && rows[k].voters.length === rows[k - 1].voters.length) {
-    const cut = rows[k - 1].voters.length;
-    accused = accused.filter((x) => x.voters.length > cut);
-  }
-  accused = accused.map((x) => x.target);
-  const caught = accused.filter((id) => r.impostors.includes(id));
-  let verdict;
-  if (caught.length === r.impostors.length) verdict = 'caught';
-  else if (caught.length) verdict = 'partial';
-  else verdict = accused.length ? 'missed' : 'tie';
-  return { rows, verdict, accused, caught };
-}
-
-function verdictFor(r, t, myId) {
-  if (!t.verdict) return null;
-  const k = r.impostors.length;
-  const multi = k > 1;
-  const imIt = r.impostors.includes(myId);
-  const gotMe = t.caught.includes(myId);
-  if (t.verdict === 'caught') {
-    if (gotMe) return ['Pegaram você!', 'Ainda dá pra roubar a vitória: tente adivinhar a palavra.'];
-    return multi
-      ? ['A roda pegou os impostores!', 'Eles ainda podem tentar adivinhar a palavra pra roubar a vitória.']
-      : ['A roda acertou!', 'O impostor ainda pode tentar adivinhar a palavra pra roubar a vitória.'];
-  }
-  if (t.verdict === 'partial') {
-    const got = t.caught.length;
-    const free = k - got;
-    if (gotMe) return ['Pegaram você!', free === 1 ? 'Mas um impostor escapou.' : `Mas ${free} impostores escaparam.`];
-    if (imIt) return ['Você escapou!', got === 1 ? 'Pegaram um impostor, mas não você.' : `Pegaram ${got} impostores, mas não você.`];
-    return [`A roda pegou ${got} de ${k} impostores.`, free === 1 ? 'Um escapou.' : `${free} escaparam.`];
-  }
-  if (t.verdict === 'missed') {
-    if (imIt) return ['Você enganou a roda!', 'A roda votou em quem não era. Ponto pro impostor.'];
-    return [multi ? 'Os impostores enganaram a roda!' : 'O impostor enganou a roda!', 'A roda votou em quem não era.'];
-  }
-  if (imIt) return ['Deu empate. Você escapou!', 'Ponto pro impostor.'];
-  return ['Deu empate na votação.', multi ? 'Os impostores escaparam.' : 'O impostor escapou.'];
-}
-
 function tallySlip(r, t, players, myId) {
   const who = (id) => (id === myId ? 'você' : nameIn(players, id));
   const lines = t.rows.map(({ target, voters }) => `
@@ -1170,32 +1392,169 @@ function tallySlip(r, t, players, myId) {
     </section>`;
 }
 
-function viewReveal(isHost) {
-  const r = isHost ? S.host.round : S.view.round;
-  const players = isHost ? S.host.players : S.view.players;
-  const myId = isHost ? S.host.id : S.me.id;
+// Placar: quem tem quantos pontos (e quanto ganhou nesta rodada, na revelação).
+function scoreSlip(score, myId, { delta = false, plain = false } = {}) {
+  const rows = score.rows.map((x) => `
+      <li class="score-row${x.id === myId ? ' is-me' : ''}"><span class="nm">${esc(x.name)}${x.id === myId ? ' (você)' : ''}</span>${delta && x.delta ? `<span class="delta">+${x.delta}</span>` : ''}<span class="pts">${x.pts} ${x.pts === 1 ? 'pt' : 'pts'}</span></li>`).join('');
+  if (plain) return `<ol class="score-list" data-score>${rows}</ol>`;
+  return `<div class="paper"><ol class="slip slip--list slip--score" data-score>${rows}</ol></div>`;
+}
+
+function awardsList(score) {
+  if (!score?.awards?.length) return '';
+  return `<ul class="awards" data-awards>${score.awards.map((a) => `
+      <li><span class="award-title">${esc(a.title)}</span><span class="award-who">${esc(joinNames(a.names))}</span><span class="award-desc">${esc(a.desc)}</span></li>`).join('')}</ul>`;
+}
+
+const POINTS_HELP = `
+  <ul class="points-help">
+    <li>Votou certo num impostor: +${POINTS.correct}</li>
+    <li>Impostor que a roda não pegou: +${POINTS.escaped}</li>
+    <li>Impostor pego que acerta a palavra: +${POINTS.stole}</li>
+    <li>Melhor dica da rodada, votada pela roda: +${POINTS.tip}</li>
+  </ul>`;
+
+const roundOf = (isHost) => (isHost ? S.host.round : S.view.round);
+const playersOf = (isHost) => (isHost ? S.host.players : S.view.players);
+const myIdOf = (isHost) => (isHost ? S.host.id : S.me.id);
+
+function verdictBlock(v, kind) {
+  if (!v) return '';
+  return `<div class="verdict"><p class="verdict-main" data-verdict="${kind}">${esc(v[0])}</p>${v[1] ? `<p class="muted" data-verdict-sub>${esc(v[1])}</p>` : ''}</div>`;
+}
+
+function impostorSlip(r, players, myId) {
   const names = r.impostors.map((id) => (id === myId ? 'você' : nameIn(players, id)));
+  return `<div class="paper tilt-r drop"><div class="slip slip--reveal">
+      <span class="face-label">${r.impostors.length > 1 ? 'Os impostores eram' : 'O impostor era'}</span>
+      <span class="reveal-name" data-impostors>${esc(joinNames(names))}</span>
+    </div></div>`;
+}
+
+// Depois da votação: a roda já sabe quem era o impostor, mas a palavra continua escondida
+// até quem foi pego chutar.
+function viewGuess(isHost) {
+  const r = roundOf(isHost);
+  const players = playersOf(isHost);
+  const myId = myIdOf(isHost);
+  const nameOf = (id) => nameIn(players, id);
+  const guessers = asList(r.guessers);
+  const guessed = isHost ? Object.keys(r.guesses || {}) : asList(r.guessed);
+  const view = { ...r, guesses: {}, guessed };
+  const o = outcome(view);
+  const v = verdictText(view, o, myId, nameOf, 'guess');
+  const iGuess = guessers.includes(myId);
+  const myGuess = isHost ? r.guesses?.[myId]?.text : S.me.guess?.n === r.n ? S.me.guess.text : null;
+  const waiting = guessers.filter((id) => !guessed.includes(id) && !(id === myId && myGuess));
+  const who = (id) => (id === myId ? 'você' : nameOf(id));
+  let body;
+  if (iGuess && !myGuess) {
+    body = `<form class="stack" data-form="guess" novalidate>
+        <label class="field">
+          <span class="field-label">${r.similar ? 'Qual era a palavra da roda?' : 'Qual era a palavra?'}</span>
+          <input id="palpite" name="palpite" maxlength="30" required autocomplete="off" autocapitalize="sentences"
+            spellcheck="false" enterkeyhint="send" placeholder="Seu palpite">
+        </label>
+        <p class="muted">${r.similar ? 'A sua palavra era parecida, mas não era a mesma. ' : ''}Você tem uma chance.</p>
+        <button class="btn btn-primary" type="submit">Chutar</button>
+      </form>`;
+  } else {
+    const lines = guessers.map((id) => {
+      const done = !waiting.includes(id);
+      return `<li class="${done ? '' : 'is-off'}"><span class="dot" aria-hidden="true"></span><span class="nm">${esc(id === myId ? 'Você' : nameOf(id))}</span><span class="tag">${done ? 'já chutou' : 'pensando…'}</span></li>`;
+    }).join('');
+    body = `${myGuess ? `<p class="lead" data-my-guess>Seu palpite: “${esc(myGuess)}”.</p>` : ''}
+      <div class="paper"><ul class="slip slip--list" data-guessers aria-label="Quem vai chutar">${lines}</ul></div>
+      <p class="muted" data-guess-wait>${waiting.length
+        ? `A palavra aparece quando ${esc(joinNames(waiting.map(who)))} ${waiting.length > 1 ? 'chutarem' : 'chutar'}.`
+        : 'Mostrando a palavra…'}</p>`;
+  }
+  const t = tally(r);
+  return `
+  <section class="screen screen--guess" data-round="${r.n}">
+    <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
+    ${verdictBlock(v, 'guess')}
+    ${impostorSlip(r, players, myId)}
+    ${body}
+    ${t.rows.length ? tallySlip(r, t, players, myId) : ''}
+    ${isHost
+      ? `<div class="actions">
+           <button class="btn btn-ghost" type="button" data-act="reveal-word">Mostrar a palavra agora</button>
+           <p class="row-sub">Pula o palpite de quem ainda não chutou.</p>
+           <button class="btn btn-ghost" type="button" data-act="lobby">Sala e QR code</button>
+         </div>`
+      : ''}
+  </section>`;
+}
+
+function guessesBlock(r, o, players, myId, decider) {
+  if (!o.guessers.length) return '';
+  const rows = o.guessers.map((id) => {
+    const g = r.guesses?.[id];
+    const right = o.right.includes(id);
+    const name = id === myId ? 'Você' : nameIn(players, id);
+    const rule = decider && g
+      ? `<li class="guess-rule"><span class="row-sub">Valeu?</span>
+           <button class="chip chip--mini" type="button" data-act="rule" data-id="${esc(id)}" data-ok="1" aria-pressed="${right}">Valeu</button>
+           <button class="chip chip--mini" type="button" data-act="rule" data-id="${esc(id)}" data-ok="0" aria-pressed="${!right}">Não valeu</button>
+         </li>`
+      : '';
+    return `<li class="guess-row" data-guess="${esc(id)}"><span class="nm">${esc(name)}</span><span class="guess-text">${g ? `“${esc(g.text)}”` : 'não chutou'}</span>${g ? `<span class="tag ${right ? 'is-right' : 'is-wrong'}">${right ? 'acertou' : 'errou'}</span>` : ''}</li>${rule}`;
+  }).join('');
+  return `
+    <section>
+      <h2 class="section-title">${o.guessers.length > 1 ? 'Palpites' : 'Palpite'}</h2>
+      <div class="paper"><ul class="slip slip--list slip--guesses" data-guesses>${rows}</ul></div>
+      ${decider && o.guessers.some((id) => r.guesses?.[id]) ? '<p class="row-sub note">Você decide se o palpite vale. O app já aceita diferença de acento, maiúscula e plural.</p>' : ''}
+    </section>`;
+}
+
+function tipsBlock(r, players, myId, isHost) {
+  if (!r.participants.includes(myId)) return '';
+  const options = inPlay(r).filter((id) => id !== myId && players.some((p) => p.id === id));
+  if (!options.length) return '';
+  const mine = isHost ? r.tips?.[myId] ?? null : S.me.tip?.n === r.n ? S.me.tip.target : null;
+  return `
+    <section>
+      <h2 class="section-title">Quem deu a melhor dica?</h2>
+      <div class="chips" role="group" aria-label="Melhor dica" data-tips>
+        ${options.map((id) => `<button class="chip" type="button" data-act="tip" data-id="${esc(id)}" aria-pressed="${mine === id}">${esc(nameIn(players, id))}</button>`).join('')}
+      </div>
+      <p class="row-sub note">Vale ${POINTS.tip} ponto no placar pro mais votado. Toque de novo pra desfazer.</p>
+    </section>`;
+}
+
+function viewReveal(isHost) {
+  const r = roundOf(isHost);
+  const players = playersOf(isHost);
+  const myId = myIdOf(isHost);
+  const nameOf = (id) => nameIn(players, id);
+  const o = outcome(r);
+  const v = verdictText(r, o, myId, nameOf, 'reveal');
   const multi = r.impostors.length > 1;
   const wasMe = r.impostors.includes(myId);
-  const t = tally(r);
-  const verdict = verdictFor(r, t, myId);
+  const decider = isHost || r.judge === myId;
+  const score = isHost ? scoreFor(S.host) : S.view.score;
+  const kind = o.stolen ? 'stolen' : o.verdict || 'none';
   return `
   <section class="screen screen--reveal" data-round="${r.n}">
     <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
-    ${verdict
-      ? `<div class="verdict"><p class="verdict-main" data-verdict="${t.verdict}">${verdict[0]}</p><p class="muted">${verdict[1]}</p></div>`
-      : ''}
-    <div class="paper tilt-r drop"><div class="slip slip--reveal">
-      <span class="face-label">${multi ? 'Os impostores eram' : 'O impostor era'}</span>
-      <span class="reveal-name" data-impostors>${esc(joinNames(names))}</span>
-    </div></div>
+    ${verdictBlock(v, kind)}
+    ${impostorSlip(r, players, myId)}
     <div class="paper tilt-l drop drop--late"><div class="slip">
-      <span class="face-label">A palavra era</span>
+      <span class="face-label">${r.similar ? 'A palavra da roda era' : 'A palavra era'}</span>
       <span class="word" data-word>${esc(r.word)}</span>
-      ${r.judge ? `<span class="slip-small" data-chosen-by>escolhida por ${esc(r.judge === myId ? 'você' : nameIn(players, r.judge))}</span>` : ''}
+      ${r.similar && r.impWord ? `<span class="slip-small imp-word">${multi ? 'os impostores tinham' : 'o impostor tinha'} <span data-imp-word>${esc(r.impWord)}</span></span>` : ''}
+      ${r.judge ? `<span class="slip-small" data-chosen-by>escolhida por ${esc(r.judge === myId ? 'você' : nameOf(r.judge))}</span>` : ''}
     </div></div>
-    ${!verdict && wasMe ? `<p class="lead">${multi ? 'Você era um dos impostores.' : 'Você era o impostor.'} Enganou a roda?</p>` : ''}
-    ${t.rows.length ? tallySlip(r, t, players, myId) : ''}
+    ${!v && wasMe ? `<p class="lead">${multi ? 'Você era um dos impostores.' : 'Você era o impostor.'} Enganou a roda?</p>` : ''}
+    ${guessesBlock(r, o, players, myId, decider)}
+    ${tipsBlock(r, players, myId, isHost)}
+    ${score ? `<section>
+      <h2 class="section-title">Placar</h2>
+      ${scoreSlip(score, myId, { delta: true })}
+    </section>` : ''}
+    ${o.rows.length ? tallySlip(r, o, players, myId) : ''}
     ${isHost
       ? `<div class="actions">
            <button class="btn btn-primary" type="button" data-act="start" ${S.host.players.length < minPlayers(S.host) ? 'disabled' : ''}>Próxima rodada</button>
@@ -1234,16 +1593,24 @@ function viewChoosing(isHost) {
 }
 
 function viewJudgePick(isHost, r) {
-  const hint = isHost ? !!S.host.settings.hint : S.view.hint !== false;
+  const similar = isHost ? similarOn(S.host) : !!S.view.similar;
+  const hint = !similar && (isHost ? !!S.host.settings.hint : S.view.hint !== false);
   const sent = !isHost && S.me.judgeWord?.n === r.n && S.me.judgeWord?.draw === r.draw;
   const form = sent
     ? `<p class="lead" data-sent>Palavra enviada. Começando a rodada…</p>`
     : `<form class="stack" data-form="judge" novalidate>
         <label class="field">
-          <span class="field-label">A palavra</span>
+          <span class="field-label">${similar ? 'A palavra da roda' : 'A palavra'}</span>
           <input id="palavra" name="palavra" maxlength="30" required autocomplete="off" autocapitalize="sentences"
-            spellcheck="false" enterkeyhint="${hint ? 'next' : 'send'}" placeholder="Ex.: pipoca">
+            spellcheck="false" enterkeyhint="${hint || similar ? 'next' : 'send'}" placeholder="${similar ? 'Ex.: carro' : 'Ex.: pipoca'}">
         </label>
+        ${similar
+          ? `<label class="field">
+              <span class="field-label">A palavra do impostor, parecida</span>
+              <input id="palavra-impostor" name="impostor" maxlength="30" required autocomplete="off" autocapitalize="sentences"
+                spellcheck="false" enterkeyhint="send" placeholder="Ex.: ônibus">
+            </label>`
+          : ''}
         ${hint
           ? `<label class="field">
               <span class="field-label">Tema, a dica pro impostor (opcional)</span>
@@ -1251,7 +1618,7 @@ function viewJudgePick(isHost, r) {
                 enterkeyhint="send" placeholder="Ex.: comida">
             </label>`
           : ''}
-        <button class="link" type="button" data-act="suggest">Sugerir uma palavra</button>
+        <button class="link" type="button" data-act="suggest">${similar ? 'Sugerir as duas palavras' : 'Sugerir uma palavra'}</button>
         <button class="btn btn-primary" type="submit">Mandar pra roda</button>
       </form>`;
   return `
@@ -1261,7 +1628,7 @@ function viewJudgePick(isHost, r) {
       <span class="slip-big">Você é o juiz</span>
       <span class="slip-small">desta rodada</span>
     </div></div>
-    <p class="muted">Escreva a palavra da rodada. Você fica de fora: não recebe palavra nem vota, mas vai saber quem é o impostor.</p>
+    <p class="muted">${similar ? 'Escreva a palavra da roda e uma parecida pro impostor.' : 'Escreva a palavra da rodada.'} Você fica de fora: não recebe palavra nem vota, mas vai saber quem é o impostor.</p>
     ${form}
     ${sent ? '' : `<button class="btn btn-ghost" type="button" data-act="judge-pass">Passar pra outra pessoa</button>`}
   </section>`;
@@ -1312,6 +1679,7 @@ function playerScreen() {
   }
   const r = v.round;
   if (r?.phase === 'reveal') return [`reveal-${r.n}`, viewReveal(false)];
+  if (r?.phase === 'guess') return [`guess-${r.n}`, viewGuess(false)];
   if (r?.phase === 'choosing') return [`choose-${r.n}-${r.draw}`, viewChoosing(false)];
   if (r && r.participants.includes(S.me.id)) {
     if (r.phase === 'voting') return [`vote-${r.n}`, viewVote(false)];
@@ -1328,6 +1696,7 @@ function currentView() {
     const r = S.host.round;
     if (r && S.hostView === 'round') {
       if (r.phase === 'reveal') return [`h-reveal-${r.n}`, viewReveal(true)];
+      if (r.phase === 'guess') return [`h-guess-${r.n}`, viewGuess(true)];
       if (r.phase === 'voting') return [`h-vote-${r.n}`, viewVote(true)];
       if (r.phase === 'choosing') return [`h-choose-${r.n}-${r.draw}`, viewChoosing(true)];
       return [`h-round-${r.n}`, viewRound(true)];
@@ -1429,8 +1798,11 @@ const RULES = `
     <li>A cada rodada, todo mundo recebe a mesma palavra. Menos o impostor, que só fica sabendo que é o impostor.</li>
     <li>Começando por quem o app indicar e seguindo a roda, cada um fala uma palavra ligada à sua, sem entregar demais.</li>
     <li>Depois de uma ou duas voltas, quem criou a sala abre a votação e cada um vota no celular em quem acha que é o impostor. Com 2 ou mais impostores, dá pra circular até esse número de nomes. Os votos ficam secretos até a revelação.</li>
-    <li>Os mais votados (um por impostor) são os acusados. Se o acusado for o impostor, a roda acertou. Mas ele ainda pode tentar adivinhar a palavra pra roubar a vitória. Empate é ponto pro impostor.</li>
+    <li>Os mais votados (um por impostor) são os acusados. Se o acusado for o impostor, a roda acertou. Empate é ponto pro impostor.</li>
+    <li>O impostor pego ainda pode roubar a vitória: ele chuta a palavra no celular antes de ela aparecer pra todo mundo.</li>
   </ol>
+  <p><strong>Palavra parecida:</strong> com essa opção ligada, o impostor recebe uma palavra parecida com a da roda (ônibus em vez de carro) e não sabe que é o impostor.</p>
+  <p><strong>Placar:</strong> voto certo num impostor vale ${POINTS.correct}, impostor que escapa vale ${POINTS.escaped}, impostor pego que acerta a palavra vale ${POINTS.stole}, e a melhor dica de cada rodada, votada pela roda, vale ${POINTS.tip}.</p>
   <p><strong>Com juiz:</strong> a cada rodada alguém é sorteado pra escrever a palavra e fica de fora. O juiz não recebe palavra e não vota, mas sabe quem é o impostor. Todo mundo é juiz uma vez antes de alguém repetir.</p>
   <button class="btn btn-primary" type="button" data-ret="ok">Entendi</button>`;
 
@@ -1442,6 +1814,7 @@ async function showMenu() {
   const ret = await sheet(`
     <h2 class="sheet-title">${title}</h2>
     <div class="stack">
+      <button class="btn btn-paper" type="button" data-ret="score">Placar e prêmios</button>
       <button class="btn btn-paper" type="button" data-ret="rules">Como jogar</button>
       ${isHost
         ? `<button class="btn btn-paper" type="button" data-ret="share">Mandar convite por link</button>
@@ -1450,6 +1823,7 @@ async function showMenu() {
       <button class="link link--paper" type="button" data-ret="close">Fechar</button>
     </div>`);
   if (ret === 'rules') showRules();
+  else if (ret === 'score') showScore();
   else if (ret === 'share') shareInvite();
   else if (ret === 'end') {
     const ok = await sheet(`
@@ -1472,6 +1846,34 @@ async function showMenu() {
   }
 }
 
+async function showScore() {
+  const isHost = S.mode === 'host';
+  const score = isHost ? scoreFor(S.host) : S.view?.score;
+  const myId = isHost ? S.host.id : S.me?.id;
+  const ret = await sheet(`
+    <h2 class="sheet-title">Placar</h2>
+    ${score
+      ? `${scoreSlip(score, myId, { plain: true })}
+         ${score.awards.length ? `<h3 class="sheet-sub">Prêmios da noite</h3>${awardsList(score)}` : ''}`
+      : '<p>O placar começa quando a primeira rodada for revelada.</p>'}
+    <h3 class="sheet-sub">Como ganha ponto</h3>
+    ${POINTS_HELP}
+    <div class="stack">
+      ${isHost && score ? '<button class="btn btn-danger" type="button" data-ret="reset">Zerar placar</button>' : ''}
+      <button class="btn btn-primary" type="button" data-ret="ok">Fechar</button>
+    </div>`);
+  if (ret === 'reset') {
+    const ok = await sheet(`
+      <h2 class="sheet-title">Zerar o placar?</h2>
+      <p>Os pontos e os prêmios voltam pra zero. A sala e a roda continuam.</p>
+      <div class="stack">
+        <button class="btn btn-danger" type="button" data-ret="yes">Zerar placar</button>
+        <button class="link link--paper" type="button" data-ret="no">Cancelar</button>
+      </div>`);
+    if (ok === 'yes') resetScore();
+  }
+}
+
 async function confirmKick(id) {
   const name = esc(nameIn(S.host.players, id));
   const ok = await sheet(`
@@ -1491,18 +1893,32 @@ async function confirmKick(id) {
 app.addEventListener('submit', async (e) => {
   e.preventDefault();
   const form = e.target;
+  const empty = (input) => {
+    input?.focus();
+    input?.classList.add('is-empty');
+  };
   if (form.dataset.form === 'judge') {
     const input = form.elements.palavra;
     const word = cleanWord(input?.value);
-    if (!word) {
-      input?.focus();
-      input?.classList.add('is-empty');
-      return;
-    }
+    if (!word) return empty(input);
+    const impInput = form.elements.impostor;
+    const impWord = impInput ? cleanWord(impInput.value) : null;
+    // Palavra parecida: a do impostor tem que existir e ser diferente da da roda.
+    if (impInput && (!impWord || normalize(impWord) === normalize(word))) return empty(impInput);
     const button = form.querySelector('button[type=submit]');
     if (button) button.disabled = true;
     document.activeElement?.blur?.(); // fecha o teclado
-    await submitWord(word, cleanWord(form.elements.tema?.value, 24));
+    await submitWord(word, cleanWord(form.elements.tema?.value, 24), impWord);
+    return;
+  }
+  if (form.dataset.form === 'guess') {
+    const input = form.elements.palpite;
+    const text = cleanWord(input?.value);
+    if (!text) return empty(input);
+    const button = form.querySelector('button[type=submit]');
+    if (button) button.disabled = true;
+    document.activeElement?.blur?.();
+    await submitGuess(text);
     return;
   }
   const input = form.elements.nome;
@@ -1534,6 +1950,9 @@ app.addEventListener('click', async (e) => {
     case 'start': el.disabled = true; await startRound(); break;
     case 'reveal': el.disabled = true; await revealRound(); break;
     case 'vote-open': el.disabled = true; await openVoting(); break;
+    case 'reveal-word': el.disabled = true; await showWord(); break;
+    case 'rule': await castRuling(el.dataset.id, el.dataset.ok === '1'); break;
+    case 'tip': await castTip(el.dataset.id); break;
     case 'vote': await castVote(el.dataset.id); break;
     case 'round': S.hostView = 'round'; render(); break;
     case 'lobby': S.hostView = 'lobby'; render(); break;
@@ -1553,13 +1972,19 @@ app.addEventListener('click', async (e) => {
 app.addEventListener('change', (e) => {
   if (e.target.dataset?.act === 'hint') setSetting('hint', e.target.checked);
   if (e.target.dataset?.act === 'judge') setSetting('judge', e.target.checked);
+  if (e.target.dataset?.act === 'similar') setSetting('similar', e.target.checked);
 });
 
-// No campo da palavra, o "próximo" do teclado vai pro tema.
+// No formulário do juiz, o "próximo" do teclado vai pro campo seguinte.
 app.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && e.target.id === 'palavra' && document.getElementById('tema')) {
+  if (e.key !== 'Enter') return;
+  const order = ['palavra', 'palavra-impostor', 'tema'];
+  const i = order.indexOf(e.target.id);
+  if (i < 0) return;
+  const next = order.slice(i + 1).map((id) => document.getElementById(id)).find(Boolean);
+  if (next) {
     e.preventDefault();
-    document.getElementById('tema').focus();
+    next.focus();
   }
 });
 

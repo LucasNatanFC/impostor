@@ -10,15 +10,32 @@ Quem cria a sala mostra um QR code no próprio celular. Os outros apontam a câm
 2. Todo mundo recebe a mesma palavra. Menos o impostor, que só fica sabendo que é o impostor (e, se a dica estiver ligada, o tema da palavra).
 3. Começando por quem o app indicar e seguindo a roda, cada um fala uma palavra ligada à sua, sem entregar demais.
 4. Depois de uma ou duas voltas, quem criou a sala toca em **Abrir votação** e cada um vota no próprio celular, circulando o nome de quem acha que é o impostor. Com 2 ou mais impostores, dá pra circular até esse número de nomes. Dá pra mudar o voto até a revelação, e ninguém vê em quem o outro votou.
-5. Em **Revelar resultado**, todos os celulares mostram quem era o impostor, a palavra, o placar de votos e se a roda acertou. Os mais votados, um por impostor, são os acusados: com 2 impostores, a roda pode pegar os dois, só um ou nenhum. Empate na linha de corte não acusa ninguém e é ponto pro impostor. Se a roda acertar, o impostor ainda pode tentar adivinhar a palavra pra roubar a vitória.
+5. Em **Revelar resultado**, todos os celulares mostram quem a roda acusou e quem era o impostor. Os mais votados, um por impostor, são os acusados: com 2 impostores, a roda pode pegar os dois, só um ou nenhum. Empate na linha de corte não acusa ninguém e é ponto pro impostor.
+6. Se a roda pegou o impostor, ele ainda pode roubar a vitória: **a palavra continua escondida** e ele chuta no próprio celular. O app aceita sozinho diferença de acento, maiúscula e plural. Quando o chute não bate exato ("busão" no lugar de "ônibus"), quem criou a sala (ou o juiz) marca **Valeu** ou **Não valeu**, já com a palavra na tela de todo mundo.
+7. Depois de todo mundo chutar, a palavra aparece. Cada um ainda pode votar em **quem deu a melhor dica** da rodada, e o placar é atualizado.
 
-Se a turma preferir votar apontando o dedo, dá pra pular a votação e tocar em **Revelar sem votar**.
+Se a turma preferir votar apontando o dedo, dá pra pular a votação e tocar em **Revelar sem votar**. Nesse caso, todos os impostores podem chutar, e quem criou a sala pode tocar em **Mostrar a palavra agora** pra pular o palpite.
+
+### Palavra parecida
+
+Com **Impostor com palavra parecida** ligado, o impostor não recebe "você é o impostor": recebe uma palavra parecida com a da roda (ônibus em vez de carro) e não sabe que é o impostor. São mais de 600 pares escritos à mão, por tema e nível. No fácil a diferença aparece nas dicas (carro e ônibus); no impossível as palavras são quase iguais (saudade e nostalgia). A revelação mostra as duas palavras. No modo juiz, o juiz escreve as duas.
+
+### Placar e prêmios
+
+O placar vale pela sala e aparece na revelação, na sala e no menu (**Placar e prêmios**):
+
+- votou certo num impostor: +1 (por impostor);
+- impostor que a roda não pegou: +2;
+- impostor pego que acerta a palavra: +2;
+- melhor dica da rodada, votada pela roda: +1.
+
+No menu também aparecem os prêmios da noite: Detetive (mais acertos no voto), Mestre do disfarce (escapou mais vezes), Ladrão de vitória (adivinhou a palavra depois de pego), Melhor dica e Bode expiatório (inocente que mais levou voto). Quem criou a sala pode zerar o placar.
 
 ### Modo juiz
 
 Com **Juiz escolhe a palavra** ligado na sala, cada rodada começa sorteando um juiz. Ele escreve a palavra no próprio celular (ou toca em **Sugerir uma palavra**) e, se a dica estiver ligada, o tema que o impostor vai receber. O juiz fica de fora da rodada: não recebe palavra, não vota e ninguém vota nele, mas sabe quem é o impostor e acompanha tudo. Todo mundo é juiz uma vez antes de alguém repetir. Quem não quiser ser juiz toca em **Passar pra outra pessoa**, e quem criou a sala pode **Sortear outro juiz** a qualquer momento (por exemplo, se o celular do juiz ficar sem conexão). Com juiz, a sala precisa de pelo menos 4 pessoas.
 
-Na sala dá pra escolher o tema (comida, lugares, animais, objetos, profissões, esportes e lazer, festa, transportes, sentimentos e ideias, ou tudo), a dificuldade das palavras, ter até 2 impostores com 6 pessoas ou mais (3 com 9 ou mais, sem contar o juiz), ligar ou desligar a dica pro impostor e ligar o modo juiz. Pra ver a carta, a pessoa segura o papelzinho na tela; ao soltar, ele esconde de novo.
+Na sala dá pra escolher o tema (comida, lugares, animais, objetos, profissões, esportes e lazer, festa, transportes, sentimentos e ideias, ou tudo), a dificuldade das palavras, ter até 2 impostores com 6 pessoas ou mais (3 com 9 ou mais, sem contar o juiz), ligar a palavra parecida, ligar ou desligar a dica pro impostor e ligar o modo juiz. Pra ver a carta, a pessoa segura o papelzinho na tela; ao soltar, ele esconde de novo.
 
 ### Dificuldade
 
@@ -44,19 +61,21 @@ Dica: no celular, use "Adicionar à tela inicial" pra abrir como app.
 ## Como funciona por dentro
 
 - **Site estático, sem servidor próprio.** Os celulares conversam em tempo real por um broker MQTT público, via WebSocket seguro: EMQX como principal, HiveMQ e Mosquitto de reserva. Quem cria a sala usa o primeiro que responder, e o convite leva essa escolha pra todo mundo.
-- **Criptografia de ponta a ponta.** A chave da sala viaja só no QR code, na parte do link depois do `#`, que o navegador nunca envia pra servidor nenhum. Cada carta é cifrada só pro seu dono (ECDH P-256 + AES-GCM), e os votos e a palavra do juiz voltam pro anfitrião do mesmo jeito: nem o broker nem outro jogador com a chave da sala consegue ver a palavra, o papel ou o voto de ninguém antes da revelação.
+- **Criptografia de ponta a ponta.** A chave da sala viaja só no QR code, na parte do link depois do `#`, que o navegador nunca envia pra servidor nenhum. Cada carta é cifrada só pro seu dono (ECDH P-256 + AES-GCM), e os votos, a palavra do juiz, o palpite do impostor e o voto na melhor dica voltam pro anfitrião do mesmo jeito: nem o broker nem outro jogador com a chave da sala consegue ver a palavra, o papel ou o voto de ninguém antes da revelação. Durante o palpite, nem a mensagem da sala carrega a palavra.
 - **Aguenta queda de conexão.** Se alguém recarrega a página, troca de app ou perde o sinal, volta pra mesma rodada com a mesma carta. A sala de quem criou fica salva no aparelho por 12 horas, e a tela fica acesa durante o jogo.
 
 | Arquivo | O que é |
 | --- | --- |
 | `index.html`, `styles.css` | página e visual |
-| `app.js` | telas e regras do jogo (anfitrião e jogadores) |
+| `app.js` | telas e fluxo do jogo (anfitrião e jogadores) |
+| `rules.js` | regras sem tela: contagem de votos, palpite, resultado, placar e prêmios |
 | `net.js` | conexão em tempo real e criptografia |
 | `words.js` | palavras por tema e nível de dificuldade |
+| `pairs.js` | pares de palavras parecidas, por tema e nível |
 | `manifest.webmanifest`, `sw.js`, `icons/` | instalar como app no celular |
 | `vendor/` | [MQTT.js](https://github.com/mqttjs/MQTT.js) e [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) |
 | `fonts/` | Shantell Sans e Atkinson Hyperlegible Next (licença OFL) |
-| `tests/` | servidor local e testes (`words.mjs` das palavras, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz) |
+| `tests/` | servidor local e testes (`words.mjs` das palavras, `rules.mjs` das regras e dos pares, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
 | `tools/make-icons.mjs` | gera os ícones |
 
 ## Rodar e testar no computador
@@ -69,15 +88,16 @@ npm run dev   # app em http://127.0.0.1:8080/?broker=ws://127.0.0.1:9001 (broker
 npm test      # simula o anfitrião e mais 4 ou 5 jogadores e confere o jogo inteiro
 ```
 
-O teste confere: entrada pelo convite, um impostor por rodada (e dois com 6 pessoas), mesma palavra pra todo o resto, quem começa, palavra nova a cada rodada, votação (roda acerta, roda erra, empate, mudar o voto, não votar em si mesmo, recarregar no meio, circular até 2 nomes com 2 impostores, pegar os dois ou só um), revelação com placar, tirar alguém e deixar voltar, quem chega atrasado não vota, sair, encerrar a sala e se dá pra espiar cartas ou votos pelo broker (não dá). O do modo juiz confere o sorteio e o rodízio do juiz, a palavra e o tema escritos por ele, a sugestão, passar a vez, sortear outro juiz, o anfitrião como juiz, tirar o juiz no meio da escolha, a votação sem o juiz e o sigilo da palavra dele.
+O teste confere: entrada pelo convite, um impostor por rodada (e dois com 6 pessoas), mesma palavra pra todo o resto, quem começa, palavra nova a cada rodada, votação (roda acerta, roda erra, empate, mudar o voto, não votar em si mesmo, recarregar no meio, circular até 2 nomes com 2 impostores, pegar os dois ou só um), palpite do impostor com a palavra escondida (chute certo, errado, sem acento, "valeu" e "não valeu", dois impostores chutando sem ver o chute do outro), melhor dica e placar, tirar alguém e deixar voltar, quem chega atrasado não vota, sair, encerrar a sala e se dá pra espiar cartas ou votos pelo broker (não dá). O do modo juiz confere o sorteio e o rodízio do juiz, a palavra e o tema escritos por ele, a sugestão, passar a vez, sortear outro juiz, o anfitrião como juiz, tirar o juiz no meio da escolha, a votação sem o juiz, o juiz decidindo se o palpite vale e o sigilo da palavra dele. O da palavra parecida confere que o impostor recebe a outra palavra do par sem saber, o juiz escrevendo as duas e a revelação com as duas. O das regras confere as contas do placar, os prêmios e os mais de 600 pares.
 
 ## Personalizar
 
 - **Palavras:** edite as listas em `words.js`. Cada tema tem uma lista por nível (`facil`, `medio`, `dificil`, `impossivel`). O `npm test` avisa se uma palavra repetir dentro do tema ou se um nível ficar com menos de 20.
 - **Cores e fontes:** variáveis no topo de `styles.css`.
 - **Servidor de mensagens:** lista `BROKERS` em `net.js`. Para colocar um novo, acrescente no fim da lista (a posição faz parte dos convites).
+- **Pares de palavras parecidas:** edite `pairs.js` (um par `['palavra', 'parecida']` por linha, no tema e nível). O `npm test` avisa se um nível ficar com menos de 12 pares ou se um par repetir.
+- **Pontos do placar:** `POINTS` no topo de `rules.js`.
 
 ## Próximos passos
 
-- **Play Store:** o app já é um PWA (manifest, service worker e ícones). Dá pra gerar o app Android a partir da URL publicada com o [PWABuilder](https://www.pwabuilder.com/), que empacota como Trusted Web Activity.
-- **Broker próprio:** o broker público é compartilhado e sem garantia de funcionamento. Pra um app publicado com muita gente, vale usar um broker seu (EMQX Cloud e HiveMQ Cloud têm planos gratuitos).
+O que ainda não dá pra fazer sem servidor próprio, conta na loja ou mais decisões (ranking geral, contas, broker próprio, Play Store, propaganda) está em [PROXIMOS-PASSOS.md](PROXIMOS-PASSOS.md).
