@@ -44,9 +44,13 @@ No papel: caneta azul `--ink #1f2b6e` (texto), lápis `--ink-2 #4c4557` (texto m
 
 **Cor de cada jogador:** quem entra na sala ganha uma de 8 cores (`--p0` a `--p7`), a primeira que estiver livre. A bolinha aparece antes do nome na roda, na votação, na contagem, nos palpites, na melhor dica e no placar, pra achar a pessoa rápido. A cor nunca é a única informação: o nome está sempre escrito ao lado.
 
-## Ícone
+## Ícone e imagem do convite
 
-Dois post-its na mesa escura: um amarelo atrás (a palavra de todo mundo) e um rosa na frente com "?" (o impostor). No favicon pequeno fica só o rosa. Pra gerar de novo depois de mudar as cores: `node tools/make-icons.mjs`.
+O ícone é a mesma cena da tela inicial: na mesa escura, dois post-its amarelos (a palavra de todo mundo) e, na frente, um rosa com "?" (o impostor). No favicon pequeno fica só o rosa. A versão "maskable" (Android) deixa tudo dentro do círculo central, então nada é cortado em ícone redondo.
+
+`icons/share.png` (1200 × 630) é a imagem que aparece quando o link do jogo é mandado no WhatsApp e afins: logo, o leque de post-its e a frase, tudo no centro porque alguns apps cortam a prévia num quadrado. O endereço dela em `index.html` precisa ser completo (com `https://`), senão o WhatsApp não acha a imagem; quem publicar o jogo em outro endereço troca ali.
+
+Pra gerar tudo de novo depois de mudar as cores: `node tools/make-icons.mjs`. **Depois de mudar um ícone, aumente o `?v=` nos endereços** em `manifest.webmanifest` e `index.html`. Desde o Chrome 144, o Android só troca o ícone de quem já instalou o app se o endereço do ícone mudar.
 
 ## Referências
 

@@ -95,6 +95,7 @@ O teste confere: entrada pelo convite, um impostor por rodada (e dois com 6 pess
 
 - **Palavras:** edite as listas em `words.js`. Cada tema tem uma lista por nível (`facil`, `medio`, `dificil`, `impossivel`). O `npm test` avisa se uma palavra repetir dentro do tema ou se um nível ficar com menos de 20.
 - **Cores e fontes:** variáveis no topo de `styles.css`.
+- **Ícones e imagem do convite:** `node tools/make-icons.mjs` gera tudo em `icons/`. Depois de mudar um ícone, aumente o `?v=` nos endereços em `manifest.webmanifest` e `index.html` (senão o celular de quem já instalou continua com o antigo). Se publicar em outro endereço, troque o `og:image` em `index.html`.
 - **Servidor de mensagens:** lista `BROKERS` em `net.js`. Para colocar um novo, acrescente no fim da lista (a posição faz parte dos convites).
 - **Pares de palavras parecidas:** edite `pairs.js` (um par `['palavra', 'parecida']` por linha, no tema e nível). O `npm test` avisa se um nível ficar com menos de 12 pares ou se um par repetir.
 - **Pontos do placar:** `POINTS` no topo de `rules.js`.
