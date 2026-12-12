@@ -142,7 +142,7 @@ async function hostCreate(name) {
     seq: 0,
     players: [{ id, name, pub: kp.pub, on: true, c: 0 }],
     kicked: [],
-    settings: { cat: ALL.id, level: DEFAULT_LEVEL, impostors: 1, hint: true, similar: false },
+    settings: { cat: ALL.id, level: DEFAULT_LEVEL, impostors: 1, hint: true, similar: false, timer: 0 },
     used: [],
     round: null,
     history: [], //  rodadas reveladas, pro placar
@@ -220,6 +220,7 @@ async function publishState() {
       phase: r.phase,
       ...(r.judge ? { judge: r.judge, draw: r.draw } : {}),
       ...(r.similar ? { similar: true } : {}),
+      ...(r.timer ? { timer: r.timer, timerEnds: r.timerEnds || null } : {}),
       // Quantos impostores tem a rodada (não quem): com 2 ou mais, cada um vota em até esse número.
       ...(r.phase === 'playing' || r.phase === 'voting' ? { imps: r.impostors.length } : {}),
       ...(r.phase === 'voting'
@@ -382,6 +383,7 @@ function setSetting(key, value) {
   const H = S.host;
   if (!H) return;
   if (key === 'impostors') value = Math.max(1, Math.min(maxImpFor(H), value));
+  if (key === 'timer') value = L.TIMERS.includes(value) ? value : 0;
   H.settings[key] = value;
   saveHost();
   schedulePublish();
@@ -525,6 +527,7 @@ async function startRound() {
     cat,
     hint: H.settings.hint && !impWord ? labelFor(cat) : null,
     first: participants[randInt(participants.length)],
+    timer: H.settings.timer || 0,
     phase: 'playing',
     at: Date.now(),
   };
@@ -1152,22 +1155,57 @@ function localConfirmVote() {
   if (r.phase === 'guess' || r.phase === 'reveal') buzz(60);
 }
 
-// Cronômetro da rodada: atualiza só o número na tela e vibra quando acaba.
+// ================================================================
+// Cronômetro da rodada (nos dois modos)
+// ================================================================
+
+const TIMER_LABEL = { 0: 'Sem', 60: '1 min', 120: '2 min', 180: '3 min', 300: '5 min' };
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+function timerRound() {
+  if (S.mode === 'local') return S.local?.round;
+  if (S.mode === 'host') return S.hostView === 'round' ? S.host?.round : null;
+  if (S.mode === 'player') return S.view?.round?.participants?.includes(S.me?.id) ? S.view.round : null;
+  return null;
+}
+
+// Mostrador (ou o botão de começar, pra quem pode começar). Some quando a rodada não tem cronômetro.
+function timerBlock(r, startAct) {
+  if (!r?.timer) return '';
+  if (!r.timerEnds) {
+    return startAct
+      ? `<button class="btn btn-ghost" type="button" data-act="${startAct}">Começar cronômetro (${TIMER_LABEL[r.timer]})</button>`
+      : `<p class="muted" data-timer-wait>Esta rodada tem cronômetro de ${TIMER_LABEL[r.timer]}.</p>`;
+  }
+  const left = L.timeLeft(r);
+  return `<div class="paper"><div class="slip slip--msg slip--timer"><span class="slip-small">${left ? 'Tempo' : 'O tempo acabou'}</span><span class="slip-big" data-timer aria-live="off">${clock(left)}</span></div></div>`;
+}
+
+// Atualiza só o número na tela e vibra uma vez quando acaba.
+let timerRang = '';
 setInterval(() => {
-  const r = S.mode === 'local' ? S.local?.round : null;
+  const r = timerRound();
   if (r?.phase !== 'playing' || !r.timerEnds) return;
   const left = L.timeLeft(r);
   const el = app.querySelector('[data-timer]');
   if (el) el.textContent = clock(left);
-  if (!left && !r.timerDone) {
-    r.timerDone = true;
-    saveLocal();
+  const key = `${S.mode}:${r.n}:${r.timerEnds}`;
+  if (!left && timerRang !== key) {
+    timerRang = key;
     buzz([300, 120, 300]);
     render();
   }
 }, 500);
 
-const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+// Anfitrião: começa o cronômetro da rodada pra todo mundo.
+async function startHostTimer() {
+  const r = S.host?.round;
+  if (r?.phase !== 'playing' || !r.timer || r.timerEnds) return;
+  r.timerEnds = Date.now() + r.timer * 1000;
+  saveHost();
+  await publishState();
+  render();
+}
 
 // ================================================================
 // Telas
@@ -1199,14 +1237,22 @@ function viewHome() {
       </div>
       <p class="tagline">Todo mundo recebe a mesma palavra. Menos&nbsp;um.</p>
     </div>
-    <div class="stack">
-      <form class="stack" data-form="create" novalidate>
-        ${nameField()}
-        <button class="btn btn-primary" type="submit">Criar sala</button>
-      </form>
-      <button class="btn btn-ghost" type="button" data-act="local">Jogar num celular só</button>
-      <button class="link" type="button" data-act="rules">Como jogar</button>
+    <div class="modes">
+      <section class="mode mode--qr" aria-labelledby="mode-qr">
+        <h2 class="mode-title" id="mode-qr">Cada um no seu celular</h2>
+        <p class="mode-sub">Você mostra o QR code e cada um vê a carta e vota no próprio celular. Precisa de internet.</p>
+        <form class="stack" data-form="create" novalidate>
+          ${nameField()}
+          <button class="btn btn-primary" type="submit">Criar sala</button>
+        </form>
+      </section>
+      <section class="mode" aria-labelledby="mode-local">
+        <h2 class="mode-title" id="mode-local">Num celular só</h2>
+        <p class="mode-sub">Sem internet. O celular passa de mão em mão pra cada um ver a carta.</p>
+        <button class="btn btn-ghost" type="button" data-act="local">Jogar num celular só</button>
+      </section>
     </div>
+    <button class="link" type="button" data-act="rules">Como jogar</button>
   </section>`;
 }
 
@@ -1343,6 +1389,13 @@ function viewLobby() {
         <span><span class="row-title">Juiz escolhe a palavra</span><span class="row-sub">A cada rodada, alguém é sorteado pra escrever a palavra e fica de fora. Precisa de 4 pessoas.</span></span>
         <input class="switch" type="checkbox" data-act="judge" ${judgeOn(H) ? 'checked' : ''}>
       </label>
+      <div>
+        <h2 class="section-title">Cronômetro</h2>
+        <div class="chips" role="group" aria-label="Tempo da rodada">
+          ${L.TIMERS.map((t) => `<button class="chip" type="button" data-act="timer" data-t="${t}" aria-pressed="${(H.settings.timer || 0) === t}">${TIMER_LABEL[t]}</button>`).join('')}
+        </div>
+        <p class="row-sub level-note">Quem criou a sala começa a contar, e o tempo aparece no celular de todo mundo.</p>
+      </div>
     </section>
 
     <div class="actions actions--sticky">${actions}</div>
@@ -1412,6 +1465,7 @@ function viewRound(isHost) {
       ${r.similar && !iJudge ? '<p class="muted" data-similar-note>Alguém recebeu uma palavra parecida e não sabe que é o impostor. Pode ser você.</p>' : ''}
       ${r.judge && !iJudge ? `<p class="muted" data-judge-note>${esc(nameIn(players, r.judge))} é o juiz e está fora desta rodada.</p>` : ''}
     </div>
+    ${timerBlock(r, isHost ? 'timer-go' : null)}
     ${isHost
       ? `<div class="actions">
            <button class="btn btn-primary" type="button" data-act="vote-open">Abrir votação</button>
@@ -1793,7 +1847,6 @@ function localPeople() {
   return [...G.players, ...gone];
 }
 
-const L_TIMERS = { 0: 'Sem', 60: '1 min', 120: '2 min', 180: '3 min', 300: '5 min' };
 
 function localRoster(G, editable) {
   const items = G.players.map((p, i) => `<li${pcStyle(p.c)}><span class="dot" aria-hidden="true"></span><span class="nm">${i + 1}. ${esc(p.name)}</span>${editable ? `<button class="x" type="button" data-act="local-del" data-id="${esc(p.id)}" aria-label="Tirar ${esc(p.name)} da roda">tirar</button>` : ''}</li>`);
@@ -1886,7 +1939,7 @@ function viewLocalSetup() {
       <div>
         <h2 class="section-title">Cronômetro</h2>
         <div class="chips" role="group" aria-label="Tempo da rodada">
-          ${L.TIMERS.map((t) => `<button class="chip" type="button" data-act="local-timer" data-t="${t}" aria-pressed="${s.timer === t}">${L_TIMERS[t]}</button>`).join('')}
+          ${L.TIMERS.map((t) => `<button class="chip" type="button" data-act="local-timer" data-t="${t}" aria-pressed="${s.timer === t}">${TIMER_LABEL[t]}</button>`).join('')}
         </div>
       </div>
     </section>
@@ -1930,13 +1983,6 @@ function viewLocalCard(r, who) {
 function viewLocalPlaying(r) {
   const G = S.local;
   const nImp = r.impostors.length;
-  const left = L.timeLeft(r);
-  let timer = '';
-  if (r.timer) {
-    timer = r.timerEnds
-      ? `<div class="paper"><div class="slip slip--msg slip--timer"><span class="slip-small">${left ? 'Tempo' : 'O tempo acabou'}</span><span class="slip-big" data-timer aria-live="off">${clock(left)}</span></div></div>`
-      : `<button class="btn btn-ghost" type="button" data-act="local-timer-go">Começar cronômetro (${L_TIMERS[r.timer]})</button>`;
-  }
   return `
   <section class="screen screen--round" data-round="${r.n}">
     <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
@@ -1946,7 +1992,7 @@ function viewLocalPlaying(r) {
       ${nImp > 1 ? `<p class="muted">Nesta rodada são ${nImp} impostores.</p>` : ''}
       ${r.similar ? '<p class="muted">Alguém recebeu uma palavra parecida e não sabe que é o impostor.</p>' : ''}
     </div>
-    ${timer}
+    ${timerBlock(r, 'local-timer-go')}
     <div class="actions">
       <button class="btn btn-primary" type="button" data-act="local-vote">${r.vote === 'point' ? 'Hora de apontar' : 'Votar'}</button>
       <button class="link" type="button" data-act="local-skip">Revelar sem votar</button>
@@ -2492,6 +2538,8 @@ app.addEventListener('click', async (e) => {
     case 'local-del': L.removePlayer(S.local, el.dataset.id); saveLocal(); render(); break;
     case 'local-vote-mode': localSetting('vote', el.dataset.mode); break;
     case 'local-timer': localSetting('timer', Number(el.dataset.t)); break;
+    case 'timer': setSetting('timer', Number(el.dataset.t)); break;
+    case 'timer-go': el.disabled = true; await startHostTimer(); break;
     case 'local-start': el.disabled = true; localStart(); break;
     case 'local-setup': S.localView = 'setup'; render(); break;
     case 'local-game': S.localView = 'game'; render(); break;

@@ -16,6 +16,12 @@ Quem cria a sala mostra um QR code no próprio celular. Os outros apontam a câm
 
 Se a turma preferir votar apontando o dedo, dá pra pular a votação e tocar em **Revelar sem votar**. Nesse caso, todos os impostores podem chutar, e quem criou a sala pode tocar em **Mostrar a palavra agora** pra pular o palpite.
 
+A tela inicial mostra os dois jeitos de jogar lado a lado: **Cada um no seu celular** (com QR code, em destaque) e **Num celular só**.
+
+### Cronômetro
+
+Na sala dá pra escolher um cronômetro de 1, 2, 3 ou 5 minutos pras dicas (ou nenhum, o padrão). Na rodada, quem criou a sala toca em **Começar cronômetro** quando a roda começa a falar, e o tempo aparece no celular de todo mundo. Quando acaba, os celulares vibram. O cronômetro só avisa: quem decide a hora de votar continua sendo quem criou a sala.
+
 ### Palavra parecida
 
 Com **Impostor com palavra parecida** ligado, o impostor não recebe "você é o impostor": recebe uma palavra parecida com a da roda (ônibus em vez de carro) e não sabe que é o impostor. São mais de 600 pares escritos à mão, por tema e nível. No fácil a diferença aparece nas dicas (carro e ônibus); no impossível as palavras são quase iguais (saudade e nostalgia). A revelação mostra as duas palavras. No modo juiz, o juiz escreve as duas.
