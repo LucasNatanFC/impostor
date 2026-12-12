@@ -1394,6 +1394,12 @@ button {
   color: var(--fg);
 }
 
+.sheet p a {
+  color: var(--fg);
+  font-weight: 700;
+  text-underline-offset: 0.15em;
+}
+
 .rules {
   margin: 0;
   padding-left: 1.5rem;

@@ -146,5 +146,5 @@ export function createMetrics({
     if (!on) { queue = []; set(QUEUE_KEY, queue); }
   }
 
-  return { track, flush, config, setEnabled, installId: () => installId, pending: () => queue.length };
+  return { track, flush, config, setEnabled, isOn: () => !off(), installId: () => installId, pending: () => queue.length };
 }

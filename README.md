@@ -122,6 +122,8 @@ npm run cap:ios       # o mesmo pro Xcode
 | `tools/build-web.mjs` | junta os arquivos do site em `www/` pro app nativo |
 | `capacitor.config.json`, `android/`, `ios/` | app nativo (Capacitor) |
 | `well-known/` | modelos dos arquivos que fazem o QR abrir o app |
+| `privacidade.html` | política de privacidade (rascunho: faltam nome, contato e tempo de guarda) |
+| `fastlane/metadata/` | textos das lojas em português: título, descrições, palavras-chave e notas da versão (pasta `android/` pra Google Play, `pt-BR/` pra App Store) |
 
 ## Rodar e testar no computador
 

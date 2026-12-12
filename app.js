@@ -2326,9 +2326,22 @@ const RULES = `
   <p><strong>Placar:</strong> voto certo num impostor vale ${POINTS.correct}, impostor que escapa vale ${POINTS.escaped}, impostor pego que acerta a palavra vale ${POINTS.stole}, e a melhor dica de cada rodada, votada pela roda, vale ${POINTS.tip}.</p>
   <p><strong>Num celular só:</strong> sem internet e sem QR code. Escreva os nomes da roda e passe o celular: cada um segura o papel pra ver a própria carta. Na hora de votar, o celular passa de novo pra cada um votar escondido, ou todo mundo aponta junto pra quem acha que é o impostor.</p>
   <p><strong>Com juiz:</strong> a cada rodada alguém é sorteado pra escrever a palavra e fica de fora. O juiz não recebe palavra e não vota, mas sabe quem é o impostor. Todo mundo é juiz uma vez antes de alguém repetir.</p>
-  <button class="btn btn-primary" type="button" data-ret="ok">Entendi</button>`;
+`;
 
-const showRules = () => sheet(RULES);
+// Política de privacidade: no site é a página ao lado; no app, a do site público (abre no navegador).
+const privacyUrl = () => new URL('privacidade.html', siteBase().replace(/[?#].*$/, '')).href;
+
+async function showRules() {
+  const on = metrics.isOn();
+  const ret = await sheet(`${RULES}
+  <p><strong>Privacidade:</strong> o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras. <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">Política de privacidade</a></p>
+  <button class="link" type="button" data-ret="stats">${on ? 'Não enviar estatísticas de uso' : 'Voltar a enviar estatísticas de uso'}</button>
+  <button class="btn btn-primary" type="button" data-ret="ok">Entendi</button>`);
+  if (ret === 'stats') {
+    metrics.setEnabled(!on);
+    toast(on ? 'Pronto, o jogo não envia mais estatísticas de uso.' : 'Pronto, as estatísticas de uso voltaram.');
+  }
+}
 
 async function showLocalMenu() {
   const busy = L.busy(S.local);
