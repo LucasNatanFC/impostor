@@ -2364,17 +2364,17 @@ async function showRules() {
   }
 }
 
-// ---------- Impostor Completo (só no app) ----------
+// ---------- Migué Completo (só no app) ----------
 
 function completeBlock() {
   if (!money.available()) return '';
   const choices = money.needsAdChoices() ? '<button class="link" type="button" data-ret="adchoices">Opções de anúncios</button>' : '';
   if (money.isPremium()) {
-    return `<p data-complete><strong>Impostor Completo:</strong> ativo neste celular. Sem anúncios e sala com QR code sem limite. Obrigado!</p>`;
+    return `<p data-complete><strong>Migué Completo:</strong> ativo neste celular. Sem anúncios e sala com QR code sem limite. Obrigado!</p>`;
   }
   // Enquanto a loja não estiver ligada (versão de teste), não oferece compra nem restaurar.
   if (!money.canBuy()) return choices;
-  return `<p data-complete><strong>Impostor Completo:</strong> sem anúncios e sala com QR code pra quantas pessoas quiser. Pagamento único, sem assinatura.</p>
+  return `<p data-complete><strong>Migué Completo:</strong> sem anúncios e sala com QR code pra quantas pessoas quiser. Pagamento único, sem assinatura.</p>
   <button class="btn btn-paper" type="button" data-ret="buy">Comprar por ${esc(money.price())}</button>
   <button class="link" type="button" data-ret="restore">Restaurar compra</button>
   ${choices}`;
@@ -2382,7 +2382,7 @@ function completeBlock() {
 
 async function buyComplete() {
   const res = await money.buy();
-  if (res === 'ok') toast('Pronto! O Impostor Completo está ativo neste celular.');
+  if (res === 'ok') toast('Pronto! O Migué Completo está ativo neste celular.');
   else if (res === 'unavailable') toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
   render();
   return res === 'ok';
@@ -2390,7 +2390,7 @@ async function buyComplete() {
 
 async function restoreComplete() {
   const res = await money.restore();
-  if (res === 'ok') toast('Compra restaurada. O Impostor Completo está ativo.');
+  if (res === 'ok') toast('Compra restaurada. O Migué Completo está ativo.');
   else if (res === 'none') toast('Não achamos uma compra nesta conta da loja.');
   else toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
   render();
@@ -2404,10 +2404,10 @@ async function unlockQr(n) {
     <p>No modo grátis, a sala com QR code vai até ${max} pessoas. Pra começar com ${n}:</p>
     <div class="stack">
       <button class="btn btn-primary" type="button" data-ret="watch">Assistir um vídeo e liberar</button>
-      ${money.canBuy() ? `<button class="btn btn-paper" type="button" data-ret="buy">Impostor Completo por ${esc(money.price())}</button>` : ''}
+      ${money.canBuy() ? `<button class="btn btn-paper" type="button" data-ret="buy">Migué Completo por ${esc(money.price())}</button>` : ''}
       <button class="link link--paper" type="button" data-ret="no">Agora não</button>
     </div>
-    <p class="muted">O vídeo libera a sala até você fechar o app.${money.canBuy() ? ' O Impostor Completo libera pra sempre e tira os anúncios.' : ''}</p>`);
+    <p class="muted">O vídeo libera a sala até você fechar o app.${money.canBuy() ? ' O Migué Completo libera pra sempre e tira os anúncios.' : ''}</p>`);
   if (ret === 'watch') {
     const res = await money.watchForQr();
     if (res === 'ok') { toast('Sala liberada até você fechar o app.'); return true; }

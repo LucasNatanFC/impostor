@@ -1,4 +1,4 @@
-// Anúncios (AdMob) e compra única "Impostor Completo" (RevenueCat), só no app nativo.
+// Anúncios (AdMob) e compra única "Migué Completo" (RevenueCat), só no app nativo.
 // No navegador nada daqui aparece: sem anúncio, sem compra e sem limite.
 //
 // Regras da v1 (skill de monetização):

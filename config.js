@@ -22,7 +22,7 @@ export const APP_VERSION = '1.0.0';
 // Anúncios (AdMob) e compra única (RevenueCat), só no app nativo.
 // testing: true usa só os anúncios de teste do Google. Nunca toque no próprio anúncio real:
 // a conta do AdMob pode ser suspensa. Os IDs reais e a chave da RevenueCat são públicos
-// (vão dentro do app), mas só entram quando o Lucas passar.
+// (vão dentro do app). A chave secreta da RevenueCat nunca entra aqui.
 // O ID do aplicativo AdMob fica em android/app/src/main/res/values/strings.xml (admob_app_id).
 export const MONETIZE = {
   admob: {
@@ -32,11 +32,16 @@ export const MONETIZE = {
       interstitial: 'ca-app-pub-3940256099942544/1033173712',
       rewarded: 'ca-app-pub-3940256099942544/5224354917',
     },
-    // Blocos reais do AdMob do Lucas: preencher quando ele passar e trocar testing para false.
-    live: { interstitial: '', rewarded: '' },
+    // Blocos reais do AdMob do Lucas (app Migué). Só entram com testing: false, no pacote da loja.
+    // Enquanto testing for true, o app mostra só anúncio de teste: clicar no próprio anúncio real
+    // pode suspender a conta do AdMob.
+    live: {
+      interstitial: 'ca-app-pub-2964696306979218/7301901677', // "Entre Partidas"
+      rewarded: 'ca-app-pub-2964696306979218/7084465165', // "Liberar sala"
+    },
   },
   revenuecat: {
-    androidKey: '', // chave pública do app Android na RevenueCat (goog_...). Vazia: sem compra.
+    androidKey: 'goog_YCSRrFvHBTVHsQDBkRRqpleHSQU', // chave pública do app Android na RevenueCat. Vazia: sem compra.
     product: 'impostor_completo', // produto não consumível na Play Console
     entitlement: 'completo', //      direito que a compra libera na RevenueCat
   },
