@@ -43,6 +43,6 @@ export const MONETIZE = {
   revenuecat: {
     androidKey: 'goog_YCSRrFvHBTVHsQDBkRRqpleHSQU', // chave pública do app Android na RevenueCat. Vazia: sem compra.
     product: 'impostor_completo', // produto não consumível na Play Console
-    entitlement: 'completo', //      direito que a compra libera na RevenueCat
+    entitlement: 'Completo', //      direito que a compra libera na RevenueCat (com C maiúsculo, como foi criado)
   },
 };
