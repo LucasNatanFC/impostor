@@ -1,7 +1,8 @@
 # Gera o ícone e a tela de abertura do Android a partir dos ícones do site (icons/).
-#   python3 tools/android-icons.py   (precisa do Pillow: pip install pillow)
+#   python3 tools/android-icons.py   (precisa do Pillow e do NumPy: pip install pillow numpy)
 # Rode depois de tools/make-icons.mjs sempre que o ícone mudar.
 from pathlib import Path
+import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,10 +28,11 @@ for d, k in DENS.items():
     # Ícone adaptável: camada de 108 dp; o Android mostra só os 72 dp do meio.
     layer = round(108 * k)
     inner = round(72 * k)
-    fg = Image.new('RGBA', (layer, layer), MESA + (255,))
+    # A borda da camada continua a cor da beirada do ícone, sem linha reta visível.
     off = (layer - inner) // 2
-    fg.paste(full.resize((inner, inner), Image.LANCZOS), (off, off))
-    fg.save(RES / f'mipmap-{d}/ic_launcher_foreground.png')
+    small = np.asarray(full.resize((inner, inner), Image.LANCZOS))
+    padded = np.pad(small, ((off, layer - inner - off), (off, layer - inner - off), (0, 0)), mode='edge')
+    Image.fromarray(padded, 'RGBA').save(RES / f'mipmap-{d}/ic_launcher_foreground.png')
 
 # Abertura (Android 11 ou anterior): mesa escura com o ícone no meio, nos tamanhos que já existiam.
 for png in sorted(RES.glob('drawable*/splash.png')):

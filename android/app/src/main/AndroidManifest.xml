@@ -34,6 +34,7 @@
                 <data android:scheme="https" />
                 <data android:host="lucasnatanfc.github.io" />
                 <data android:pathPrefix="/impostor" />
+                <data android:pathPrefix="/Impostor" />
             </intent-filter>
 
         </activity>

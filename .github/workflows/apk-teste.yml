@@ -9,7 +9,7 @@ on:
     branches: [apk-teste]
 
 permissions:
-  contents: write # para anexar o APK numa versão de teste (pré-lançamento)
+  contents: read
 
 concurrency:
   group: apk-teste
@@ -34,7 +34,10 @@ jobs:
 
   apk:
     name: Gerar o APK
+    needs: testes # só gera o APK se todos os testes passarem
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # para anexar o APK numa versão de teste (pré-lançamento)
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -52,9 +55,8 @@ jobs:
         run: |
           npm run www
           npx cap sync android
-      - name: Plataforma Android 37
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" > /dev/null
       - name: Compilar
+        # O Gradle baixa sozinho a plataforma Android que faltar (as licenças já vêm aceitas no GitHub).
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
       - name: Dar nome ao APK

@@ -119,7 +119,7 @@ npm run cap:ios       # o mesmo pro Xcode
 | `fonts/` | Shantell Sans e Atkinson Hyperlegible Next (licença OFL) |
 | `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `local.mjs` do modo de um celular do começo ao fim, `native.mjs` da ponte com o app nativo, `metrics.mjs` dos eventos e da configuração remota com um Supabase falso, `transport.mjs` da camada de transporte no MQTT, `transport-supabase.mjs` do transporte Supabase com um Realtime falso, sem rede, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
 | `tools/make-icons.mjs` | gera os ícones |
-| `tools/android-icons.py` | gera o ícone e a tela de abertura do Android a partir de `icons/` (precisa do Pillow) |
+| `tools/android-icons.py` | gera o ícone e a tela de abertura do Android a partir de `icons/` (precisa do Pillow e do NumPy) |
 | `supabase/migrations/` | tabelas `app_events` e `app_config` do projeto Supabase só do Impostor, com as regras de acesso |
 | `.github/workflows/apk-teste.yml` | a cada push na branch `apk-teste`, roda os testes com Chrome e gera um APK de teste (debug) anexado numa versão de teste do GitHub |
 | `tools/build-web.mjs` | junta os arquivos do site em `www/` pro app nativo |
