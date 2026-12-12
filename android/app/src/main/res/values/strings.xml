@@ -4,4 +4,6 @@
     <string name="title_activity_main">Impostor</string>
     <string name="package_name">com.jubart.impostor</string>
     <string name="custom_url_scheme">com.jubart.impostor</string>
+    <!-- ID do aplicativo de teste do Google. Trocar pelo do AdMob do Lucas antes da loja. -->
+    <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
 </resources>

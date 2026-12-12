@@ -1,18 +1,18 @@
 # APK de teste do Impostor para instalar direto no Android (fora da Play Store).
-# Roda a cada push na branch apk-teste. Não publica nada na loja.
+# Roda a cada push nas branches apk-teste e monetizacao (esta com anúncios de teste do Google). Não publica nada na loja.
 # O APK é de depuração (debug): assinado com uma chave temporária do próprio GitHub,
 # nenhuma chave ou senha fica no repositório.
 name: APK de teste
 
 on:
   push:
-    branches: [apk-teste]
+    branches: [apk-teste, monetizacao]
 
 permissions:
   contents: read
 
 concurrency:
-  group: apk-teste
+  group: apk-teste-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -75,4 +75,4 @@ jobs:
           gh release create "apk-teste-${{ github.run_number }}" saida/*.apk \
             --target "${{ github.sha }}" --prerelease \
             --title "APK de teste ${{ github.run_number }}" \
-            --notes "Versão de teste para instalar direto no Android. Não é a versão da loja: sem anúncios e sem compra."
+            --notes "Versão de teste para instalar direto no Android (branch ${{ github.ref_name }}). Não é a versão da loja. Na branch monetizacao, só anúncios de teste do Google; a compra só funciona quando a chave da RevenueCat e o produto da Play existirem."

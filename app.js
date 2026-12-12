@@ -16,6 +16,7 @@ import qrcode from './vendor/qrcode.js';
 import * as L from './local.js';
 import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform } from './native.js';
 import { createMetrics } from './metrics.js';
+import { createMonetize } from './monetize.js';
 import { SUPABASE, APP_VERSION } from './config.js';
 
 const MIN_PLAYERS = 3;
@@ -100,6 +101,14 @@ const metrics = createMetrics({
   version: APP_VERSION,
 });
 const track = (event, props) => { try { metrics.track(event, props); } catch { /* nunca trava o jogo */ } };
+
+// Anúncios e compra única: só no app nativo (no site e nos testes não faz nada).
+const money = createMonetize({
+  plugins: () => globalThis.Capacitor?.Plugins || {},
+  native: isNative,
+  getConfig: () => S.config,
+  track,
+});
 
 const S = {
   config: metrics.config((cfg) => { S.config = cfg; }),
@@ -494,6 +503,9 @@ async function finishChoosing(word, hint, impWord) {
 async function startRound() {
   const H = S.host;
   if (!H || H.players.length < minPlayers(H)) return;
+  if (money.qrLocked(H.players.length) && !(await unlockQr(H.players.length))) return render();
+  await money.beforeRound('qr');
+  if (!S.host || S.host.players.length < minPlayers(S.host)) return render();
   track('round_start', roundProps('qr', H.players.length, H.settings));
   if (judgeOn(H)) return startChoosing();
   archiveRound();
@@ -1138,9 +1150,11 @@ function localStep(fn) {
   render();
 }
 
-function localStart() {
+async function localStart() {
   const G = S.local;
   if (!L.canStart(G)) return;
+  await money.beforeRound('one_phone');
+  if (S.local !== G || !L.canStart(G)) return render();
   track('round_start', roundProps('one_phone', G.players.length, G.settings));
   L.startRound(G);
   S.localView = 'game';
@@ -2336,11 +2350,68 @@ async function showRules() {
   const ret = await sheet(`${RULES}
   <p><strong>Privacidade:</strong> o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras. <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">Política de privacidade</a></p>
   <button class="link" type="button" data-ret="stats">${on ? 'Não enviar estatísticas de uso' : 'Voltar a enviar estatísticas de uso'}</button>
+  ${completeBlock()}
   <button class="btn btn-primary" type="button" data-ret="ok">Entendi</button>`);
   if (ret === 'stats') {
     metrics.setEnabled(!on);
     toast(on ? 'Pronto, o jogo não envia mais estatísticas de uso.' : 'Pronto, as estatísticas de uso voltaram.');
+  } else if (ret === 'buy') buyComplete();
+  else if (ret === 'restore') restoreComplete();
+  else if (ret === 'adchoices') {
+    if (!(await money.adChoices())) toast('As opções de anúncios abrem quando o celular estiver com internet.');
   }
+}
+
+// ---------- Impostor Completo (só no app) ----------
+
+function completeBlock() {
+  if (!money.available()) return '';
+  if (money.isPremium()) {
+    return `<p data-complete><strong>Impostor Completo:</strong> ativo neste celular. Sem anúncios e sala com QR code sem limite. Obrigado!</p>
+  <button class="link" type="button" data-ret="restore">Restaurar compra</button>`;
+  }
+  return `<p data-complete><strong>Impostor Completo:</strong> sem anúncios e sala com QR code pra quantas pessoas quiser. Pagamento único, sem assinatura.</p>
+  ${money.canBuy() ? `<button class="btn btn-paper" type="button" data-ret="buy">Comprar por ${esc(money.price())}</button>` : ''}
+  <button class="link" type="button" data-ret="restore">Restaurar compra</button>
+  <button class="link" type="button" data-ret="adchoices">Opções de anúncios</button>`;
+}
+
+async function buyComplete() {
+  const res = await money.buy();
+  if (res === 'ok') toast('Pronto! O Impostor Completo está ativo neste celular.');
+  else if (res === 'unavailable') toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
+  render();
+  return res === 'ok';
+}
+
+async function restoreComplete() {
+  const res = await money.restore();
+  if (res === 'ok') toast('Compra restaurada. O Impostor Completo está ativo.');
+  else if (res === 'none') toast('Não achamos uma compra nesta conta da loja.');
+  else toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
+  render();
+}
+
+// Sala com QR code acima do limite grátis: a pessoa escolhe vídeo, compra ou esperar.
+async function unlockQr(n) {
+  const max = S.config?.qr_free_max_players ?? 5;
+  const ret = await sheet(`
+    <h2 class="sheet-title">Sala com ${n} pessoas</h2>
+    <p>No modo grátis, a sala com QR code vai até ${max} pessoas. Pra começar com ${n}:</p>
+    <div class="stack">
+      <button class="btn btn-primary" type="button" data-ret="watch">Assistir um vídeo e liberar</button>
+      ${money.canBuy() ? `<button class="btn btn-paper" type="button" data-ret="buy">Impostor Completo por ${esc(money.price())}</button>` : ''}
+      <button class="link link--paper" type="button" data-ret="no">Agora não</button>
+    </div>
+    <p class="muted">O vídeo libera a sala até você fechar o app. O Impostor Completo libera pra sempre e tira os anúncios.</p>`);
+  if (ret === 'watch') {
+    const res = await money.watchForQr();
+    if (res === 'ok') { toast('Sala liberada até você fechar o app.'); return true; }
+    toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, a sala continua no limite.' : 'Nenhum vídeo disponível agora. Tente de novo com internet.');
+    return false;
+  }
+  if (ret === 'buy') return buyComplete();
+  return false;
 }
 
 async function showLocalMenu() {
@@ -2569,7 +2640,7 @@ app.addEventListener('click', async (e) => {
     case 'local-timer': localSetting('timer', Number(el.dataset.t)); break;
     case 'timer': setSetting('timer', Number(el.dataset.t)); break;
     case 'timer-go': el.disabled = true; await startHostTimer(); break;
-    case 'local-start': el.disabled = true; localStart(); break;
+    case 'local-start': el.disabled = true; await localStart(); break;
     case 'local-setup': S.localView = 'setup'; render(); break;
     case 'local-game': S.localView = 'game'; render(); break;
     case 'local-ready': S.localReady = true; S.localPick = []; render(); break;
@@ -2758,4 +2829,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !isNative(
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-boot();
+// Depois da primeira tela: loja e consentimento de anúncios (só no app).
+boot().finally(() => { money.start().catch(() => {}); });

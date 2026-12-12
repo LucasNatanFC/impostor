@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "node tests/serve.mjs",
-    "test": "node tests/contrast.mjs && node tests/words.mjs && node tests/rules.mjs && node tests/local.mjs && node tests/native.mjs && node tests/metrics.mjs && node tests/transport.mjs && node tests/transport-supabase.mjs && node tests/e2e.mjs && node tests/juiz.mjs && node tests/parecida.mjs",
+    "test": "node tests/contrast.mjs && node tests/words.mjs && node tests/rules.mjs && node tests/local.mjs && node tests/native.mjs && node tests/metrics.mjs && node tests/monetize.mjs && node tests/transport.mjs && node tests/transport-supabase.mjs && node tests/e2e.mjs && node tests/juiz.mjs && node tests/parecida.mjs",
     "www": "node tools/build-web.mjs",
     "cap:sync": "node tools/build-web.mjs && cap sync",
     "cap:android": "npm run cap:sync && cap open android",
@@ -20,6 +20,7 @@
     "ws": "^8.18.0"
   },
   "dependencies": {
+    "@capacitor-community/admob": "9.0.0",
     "@capacitor/android": "^9.2.0",
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.2.0",
@@ -27,6 +28,7 @@
     "@capacitor/ios": "^9.2.0",
     "@capacitor/share": "^9.0.2",
     "@capacitor/splash-screen": "^9.0.2",
-    "@capacitor/status-bar": "^9.0.2"
+    "@capacitor/status-bar": "^9.0.2",
+    "@revenuecat/purchases-capacitor": "15.2.0"
   }
 }

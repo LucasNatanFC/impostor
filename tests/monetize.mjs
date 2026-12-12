@@ -1,0 +1,160 @@
+// Anúncios e compra única (monetize.js) com plugins falsos do AdMob e da RevenueCat, sem rede.
+//   node tests/monetize.mjs
+import assert from 'node:assert/strict';
+import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText } from '../monetize.js';
+
+let checks = 0;
+const ok = (cond, msg) => { assert.ok(cond, msg); checks += 1; };
+const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); checks += 1; };
+
+const CFG = { qr_free_max_players: 5, ad_interstitial: { skip_first_rounds: 2, every_n_rounds: 2 }, price_brl: 7.9 };
+
+// Regra do intersticial: livres a 1ª e a 2ª; anúncio antes da 3ª, 5ª, 7ª.
+eq([1, 2, 3, 4, 5, 6, 7].filter((n) => shouldShowInterstitial(n, CFG)), [3, 5, 7], 'ritmo padrão');
+eq([1, 2, 3, 4, 5].filter((n) => shouldShowInterstitial(n, { ad_interstitial: { skip_first_rounds: 0, every_n_rounds: 1 } })), [1, 2, 3, 4, 5], 'sem pular, toda rodada');
+eq([1, 2, 3, 4, 5, 6, 7, 8].filter((n) => shouldShowInterstitial(n, { ad_interstitial: { skip_first_rounds: 3, every_n_rounds: 3 } })), [4, 7], 'pula 3, a cada 3');
+ok(!shouldShowInterstitial(3, CFG, true), 'quem comprou não vê anúncio');
+ok(shouldShowInterstitial(4, { ad_interstitial: { skip_first_rounds: 2, every_n_rounds: 0 } }), 'every 0 vira 1 sem quebrar');
+
+// Limite do QR grátis.
+ok(!qrNeedsUnlock(5, CFG), '5 pessoas cabem no grátis');
+ok(qrNeedsUnlock(6, CFG), '6 pessoas pedem liberação');
+ok(!qrNeedsUnlock(6, CFG, true), 'comprou: sem limite');
+ok(!qrNeedsUnlock(6, CFG, false, true), 'vídeo assistido: sem limite na sessão');
+eq(priceText(null, CFG), 'R$ 7,90', 'preço da configuração');
+eq(priceText('R$ 8,99', CFG), 'R$ 8,99', 'preço da loja vence');
+
+// Armazenamento falso.
+const mem = () => {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+};
+
+function fakeAdMob({ consent = { status: 'REQUIRED', isConsentFormAvailable: true, canRequestAds: false }, rewardCancels = false } = {}) {
+  const log = [];
+  return {
+    log,
+    requestConsentInfo: async () => { log.push('consentInfo'); return consent; },
+    showConsentForm: async () => { log.push('consentForm'); return { ...consent, status: 'OBTAINED', canRequestAds: true }; },
+    initialize: async (o) => { log.push(`init:${o.initializeForTesting}`); },
+    prepareInterstitial: async (o) => { log.push(`prep:${o.isTesting}`); },
+    showInterstitial: async () => { log.push('interstitial'); },
+    prepareRewardVideoAd: async () => { log.push('prepReward'); },
+    showRewardVideoAd: async () => {
+      log.push('reward');
+      if (rewardCancels) { const e = new Error('closed'); e.code = 'REWARDED_AD_CANCELLED'; throw e; }
+      return { type: 'qr', amount: 1 };
+    },
+    showPrivacyOptionsForm: async () => { log.push('privacy'); },
+  };
+}
+
+function fakePurchases({ owned = false, cancel = false } = {}) {
+  const log = [];
+  const info = (on) => ({ entitlements: { active: on ? { completo: { isActive: true } } : {} } });
+  let has = owned;
+  return {
+    log,
+    configure: async (o) => { log.push(`configure:${o.apiKey}`); },
+    getCustomerInfo: async () => ({ customerInfo: info(has) }),
+    getProducts: async (o) => { log.push(`products:${o.productIdentifiers.join(',')}:${o.type}`); return { products: [{ identifier: 'impostor_completo', priceString: 'R$ 7,90' }] }; },
+    purchaseStoreProduct: async () => {
+      if (cancel) { const e = new Error('Purchase was cancelled.'); e.code = '1'; throw e; }
+      has = true;
+      return { customerInfo: info(true), productIdentifier: 'impostor_completo' };
+    },
+    restorePurchases: async () => ({ customerInfo: info(has) }),
+  };
+}
+
+const SETTINGS = (key = 'goog_teste') => ({
+  admob: { testing: true, test: { interstitial: 'teste-int', rewarded: 'teste-rew' }, live: { interstitial: '', rewarded: '' } },
+  revenuecat: { androidKey: key, product: 'impostor_completo', entitlement: 'completo' },
+});
+
+// No navegador nada acontece.
+{
+  const web = createMonetize({ native: () => false, plugins: () => ({ AdMob: fakeAdMob() }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await web.start();
+  for (let i = 0; i < 5; i += 1) ok(!(await web.beforeRound('qr')), 'site: nunca mostra anúncio');
+  ok(!web.qrLocked(20), 'site: sem limite');
+  ok(!web.available() && !web.canBuy(), 'site: sem compra');
+}
+
+// App: consentimento antes de iniciar, intersticial nas rodadas certas, eventos sem dado pessoal.
+{
+  const ad = fakeAdMob();
+  const rc = fakePurchases();
+  const events = [];
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad, Purchases: rc }), getConfig: () => CFG,
+    storage: mem(), settings: SETTINGS(), track: (e, p) => events.push([e, p]) });
+  await m.start();
+  eq(ad.log.slice(0, 4), ['consentInfo', 'consentForm', 'init:true', 'prep:true'], 'consentimento antes do AdMob, em modo teste');
+  ok(rc.log[0] === 'configure:goog_teste', 'RevenueCat configurada com a chave');
+  ok(rc.log.includes('products:impostor_completo:NON_SUBSCRIPTION'), 'busca o produto não consumível');
+  eq(m.price(), 'R$ 7,90', 'preço vem da loja');
+  const shown = [];
+  for (let n = 1; n <= 7; n += 1) if (await m.beforeRound(n % 2 ? 'qr' : 'one_phone')) shown.push(n);
+  eq(shown, [3, 5, 7], 'anúncio só antes da 3ª, 5ª e 7ª rodadas');
+  ok(events.every(([e, p]) => e === 'ad_interstitial' && Object.keys(p).every((k) => ['mode', 'round'].includes(k))), 'evento só com modo e rodada');
+
+  // Limite do QR e vídeo com prêmio.
+  ok(m.qrLocked(6), '6 pessoas no QR pedem liberação');
+  eq(await m.watchForQr(), 'ok', 'vídeo assistido');
+  ok(!m.qrLocked(12), 'depois do vídeo a sala abre na sessão');
+
+  // Compra: libera, tira anúncios e fica guardada.
+  ok(m.canBuy(), 'com chave dá pra comprar');
+  eq(await m.buy(), 'ok', 'compra feita');
+  ok(m.isPremium(), 'compra ativa');
+  ok(!(await m.beforeRound('qr')), 'sem anúncio depois da compra');
+  ok(events.some(([e]) => e === 'purchase'), 'evento de compra');
+}
+
+// Quem já comprou: restaurar acha, e o consentimento de anúncio nem aparece.
+{
+  const ad = fakeAdMob();
+  const store = mem();
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad, Purchases: fakePurchases({ owned: true }) }), getConfig: () => CFG, storage: store, settings: SETTINGS() });
+  await m.start();
+  ok(m.isPremium(), 'compra antiga reconhecida');
+  eq(ad.log, [], 'sem consentimento nem anúncio pra quem comprou');
+  eq(await m.restore(), 'ok', 'restaurar acha a compra');
+  const again = createMonetize({ native: () => true, plugins: () => ({}), getConfig: () => CFG, storage: store, settings: SETTINGS() });
+  ok(again.isPremium(), 'compra lembrada sem internet');
+}
+
+// Cancelamentos e falhas não travam nada.
+{
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ rewardCancels: true }), Purchases: fakePurchases({ cancel: true }) }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  eq(await m.watchForQr(), 'cancelled', 'fechou o vídeo antes do fim');
+  ok(m.qrLocked(6), 'continua no limite');
+  eq(await m.buy(), 'cancelled', 'desistiu da compra');
+  ok(!m.isPremium(), 'sem compra');
+  eq(await m.restore(), 'none', 'restaurar sem compra');
+}
+{
+  // Sem chave da RevenueCat (hoje): sem botão de compra, anúncio segue funcionando.
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', isConsentFormAvailable: false, canRequestAds: true } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS('') });
+  await m.start();
+  ok(!m.canBuy(), 'sem chave, sem compra');
+  eq(await m.buy(), 'unavailable', 'comprar sem loja avisa');
+  eq(ad.log.slice(0, 2), ['consentInfo', 'init:true'], 'sem formulário quando não precisa');
+  ok(await m.adChoices(), 'opções de anúncios abrem');
+}
+{
+  // Consentimento negado: nenhum anúncio é pedido.
+  const ad = fakeAdMob({ consent: { status: 'REQUIRED', isConsentFormAvailable: false, canRequestAds: false } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS('') });
+  await m.start();
+  for (let i = 0; i < 4; i += 1) await m.beforeRound('qr');
+  ok(!ad.log.includes('interstitial') && !ad.log.some((x) => x.startsWith('init')), 'sem consentimento, sem AdMob');
+  // Plugin que explode: a rodada segue.
+  const broken = createMonetize({ native: () => true, plugins: () => ({ AdMob: { requestConsentInfo: async () => { throw new Error('x'); } } }), getConfig: () => CFG, storage: mem(), settings: SETTINGS('') });
+  await broken.start();
+  ok(!(await broken.beforeRound('qr')), 'plugin com erro não trava');
+}
+
+console.log(`monetize: ${checks} checagens. Tudo certo.`);

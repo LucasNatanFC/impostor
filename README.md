@@ -104,13 +104,14 @@ npm run cap:ios       # o mesmo pro Xcode
 | `DESIGN.md` | cores, fontes e os motivos de cada escolha |
 | `app.js` | telas e fluxo do jogo (anfitrião, jogadores e modo de um celular) |
 | `metrics.js` | eventos de uso (tabela `app_events`, sem nome, palavra ou localização; o aparelho é um número aleatório) e configuração remota (tabela `app_config`: limite do QR grátis, ritmo dos anúncios, preço), com fila pra quando está sem internet |
+| `monetize.js` | anúncios e compra única (só no app): consentimento do Google antes de qualquer anúncio, intersticial entre partidas no ritmo do `app_config`, vídeo com prêmio pra sala com QR acima do limite grátis, compra "Impostor Completo" pela RevenueCat e restaurar compra. No site não faz nada |
 | `native.js` | ponte com o app nativo: vibração, compartilhar, barra de status e convite que abre o app (no navegador cai no jeito web) |
 | `rules.js` | regras sem tela: contagem de votos (no celular ou apontando o dedo), palpite, resultado, placar e prêmios |
 | `local.js` | modo de um celular, sem tela e sem internet: roda, opções, passar o celular, votos, palpite e placar |
 | `random.js` | sorteios justos (impostor, palavra, quem começa) |
 | `transport.js` | camada de transporte: como os celulares da sala trocam mensagens (Supabase Realtime, com os brokers MQTT de reserva; o resto do app não sabe qual serviço está por baixo) |
 | `transport-supabase.js` | transporte pelo Supabase Realtime (Broadcast e Presence) |
-| `config.js` | configuração pública: endereço do Supabase, chave publicável (nunca chave secreta) e endereço público do jogo pros convites |
+| `config.js` | configuração pública: endereço do Supabase, chave publicável (nunca chave secreta), endereço público do jogo pros convites e `MONETIZE` (IDs do AdMob e chave pública da RevenueCat) |
 | `net.js` | conexão MQTT e criptografia |
 | `words.js` | palavras por tema e nível de dificuldade |
 | `pairs.js` | pares de palavras parecidas, por tema e nível |
@@ -148,6 +149,7 @@ O teste confere: entrada pelo convite, um impostor por rodada (e dois com 6 pess
 - **Servidor de mensagens:** lista `BROKERS` em `net.js`. Para colocar um novo, acrescente no fim da lista (a posição faz parte dos convites). Sala nova tenta primeiro o Supabase (`config.js`); se ele não responder em 6 segundos, usa esses brokers. Com `url` ou `key` vazios em `config.js`, o app usa só o MQTT.
 - **Pares de palavras parecidas:** edite `pairs.js` (um par `['palavra', 'parecida']` por linha, no tema e nível). O `npm test` avisa se um nível ficar com menos de 12 pares ou se um par repetir.
 - **Pontos do placar:** `POINTS` no topo de `rules.js`.
+- **Anúncios e compra (`MONETIZE` em `config.js`):** enquanto `admob.testing` for `true`, o app só usa os anúncios de teste do Google (nunca clique no anúncio real do próprio app, a conta pode ser suspensa). Pra valer: preencha `admob.live` com os blocos Intersticial e Premiado, troque `admob_app_id` em `android/app/src/main/res/values/strings.xml` pelo ID do app no AdMob e mude `testing` pra `false`. A compra só aparece com `revenuecat.androidKey` preenchida (chave pública `goog_…`, nunca a secreta) e com o produto não consumível `impostor_completo` ligado ao direito `completo` na RevenueCat.
 - **Configuração remota:** mude uma linha da tabela `app_config` no Supabase (`qr_free_max_players`, `ad_interstitial`, `price_brl`) e o app usa o valor novo na próxima abertura, sem publicar versão. Valor fora do esperado é ignorado e vale o padrão de `metrics.js`.
 - **Eventos de uso:** `track('nome_do_evento', { ... })` em `app.js`. Só números, sim/não e textos curtos; nunca nome de jogador nem a palavra. Mudou o que é coletado, atualize a política de privacidade e os formulários das lojas.
 
