@@ -19,8 +19,8 @@ AMARELO = (0xff, 0xe0, 0x7a)
 AMARELO_COLA = (0xf2, 0xd0, 0x62)
 TINTA = (0x23, 0x1d, 0x2e)
 LENTE = (0xff, 0xfb, 0xee)
-ROSA = (0xff, 0x9e, 0xc0)
-ROSA_SOMBRA = (0xe0, 0x6f, 0x98)
+ROSA = (0xff, 0x8c, 0xb4)
+ROSA_SOMBRA = (0xd9, 0x5f, 0x8c)
 
 SS = 4  # desenha em tamanho maior e reduz, para bordas lisas
 
@@ -82,16 +82,27 @@ def postit(side):
         p = 5.2 * u
         pc = (c[0] - 6 * u, c[1] + 2 * u)
         d.ellipse((pc[0] - p, pc[1] - p, pc[0] + p, pc[1] + p), fill=TINTA)
-    d.arc((44 * u + x0, 41 * u + y0, 56 * u + x0, 53 * u + y0), 200, 340, fill=TINTA, width=round(4 * u))
+    ponte = [(44.5, 46.5), (47, 44.6), (50, 44), (53, 44.6), (55.5, 46.5)]
+    d.line([(a * u + x0, b * u + y0) for a, b in ponte], fill=TINTA, width=round(4 * u), joint='curve')
 
     # Narigão rosa (o rosa é a cor do impostor no jogo).
-    d.ellipse((40 * u + x0, 53 * u + y0, 62 * u + x0, 73 * u + y0), fill=ROSA_SOMBRA)
-    d.ellipse((39 * u + x0, 51 * u + y0, 60 * u + x0, 70 * u + y0), fill=ROSA)
-    d.ellipse((44 * u + x0, 55 * u + y0, 49 * u + x0, 60 * u + y0), fill=(0xff, 0xd3, 0xe2))
+    d.ellipse((38 * u + x0, 52 * u + y0, 63 * u + x0, 75 * u + y0), fill=ROSA_SOMBRA)
+    d.ellipse((37 * u + x0, 50 * u + y0, 61 * u + x0, 72 * u + y0), fill=ROSA)
+    d.ellipse((43 * u + x0, 54 * u + y0, 49 * u + x0, 60 * u + y0), fill=(0xff, 0xcf, 0xe0))
 
     # Bigode de dois lados.
-    m = [(50, 72), (40, 70), (30, 74), (22, 82), (30, 80), (40, 80), (50, 77),
-         (60, 80), (70, 80), (78, 82), (70, 74), (60, 70)]
+    # Bigode: grosso no meio e com as pontas viradas pra cima (não vira boca triste).
+    import math as _m
+    pts_top, pts_bot = [], []
+    for i in range(41):
+        t = -1 + i / 20  #                    -1 (esquerda) a 1 (direita)
+        x = 50 + 30 * t
+        lift = 9 * abs(t) ** 2.4  #           pontas sobem
+        thick = 10 * (1 - abs(t) ** 1.8) + 2
+        mid = 78 - lift + 2.2 * _m.cos(t * _m.pi * 2)  # leve onda em cada lado
+        pts_top.append((x, mid - thick * 0.45))
+        pts_bot.append((x, mid + thick * 0.55))
+    m = pts_top + pts_bot[::-1]
     d.polygon([(a * u + x0, b * u + y0) for a, b in m], fill=TINTA)
     return im
 
@@ -131,7 +142,7 @@ def share():
     out = bg.resize((w, h), Image.LANCZOS)
     d = ImageDraw.Draw(out)
     d.text((600, 495), 'Migué', font=font(124), fill=(0xf6, 0xf1, 0xff), anchor='ms')
-    d.text((600, 572), 'o jogo do impostor', font=font(44), fill=AMARELO, anchor='ms')
+    d.text((600, 584), 'o jogo do impostor', font=font(44), fill=AMARELO, anchor='ms')
     return out.convert('RGB')
 
 
@@ -142,7 +153,7 @@ if __name__ == '__main__':
     big.resize((512, 512), Image.LANCZOS).save(OUT / 'icon-512.png')
     big.resize((192, 192), Image.LANCZOS).save(OUT / 'icon-192.png')
     # Ícone que o sistema recorta (Android, PWA): sem borda e com o post-it dentro da área segura.
-    scene(512, note=0.56, radius=0, dy=0.02).save(OUT / 'icon-maskable-512.png')
+    scene(512, note=0.54, radius=0, dy=0.01).save(OUT / 'icon-maskable-512.png')
     # iPhone: sem transparência e sem borda (o próprio iOS arredonda).
     scene(180, radius=0).convert('RGB').save(OUT / 'apple-touch-icon.png')
     scene(32, note=0.8, radius=0.2, dy=0).save(OUT / 'favicon-32.png')

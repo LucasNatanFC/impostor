@@ -9,3 +9,4 @@ www/
 *.mobileprovision
 keystore.properties
 .env
+tools/__pycache__/

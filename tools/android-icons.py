@@ -1,5 +1,5 @@
 # Gera o ícone e a tela de abertura do Android a partir dos ícones do site (icons/).
-#   python3 tools/android-icons.py   (precisa do Pillow e do NumPy: pip install pillow numpy)
+#   python3 tools/android-icons.py   (precisa de: pip install pillow numpy fonttools brotli)
 # Rode depois de tools/migue-icons.py sempre que o ícone mudar.
 from pathlib import Path
 import numpy as np
@@ -11,7 +11,12 @@ RES = ROOT / 'android/app/src/main/res'
 MESA = (0x1b, 0x18, 0x23)
 
 icon = Image.open(ROOT / 'icons/icon-512.png').convert('RGBA')           # quadrado arredondado
-full = Image.open(ROOT / 'icons/icon-maskable-512.png').convert('RGBA')  # sem borda, post-its na área segura
+full = Image.open(ROOT / 'icons/icon-maskable-512.png').convert('RGBA')  # sem borda, post-it na área segura
+# Ícone adaptável: post-it maior (o Android mostra 72 dp de 108; a área segura é o círculo de 66 dp).
+spec = importlib.util.spec_from_file_location('migue', ROOT / 'tools/migue-icons.py')
+migue = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(migue)
+adaptive = migue.scene(512, note=0.62, radius=0, dy=0.01)
 
 DENS = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
 
@@ -31,22 +36,20 @@ for d, k in DENS.items():
     inner = round(72 * k)
     # A borda da camada continua a cor da beirada do ícone, sem linha reta visível.
     off = (layer - inner) // 2
-    small = np.asarray(full.resize((inner, inner), Image.LANCZOS))
+    small = np.asarray(adaptive.resize((inner, inner), Image.LANCZOS))
     padded = np.pad(small, ((off, layer - inner - off), (off, layer - inner - off), (0, 0)), mode='edge')
     Image.fromarray(padded, 'RGBA').save(RES / f'mipmap-{d}/ic_launcher_foreground.png')
 
 # Abertura (Android 11 ou anterior): mesa escura com o ícone e o nome Migué embaixo,
 # nos tamanhos que já existiam. (No Android 12 ou mais novo o sistema mostra só o ícone.)
-spec = importlib.util.spec_from_file_location('migue', ROOT / 'tools/migue-icons.py')
-migue = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(migue)
 for png in sorted(RES.glob('drawable*/splash.png')):
     w, h = Image.open(png).size
-    side = round(min(w, h) * 0.34)
-    out = Image.new('RGBA', (w, h), MESA + (255,))
-    ic = icon.resize((side, side), Image.LANCZOS)
-    top = (h - side) // 2 - round(side * 0.18)
-    out.alpha_composite(ic, ((w - side) // 2, top))
+    side = round(min(w, h) * 0.30)
+    top = (h - side) // 2 - round(side * 0.2)
+    # Só o post-it sobre a mesa lisa (sem a placa arredondada do ícone).
+    flat = Image.new('RGBA', (w * migue.SS, h * migue.SS), MESA + (255,))
+    flat = migue.place(flat, side * migue.SS, (w * migue.SS / 2, (top + side / 2) * migue.SS))
+    out = flat.resize((w, h), Image.LANCZOS)
     d = ImageDraw.Draw(out)
     d.text((w / 2, top + side + side * 0.42), 'Migué', font=migue.font(round(side * 0.36)),
            fill=(0xf6, 0xf1, 0xff), anchor='ms')
