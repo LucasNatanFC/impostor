@@ -61,8 +61,13 @@ const uuid = () => {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 };
 
+// Em modo privado ou num quadro isolado, só tocar no localStorage já pode dar erro.
+function safeStorage() {
+  try { return globalThis.localStorage; } catch { return null; }
+}
+
 export function createMetrics({
-  url, key, platform = 'web', version = '0', storage = globalThis.localStorage,
+  url, key, platform = 'web', version = '0', storage = safeStorage(),
   fetch: doFetch = globalThis.fetch?.bind(globalThis), flushMs = 3000, now = () => Date.now(),
 } = {}) {
   const enabled = !!(url && key && doFetch);
