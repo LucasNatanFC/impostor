@@ -387,6 +387,14 @@ button {
   color: var(--fg);
 }
 
+/* "o jogo do impostor" embaixo do nome Migué */
+.logo-sub {
+  margin: -0.35rem 0 0;
+  font: 600 1.15rem/1.2 var(--mao);
+  font-variation-settings: 'INFM' 100, 'BNCE' 40;
+  color: var(--fg);
+}
+
 .logo-q {
   display: inline-block;
   margin-left: 0.04em;

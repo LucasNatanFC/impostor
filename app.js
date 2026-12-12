@@ -723,7 +723,7 @@ function inviteUrl() {
 
 async function shareInvite() {
   const url = inviteUrl();
-  const done = await share({ title: 'Impostor', text: 'Entra na minha sala do Impostor:', url });
+  const done = await share({ title: 'Migué', text: 'Entra na minha sala do Migué, o jogo do impostor:', url });
   if (done !== 'unavailable') return;
   try {
     await navigator.clipboard.writeText(url);
@@ -1259,7 +1259,8 @@ function viewHome() {
   return `
   <section class="screen screen--home">
     <div class="hero">
-      <h1 class="logo">Impostor<span class="logo-q">?</span></h1>
+      <h1 class="logo">Migué</h1>
+      <p class="logo-sub">o jogo do impostor</p>
       <div class="deck" aria-hidden="true">
         <span class="deal" style="--i: 0">Pizza</span>
         <span class="deal" style="--i: 1">Pizza</span>

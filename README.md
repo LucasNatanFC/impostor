@@ -119,7 +119,7 @@ npm run cap:ios       # o mesmo pro Xcode
 | `vendor/` | [MQTT.js](https://github.com/mqttjs/MQTT.js), [realtime-js](https://github.com/supabase/supabase-js) do Supabase e [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) |
 | `fonts/` | Shantell Sans e Atkinson Hyperlegible Next (licença OFL) |
 | `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `local.mjs` do modo de um celular do começo ao fim, `native.mjs` da ponte com o app nativo, `metrics.mjs` dos eventos e da configuração remota com um Supabase falso, `transport.mjs` da camada de transporte no MQTT, `transport-supabase.mjs` do transporte Supabase com um Realtime falso, sem rede, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
-| `tools/make-icons.mjs` | gera os ícones |
+| `tools/migue-icons.py`, `tools/android-icons.py` | geram o ícone do Migué (post-it disfarçado), a imagem do convite e o ícone e a abertura do Android |
 | `tools/android-icons.py` | gera o ícone e a tela de abertura do Android a partir de `icons/` (precisa do Pillow e do NumPy) |
 | `supabase/migrations/` | tabelas `app_events` e `app_config` do projeto Supabase só do Impostor, com as regras de acesso |
 | `.github/workflows/apk-teste.yml` | a cada push na branch `apk-teste`, roda os testes com Chrome e gera um APK de teste (debug) anexado numa versão de teste do GitHub |
@@ -145,7 +145,7 @@ O teste confere: entrada pelo convite, um impostor por rodada (e dois com 6 pess
 
 - **Palavras:** edite as listas em `words.js`. Cada tema tem uma lista por nível (`facil`, `medio`, `dificil`, `impossivel`). O `npm test` avisa se uma palavra repetir dentro do tema ou se um nível ficar com menos de 20.
 - **Cores e fontes:** variáveis no topo de `styles.css`.
-- **Ícones e imagem do convite:** `node tools/make-icons.mjs` gera tudo em `icons/`. Depois de mudar um ícone, aumente o `?v=` nos endereços em `manifest.webmanifest` e `index.html` (senão o celular de quem já instalou continua com o antigo). Se publicar em outro endereço, troque o `og:image` em `index.html`.
+- **Ícones e imagem do convite:** `python3 tools/migue-icons.py` gera tudo em `icons/` e `python3 tools/android-icons.py` passa pro Android (precisa de `pip install pillow numpy fonttools brotli`). Depois de mudar um ícone, aumente o `?v=` nos endereços em `manifest.webmanifest` e `index.html` (senão o celular de quem já instalou continua com o antigo). Se publicar em outro endereço, troque o `og:image` em `index.html`.
 - **Servidor de mensagens:** lista `BROKERS` em `net.js`. Para colocar um novo, acrescente no fim da lista (a posição faz parte dos convites). Sala nova tenta primeiro o Supabase (`config.js`); se ele não responder em 6 segundos, usa esses brokers. Com `url` ou `key` vazios em `config.js`, o app usa só o MQTT.
 - **Pares de palavras parecidas:** edite `pairs.js` (um par `['palavra', 'parecida']` por linha, no tema e nível). O `npm test` avisa se um nível ficar com menos de 12 pares ou se um par repetir.
 - **Pontos do placar:** `POINTS` no topo de `rules.js`.

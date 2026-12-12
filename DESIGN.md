@@ -46,11 +46,11 @@ No papel: caneta azul `--ink #1f2b6e` (texto), lápis `--ink-2 #4c4557` (texto m
 
 ## Ícone e imagem do convite
 
-O ícone é a mesma cena da tela inicial: na mesa escura, dois post-its amarelos (a palavra de todo mundo) e, na frente, um rosa com "?" (o impostor). No favicon pequeno fica só o rosa. A versão "maskable" (Android) deixa tudo dentro do círculo central, então nada é cortado em ícone redondo.
+O ícone do Migué: na mesa escura, um post-it amarelo "disfarçado" (óculos redondos, narigão rosa e bigode) olhando de lado, que é o que faz quem está dando migué. O rosa do nariz é a cor do impostor no jogo. A versão "maskable" (Android) deixa o post-it dentro do círculo central, então nada é cortado em ícone redondo.
 
-`icons/share.png` (1200 × 630) é a imagem que aparece quando o link do jogo é mandado no WhatsApp e afins: logo, o leque de post-its e a frase, tudo no centro porque alguns apps cortam a prévia num quadrado. O endereço dela em `index.html` precisa ser completo (com `https://`), senão o WhatsApp não acha a imagem; quem publicar o jogo em outro endereço troca ali.
+`icons/share.png` (1200 × 630) é a imagem que aparece quando o link do jogo é mandado no WhatsApp e afins: o post-it disfarçado, o nome Migué e "o jogo do impostor", tudo no centro porque alguns apps cortam a prévia num quadrado. O endereço dela em `index.html` precisa ser completo (com `https://`), senão o WhatsApp não acha a imagem; quem publicar o jogo em outro endereço troca ali.
 
-Pra gerar tudo de novo depois de mudar as cores: `node tools/make-icons.mjs`. **Depois de mudar um ícone, aumente o `?v=` nos endereços** em `manifest.webmanifest` e `index.html`. Desde o Chrome 144, o Android só troca o ícone de quem já instalou o app se o endereço do ícone mudar.
+Pra gerar tudo de novo depois de mudar as cores: `python3 tools/migue-icons.py` e depois `python3 tools/android-icons.py`. **Depois de mudar um ícone, aumente o `?v=` nos endereços** em `manifest.webmanifest` e `index.html`. Desde o Chrome 144, o Android só troca o ícone de quem já instalou o app se o endereço do ícone mudar.
 
 ## Referências
 
