@@ -1,0 +1,65 @@
+// Ponte com o app nativo (native.js), sem celular: o Capacitor é de mentira.
+import { SITE_URL } from '../config.js';
+import { isNative, siteBase, vibrate, share, inviteHash, launchInvite, onInvite } from '../native.js';
+
+let fails = 0;
+const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const site = new URL(SITE_URL);
+globalThis.location = { origin: 'https://exemplo.test', pathname: '/jogo/', search: '?broker=x' };
+const calls = [];
+Object.defineProperty(globalThis, 'navigator', {
+  value: { vibrate: (p) => calls.push(['web-vibrate', p]) },
+  configurable: true,
+});
+
+console.log('No navegador');
+check(!isNative(), 'sem Capacitor não é app');
+check(siteBase() === 'https://exemplo.test/jogo/?broker=x', 'convite usa o endereço da própria página');
+vibrate([300, 120, 300]);
+check(calls.length === 1 && calls[0][0] === 'web-vibrate', 'vibração vai pro navigator.vibrate');
+check((await share({ title: 'T', text: 'x', url: 'u' })) === 'unavailable', 'sem navigator.share, quem chamou copia o link');
+navigator.share = async () => { const e = new Error('x'); e.name = 'AbortError'; throw e; };
+check((await share({ title: 'T', text: 'x', url: 'u' })) === 'cancelled', 'fechar a folha de compartilhar não copia o link');
+delete navigator.share;
+check((await launchInvite()) === null, 'sem app, nada de link de abertura');
+
+console.log('No app (Capacitor de mentira)');
+const listeners = {};
+const native = [];
+globalThis.Capacitor = {
+  isNativePlatform: () => true,
+  Plugins: {
+    Haptics: { vibrate: async (o) => native.push(['haptic', o.duration]) },
+    Share: { share: async (o) => native.push(['share', o.url]) },
+    App: {
+      getLaunchUrl: async () => ({ url: `${SITE_URL}#r=abcdefgh123&k=${'a'.repeat(22)}&b=s` }),
+      addListener: (ev, cb) => { listeners[ev] = cb; },
+    },
+  },
+};
+check(isNative(), 'com Capacitor é app');
+check(siteBase() === SITE_URL, 'convite feito no app usa o site público, nunca localhost');
+calls.length = 0;
+vibrate([300, 120, 300]);
+await wait(500);
+check(calls.length === 0 && native.filter((c) => c[0] === 'haptic').map((c) => c[1]).join() === '300,300', 'padrão de vibração vira dois toques do motor do celular');
+check((await share({ title: 'T', text: 'x', url: 'https://site/#r=1' })) === 'shared' && native.at(-1)[1] === 'https://site/#r=1', 'compartilha pela folha nativa');
+check((await launchInvite()) === `#r=abcdefgh123&k=${'a'.repeat(22)}&b=s`, 'link que abriu o app vira o # da sala');
+
+let got = null;
+onInvite((h) => { got = h; });
+listeners.appUrlOpen({ url: `${SITE_URL}#r=zzzzzzzz9&k=${'b'.repeat(22)}` });
+check(got === `#r=zzzzzzzz9&k=${'b'.repeat(22)}`, 'convite com o app aberto chega pro jogo');
+got = null;
+listeners.appUrlOpen({ url: 'https://golpe.example/#r=zzzzzzzz9' });
+check(got === null, 'link de outro site é ignorado');
+
+console.log('Filtro de convite');
+check(inviteHash(`${SITE_URL}`) === null, 'site sem # não é convite');
+check(inviteHash(`${site.origin}/outra-coisa/#r=1`) === null || site.pathname === '/', 'outro caminho do mesmo domínio não é convite');
+check(inviteHash('não é url') === null, 'texto qualquer não quebra');
+
+console.log(fails ? `\n${fails} falha(s).` : '\nTudo certo.');
+process.exit(fails ? 1 : 0);

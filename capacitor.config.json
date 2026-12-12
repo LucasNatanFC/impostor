@@ -1,0 +1,20 @@
+{
+  "appId": "com.jubart.impostor",
+  "appName": "Impostor",
+  "webDir": "www",
+  "backgroundColor": "#1b1823",
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "never"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 600,
+      "launchAutoHide": true,
+      "backgroundColor": "#1b1823",
+      "showSpinner": false
+    }
+  }
+}

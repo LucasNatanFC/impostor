@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["TEAMID.com.jubart.impostor"],
+        "components": [
+          { "/": "/Impostor/*", "comment": "Convite da sala" }
+        ]
+      }
+    ]
+  }
+}

@@ -75,6 +75,23 @@ O GitHub Pages em repositório privado exige plano pago. Se o repositório for p
 
 Dica: no celular, use "Adicionar à tela inicial" pra abrir como app.
 
+## App nativo (Android e iOS)
+
+O mesmo jogo vira app com o [Capacitor 9](https://capacitorjs.com). As pastas `android/` e `ios/` são os projetos nativos; o site continua igual e sem build.
+
+Precisa de Node 24+ (exigência do Capacitor 9), do Android Studio para o Android e de um Mac com Xcode para o iOS.
+
+```bash
+npm install
+npm run cap:android   # junta o site em www/, copia pro app e abre no Android Studio
+npm run cap:ios       # o mesmo pro Xcode
+```
+
+- **Identificador do app:** `com.jubart.impostor` (em `capacitor.config.json`). É provisório e fica fixo depois da primeira publicação nas lojas.
+- **Dentro do app** a tela fica acesa o tempo todo, só em pé, a vibração usa o motor do celular, o compartilhar usa a folha do sistema e o service worker não roda (os arquivos já estão no celular).
+- **Convites feitos no app** apontam pro site público (`SITE_URL` em `config.js`), nunca pra `localhost`. O site precisa estar na mesma versão do app, senão os dois não se entendem.
+- **QR que abre o app:** o Android já tem o filtro do link no `AndroidManifest.xml`. Falta publicar os arquivos de `well-known/` no domínio do convite (veja `well-known/LEIA.md`) e, no iOS, ligar Associated Domains no Xcode.
+
 ## Como funciona por dentro
 
 - **Site estático, sem servidor próprio.** Os celulares conversam em tempo real por um broker MQTT público, via WebSocket seguro: EMQX como principal, HiveMQ e Mosquitto de reserva. Quem cria a sala usa o primeiro que responder, e o convite leva essa escolha pra todo mundo.
@@ -86,20 +103,24 @@ Dica: no celular, use "Adicionar à tela inicial" pra abrir como app.
 | `index.html`, `styles.css` | página e visual (post-its numa mesa; escuro por padrão, claro se o celular estiver no modo claro) |
 | `DESIGN.md` | cores, fontes e os motivos de cada escolha |
 | `app.js` | telas e fluxo do jogo (anfitrião, jogadores e modo de um celular) |
+| `native.js` | ponte com o app nativo: vibração, compartilhar, barra de status e convite que abre o app (no navegador cai no jeito web) |
 | `rules.js` | regras sem tela: contagem de votos (no celular ou apontando o dedo), palpite, resultado, placar e prêmios |
 | `local.js` | modo de um celular, sem tela e sem internet: roda, opções, passar o celular, votos, palpite e placar |
 | `random.js` | sorteios justos (impostor, palavra, quem começa) |
 | `transport.js` | camada de transporte: como os celulares da sala trocam mensagens (Supabase Realtime, com os brokers MQTT de reserva; o resto do app não sabe qual serviço está por baixo) |
 | `transport-supabase.js` | transporte pelo Supabase Realtime (Broadcast e Presence) |
-| `config.js` | configuração pública: endereço do Supabase e chave publicável (nunca chave secreta) |
+| `config.js` | configuração pública: endereço do Supabase, chave publicável (nunca chave secreta) e endereço público do jogo pros convites |
 | `net.js` | conexão MQTT e criptografia |
 | `words.js` | palavras por tema e nível de dificuldade |
 | `pairs.js` | pares de palavras parecidas, por tema e nível |
 | `manifest.webmanifest`, `sw.js`, `icons/` | instalar como app no celular |
 | `vendor/` | [MQTT.js](https://github.com/mqttjs/MQTT.js), [realtime-js](https://github.com/supabase/supabase-js) do Supabase e [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) |
 | `fonts/` | Shantell Sans e Atkinson Hyperlegible Next (licença OFL) |
-| `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `local.mjs` do modo de um celular do começo ao fim, `transport.mjs` da camada de transporte no MQTT, `transport-supabase.mjs` do transporte Supabase com um Realtime falso, sem rede, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
+| `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `local.mjs` do modo de um celular do começo ao fim, `native.mjs` da ponte com o app nativo, `transport.mjs` da camada de transporte no MQTT, `transport-supabase.mjs` do transporte Supabase com um Realtime falso, sem rede, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
 | `tools/make-icons.mjs` | gera os ícones |
+| `tools/build-web.mjs` | junta os arquivos do site em `www/` pro app nativo |
+| `capacitor.config.json`, `android/`, `ios/` | app nativo (Capacitor) |
+| `well-known/` | modelos dos arquivos que fazem o QR abrir o app |
 
 ## Rodar e testar no computador
 

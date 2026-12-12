@@ -1,3 +1,11 @@
 node_modules/
 tests/screens/
 .DS_Store
+www/
+*.jks
+*.keystore
+*.p12
+*.p8
+*.mobileprovision
+keystore.properties
+.env

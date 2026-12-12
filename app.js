@@ -14,6 +14,7 @@ import {
 } from './rules.js';
 import qrcode from './vendor/qrcode.js';
 import * as L from './local.js';
+import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars } from './native.js';
 
 const MIN_PLAYERS = 3;
 const ROOM_TTL = 12 * 60 * 60 * 1000; // a sala do anfitrião é retomada por até 12h
@@ -72,7 +73,7 @@ function nextColor(players) {
 // Vibra só depois de a pessoa ter tocado na tela (antes disso o navegador bloqueia e reclama).
 const buzz = (ms) => {
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
-  navigator.vibrate?.(ms);
+  vibrate(ms);
 };
 
 const store = {
@@ -688,19 +689,13 @@ async function endRoom() {
 function inviteUrl() {
   const H = S.host;
   const b = typeof H.broker === 'number' ? H.broker : encodeURIComponent(H.broker);
-  return `${location.origin}${location.pathname}${location.search}#r=${H.room}&k=${H.key}&b=${b}`;
+  return `${siteBase()}#r=${H.room}&k=${H.key}&b=${b}`;
 }
 
 async function shareInvite() {
   const url = inviteUrl();
-  if (navigator.share) {
-    try {
-      await navigator.share({ title: 'Impostor', text: 'Entra na minha sala do Impostor:', url });
-      return;
-    } catch (err) {
-      if (err?.name === 'AbortError') return;
-    }
-  }
+  const done = await share({ title: 'Impostor', text: 'Entra na minha sala do Impostor:', url });
+  if (done !== 'unavailable') return;
   try {
     await navigator.clipboard.writeText(url);
     toast('Link copiado. É só mandar pra galera.');
@@ -2654,7 +2649,12 @@ window.addEventListener('online', () => net?.nudge());
 // ================================================================
 
 async function boot() {
-  if (!window.isSecureContext || !crypto?.subtle) {
+  // No app, um convite que abriu o app chega como link: vira o # da página, como no site.
+  if (isNative() && !location.hash) {
+    const hash = await launchInvite();
+    if (hash) history.replaceState(null, '', location.pathname + hash);
+  }
+  if (!(window.isSecureContext || isNative()) || !crypto?.subtle) {
     app.innerHTML = viewMessage('Abra pelo link seguro', 'O jogo precisa de uma conexão https para funcionar.');
     return;
   }
@@ -2700,8 +2700,12 @@ async function boot() {
 }
 
 window.addEventListener('hashchange', () => location.reload());
+followSystemBars();
+// Convite aberto com o app já aberto: troca o # e a página recarrega na sala.
+onInvite((hash) => { if (hash !== location.hash) location.hash = hash; });
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+// No app os arquivos já vêm dentro dele, então o service worker só roda no site.
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !isNative()) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 

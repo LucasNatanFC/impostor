@@ -8,3 +8,8 @@ export const SUPABASE = {
   url: 'https://ehrananmelgjqtsuqyam.supabase.co',
   key: 'sb_publishable_STZQUzq_7FjKJSFp7mG4YQ_wL1wfpOt',
 };
+
+// Endereço público do jogo, usado nos convites feitos dentro do app (lá a página
+// roda em localhost). Quando o domínio do convite existir, troque aqui e nos
+// arquivos de .well-known (veja README, "App nativo").
+export const SITE_URL = 'https://lucasnatanfc.github.io/Impostor/';
