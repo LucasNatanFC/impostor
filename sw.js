@@ -1,6 +1,6 @@
 // Service worker simples: sempre busca a versão mais nova na rede e guarda uma cópia
-// para abrir o app mesmo com a internet oscilando. (O jogo em si precisa de internet.)
-const CACHE = 'impostor-v8';
+// para abrir o app sem internet. O modo de um celular funciona offline; o modo com QR code precisa de internet.
+const CACHE = 'impostor-v9';
 
 self.addEventListener('install', () => self.skipWaiting());
 

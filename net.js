@@ -7,6 +7,7 @@
 // aquele jogador conhecem (ECDH). Ninguém na roda consegue espiar a carta do outro.
 
 import mqtt from './vendor/mqtt.esm.js';
+import { randomId } from './random.js';
 
 // Brokers públicos, em ordem de preferência. O anfitrião usa o primeiro que responder,
 // e o índice escolhido vai no convite para todo mundo usar o mesmo.
@@ -39,32 +40,8 @@ export function unb64u(str) {
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
 }
 
-const ALPHA = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-export function randomId(n = 12) {
-  const bytes = crypto.getRandomValues(new Uint8Array(n));
-  let out = '';
-  for (const b of bytes) out += ALPHA[b % ALPHA.length];
-  return out;
-}
-
-// Inteiro aleatório em [0, max), sem viés (sorteio justo do impostor).
-export function randInt(max) {
-  const limit = Math.floor(0x100000000 / max) * max;
-  const buf = new Uint32Array(1);
-  do crypto.getRandomValues(buf);
-  while (buf[0] >= limit);
-  return buf[0] % max;
-}
-
-export function shuffle(list) {
-  const a = [...list];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = randInt(i + 1);
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
+// Sorteios ficam em random.js (o modo de um celular usa sem carregar a conexão).
+export { randomId, randInt, shuffle } from './random.js';
 
 // ---------- criptografia ----------
 

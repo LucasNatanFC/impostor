@@ -26,6 +26,15 @@ check(tally({ impostors: ['P', 'Q'], votes: { a: ['P', 'Q'], b: ['P', 'Q'], c: [
 const part = tally({ impostors: ['P', 'Q'], votes: { a: ['P', 'x'], b: ['P', 'y'], c: ['P', 'x'], d: ['y'] } });
 check(part.verdict === 'partial' && eq(part.accused, ['P']), '2 impostores: empate na linha de corte só acusa o primeiro');
 
+console.log('\nApontar o dedo (modo de um celular)');
+const pt = tally({ impostors: ['P', 'Q'], pointed: ['P', 'a'] });
+check(pt.verdict === 'partial' && eq(pt.accused, ['P', 'a']), 'apontou um impostor e um inocente: pegou 1 de 2');
+check(tally({ impostors: ['I'], pointed: [] }).verdict === 'tie', 'ninguém apontado é empate');
+check(eq(tally({ impostors: ['I'], pointed: ['a', 'I'] }).accused, ['a']), 'com 1 impostor, só o primeiro apontado conta');
+const ptScore = scoreRound({ impostors: ['I'], pointed: ['a'] });
+check(ptScore.pts.I === 2 && ptScore.st.a.blamed === 1, 'inocente apontado: impostor ganha 2 e o inocente leva 1 "bode"');
+check(!scoreRound({ impostors: ['I'], pointed: ['I'] }).pts.I, 'impostor apontado não ganha ponto por escapar');
+
 console.log('\nPalpite do impostor');
 check(guessMatches('pao de queijo', 'Pão de queijo'), 'aceita sem acento e minúsculo');
 check(guessMatches('  Pão-de-Queijo ', 'Pão de queijo'), 'aceita hífen e espaços');

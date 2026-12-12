@@ -37,6 +37,17 @@ Com **Juiz escolhe a palavra** ligado na sala, cada rodada começa sorteando um 
 
 Na sala dá pra escolher o tema (comida, lugares, animais, objetos, profissões, esportes e lazer, festa, transportes, sentimentos e ideias, ou tudo), a dificuldade das palavras, ter até 2 impostores com 6 pessoas ou mais (3 com 9 ou mais, sem contar o juiz), ligar a palavra parecida, ligar ou desligar a dica pro impostor e ligar o modo juiz. Pra ver a carta, a pessoa segura o papelzinho na tela; ao soltar, ele esconde de novo.
 
+### Num celular só
+
+Sem internet e sem QR code: na tela inicial, toque em **Jogar num celular só**. Escreva os nomes na ordem em que a roda está sentada (de 3 a 20 pessoas) e escolha as opções: tema, dificuldade, impostores, palavra parecida, dica, cronômetro e como votar.
+
+1. O celular passa de mão em mão. A tela mostra **Passe o celular para Fulano** e só abre a carta quando a pessoa toca em **Sou Fulano**. Ela segura o papel pra ver, solta pra esconder e passa adiante.
+2. Com todo mundo com a sua carta, o app diz quem começa. Se escolheram um cronômetro, ele vibra quando o tempo acaba.
+3. Na votação dá pra **votar no celular, escondido** (o celular passa de novo e cada um circula um nome) ou **apontar o dedo** (todo mundo aponta junto e alguém marca quem foi acusado; ninguém marcado é empate).
+4. O impostor pego recebe o celular pra chutar a palavra. Depois vem a revelação, o **Valeu** ou **Não valeu** decidido pela roda, a melhor dica escolhida pela roda e o placar.
+
+As regras e os pontos são os mesmos do modo com QR code. O modo juiz fica só no modo com QR code por enquanto. A partida fica salva no celular: se a tela recarregar no meio, volta de onde parou.
+
 ### Dificuldade
 
 São quase mil palavras, separadas em 4 níveis dentro de cada tema:
@@ -68,8 +79,10 @@ Dica: no celular, use "Adicionar à tela inicial" pra abrir como app.
 | --- | --- |
 | `index.html`, `styles.css` | página e visual (post-its numa mesa; escuro por padrão, claro se o celular estiver no modo claro) |
 | `DESIGN.md` | cores, fontes e os motivos de cada escolha |
-| `app.js` | telas e fluxo do jogo (anfitrião e jogadores) |
-| `rules.js` | regras sem tela: contagem de votos, palpite, resultado, placar e prêmios |
+| `app.js` | telas e fluxo do jogo (anfitrião, jogadores e modo de um celular) |
+| `rules.js` | regras sem tela: contagem de votos (no celular ou apontando o dedo), palpite, resultado, placar e prêmios |
+| `local.js` | modo de um celular, sem tela e sem internet: roda, opções, passar o celular, votos, palpite e placar |
+| `random.js` | sorteios justos (impostor, palavra, quem começa) |
 | `transport.js` | camada de transporte: como os celulares da sala trocam mensagens (Supabase Realtime, com os brokers MQTT de reserva; o resto do app não sabe qual serviço está por baixo) |
 | `transport-supabase.js` | transporte pelo Supabase Realtime (Broadcast e Presence) |
 | `config.js` | configuração pública: endereço do Supabase e chave publicável (nunca chave secreta) |
@@ -79,7 +92,7 @@ Dica: no celular, use "Adicionar à tela inicial" pra abrir como app.
 | `manifest.webmanifest`, `sw.js`, `icons/` | instalar como app no celular |
 | `vendor/` | [MQTT.js](https://github.com/mqttjs/MQTT.js), [realtime-js](https://github.com/supabase/supabase-js) do Supabase e [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) |
 | `fonts/` | Shantell Sans e Atkinson Hyperlegible Next (licença OFL) |
-| `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `transport.mjs` da camada de transporte no MQTT, `transport-supabase.mjs` do transporte Supabase com um Realtime falso, sem rede, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
+| `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `local.mjs` do modo de um celular do começo ao fim, `transport.mjs` da camada de transporte no MQTT, `transport-supabase.mjs` do transporte Supabase com um Realtime falso, sem rede, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
 | `tools/make-icons.mjs` | gera os ícones |
 
 ## Rodar e testar no computador

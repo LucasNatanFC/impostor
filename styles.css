@@ -1425,3 +1425,19 @@ button {
     transition: none !important;
   }
 }
+
+/* ================= num celular só ================= */
+
+.add-row {
+  margin-top: 0.75rem;
+}
+
+.slip--timer {
+  min-height: 0;
+  align-items: center;
+  text-align: center;
+}
+
+.slip--timer [data-timer] {
+  font-variant-numeric: tabular-nums;
+}

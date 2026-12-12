@@ -23,6 +23,7 @@ export const POINTS = {
 // Resultado: pegou todos ('caught'), só parte ('partial'), nenhum ('missed') ou empate ('tie').
 export function tally(r) {
   const k = Math.max(1, r.impostors.length);
+  if (Array.isArray(r.pointed)) return tallyPointed(r, k);
   const byTarget = new Map();
   for (const [voter, v] of Object.entries(r.votes || {})) {
     for (const target of asList(v)) {
@@ -39,6 +40,19 @@ export function tally(r) {
     accused = accused.filter((x) => x.voters.length > cut);
   }
   accused = accused.map((x) => x.target);
+  const caught = accused.filter((id) => r.impostors.includes(id));
+  let verdict;
+  if (caught.length === r.impostors.length) verdict = 'caught';
+  else if (caught.length) verdict = 'partial';
+  else verdict = accused.length ? 'missed' : 'tie';
+  return { rows, verdict, accused, caught };
+}
+
+// Modo de um celular com "apontar o dedo": a roda aponta junto e o celular só anota quem
+// ficou acusado (até um nome por impostor). Ninguém apontado conta como empate.
+function tallyPointed(r, k) {
+  const accused = [...new Set(r.pointed)].slice(0, k);
+  const rows = accused.map((target) => ({ target, voters: [], pointed: true }));
   const caught = accused.filter((id) => r.impostors.includes(id));
   let verdict;
   if (caught.length === r.impostors.length) verdict = 'caught';
@@ -162,10 +176,11 @@ export function scoreRound(r) {
     st[id][key] = (st[id][key] || 0) + amount;
   };
   const imps = r.impostors || [];
-  const voted = Object.keys(r.votes || {}).length > 0 && !r.noVote;
+  const pointed = Array.isArray(r.pointed);
+  const voted = (pointed || Object.keys(r.votes || {}).length > 0) && !r.noVote;
   const o = outcome(r);
   if (voted) {
-    for (const [voter, v] of Object.entries(r.votes)) {
+    for (const [voter, v] of Object.entries(r.votes || {})) {
       if (imps.includes(voter)) continue;
       const hits = asList(v).filter((t) => imps.includes(t)).length;
       if (hits) add(voter, hits * POINTS.correct, 'detective', hits);
@@ -174,7 +189,7 @@ export function scoreRound(r) {
     for (const row of o.rows) {
       if (!imps.includes(row.target)) {
         st[row.target] ??= {};
-        st[row.target].blamed = (st[row.target].blamed || 0) + row.voters.length;
+        st[row.target].blamed = (st[row.target].blamed || 0) + (row.pointed ? 1 : row.voters.length);
       }
     }
   }

@@ -13,6 +13,7 @@ import {
   asList, joinNames, tally, normalize, guessMatches, guessersFor, outcome, verdictText, scoreboard, awards, POINTS,
 } from './rules.js';
 import qrcode from './vendor/qrcode.js';
+import * as L from './local.js';
 
 const MIN_PLAYERS = 3;
 const ROOM_TTL = 12 * 60 * 60 * 1000; // a sala do anfitrião é retomada por até 12h
@@ -99,6 +100,10 @@ const S = {
   card: null, //         carta do jogador na rodada atual
   hostOnline: true,
   invalid: false,
+  local: null, //        num celular só: a partida (fica salva no aparelho)
+  localView: 'setup', // num celular só: 'setup' (roda e opções) | 'game'
+  localReady: false, //  a pessoa da vez já confirmou que está com o celular
+  localPick: [], //      nomes marcados na votação de quem está com o celular
 };
 
 let net = null; //       transporte da sala (transport.js)
@@ -373,6 +378,7 @@ async function removePlayer(id, kick) {
 }
 
 function setSetting(key, value) {
+  if (S.mode === 'local') return localSetting(key, value);
   const H = S.host;
   if (!H) return;
   if (key === 'impostors') value = Math.max(1, Math.min(maxImpFor(H), value));
@@ -1071,6 +1077,99 @@ function resetSession() {
 }
 
 // ================================================================
+// Num celular só (sem internet)
+// ================================================================
+
+const LOCAL_KEY = 'impostor:celular-so';
+const saveLocal = () => {
+  if (!S.local) return;
+  S.local.touched = Date.now();
+  store.set(LOCAL_KEY, S.local);
+};
+// Quem está com o celular já confirmou que é a pessoa da vez (a tela de "passe para"
+// esconde a carta e o voto até ela tocar em "Sou eu").
+const localFor = () => ({ r: S.local?.round, who: L.holder(S.local?.round) });
+
+function localOpen() {
+  const saved = store.get(LOCAL_KEY);
+  let G = saved?.kind === 'local' && Array.isArray(saved.players) ? saved : null;
+  if (!G) {
+    G = L.newGame();
+    const me = cleanName(store.get(NAME_KEY));
+    if (me) L.addPlayer(G, me);
+  }
+  Object.assign(S, { mode: 'local', local: G, localReady: false, localPick: [], localView: L.busy(G) ? 'game' : 'setup' });
+  saveLocal();
+  keepAwake();
+  render();
+}
+
+function localExit(forget) {
+  if (forget) store.del(LOCAL_KEY);
+  else saveLocal();
+  Object.assign(S, { mode: 'home', local: null, localReady: false, localPick: [] });
+  render();
+}
+
+function localStep(fn) {
+  const ok = fn();
+  if (ok === false) return;
+  S.localReady = false;
+  S.localPick = [];
+  saveLocal();
+  render();
+}
+
+function localStart() {
+  const G = S.local;
+  if (!L.canStart(G)) return;
+  L.startRound(G);
+  S.localView = 'game';
+  buzz(60);
+  localStep(() => true);
+}
+
+function localSetting(key, value) {
+  L.setSetting(S.local, key, value);
+  saveLocal();
+  render();
+}
+
+function localPick(id) {
+  const r = S.local.round;
+  const limit = L.voteLimit(r);
+  const cur = S.localPick;
+  if (cur.includes(id)) S.localPick = cur.filter((x) => x !== id);
+  else if (limit === 1) S.localPick = [id];
+  else if (cur.length < limit) S.localPick = [...cur, id];
+  render();
+}
+
+function localConfirmVote() {
+  const { r, who } = localFor();
+  if (r.phase === 'voting') localStep(() => L.castVote(r, who, S.localPick));
+  else if (r.phase === 'pointing') localStep(() => L.point(r, S.localPick));
+  if (r.phase === 'guess' || r.phase === 'reveal') buzz(60);
+}
+
+// Cronômetro da rodada: atualiza só o número na tela e vibra quando acaba.
+setInterval(() => {
+  const r = S.mode === 'local' ? S.local?.round : null;
+  if (r?.phase !== 'playing' || !r.timerEnds) return;
+  const left = L.timeLeft(r);
+  const el = app.querySelector('[data-timer]');
+  if (el) el.textContent = clock(left);
+  if (!left && !r.timerDone) {
+    r.timerDone = true;
+    saveLocal();
+    buzz([300, 120, 300]);
+    render();
+  }
+}, 500);
+
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+// ================================================================
 // Telas
 // ================================================================
 
@@ -1105,6 +1204,7 @@ function viewHome() {
         ${nameField()}
         <button class="btn btn-primary" type="submit">Criar sala</button>
       </form>
+      <button class="btn btn-ghost" type="button" data-act="local">Jogar num celular só</button>
       <button class="link" type="button" data-act="rules">Como jogar</button>
     </div>
   </section>`;
@@ -1684,6 +1784,326 @@ function viewMessage(title, body, primary, secondary) {
   </section>`;
 }
 
+// ---------- num celular só ----------
+
+// Quem está na roda e quem já saiu (pra rodada antiga ainda mostrar o nome certo).
+function localPeople() {
+  const G = S.local;
+  const gone = Object.entries(G.names).filter(([id]) => !G.players.some((p) => p.id === id)).map(([id, name]) => ({ id, name }));
+  return [...G.players, ...gone];
+}
+
+const L_TIMERS = { 0: 'Sem', 60: '1 min', 120: '2 min', 180: '3 min', 300: '5 min' };
+
+function localRoster(G, editable) {
+  const items = G.players.map((p, i) => `<li${pcStyle(p.c)}><span class="dot" aria-hidden="true"></span><span class="nm">${i + 1}. ${esc(p.name)}</span>${editable ? `<button class="x" type="button" data-act="local-del" data-id="${esc(p.id)}" aria-label="Tirar ${esc(p.name)} da roda">tirar</button>` : ''}</li>`);
+  if (!items.length) return '<p class="muted">Ninguém na roda ainda.</p>';
+  return `<div class="paper"><ul class="slip slip--list" aria-label="Pessoas na roda" data-local-roster>${items.join('')}</ul></div>`;
+}
+
+function viewLocalSetup() {
+  const G = S.local;
+  const n = G.players.length;
+  const busy = L.busy(G);
+  const missing = Math.max(0, L.LOCAL_MIN - n);
+  const maxImp = L.maxImpFor(G);
+  const s = G.settings;
+  const imp = Math.min(s.impostors, maxImp);
+  const level = levelOf(s.level);
+  const score = L.scoreTable(G);
+  const full = n >= L.LOCAL_MAX;
+  const impNote = maxImp === 1 ? 'Com 6 pessoas ou mais, dá pra ter 2.' : maxImp === 2 ? 'Com 9 pessoas ou mais, dá pra ter 3.' : '';
+  const r = G.round;
+  let actions;
+  if (busy) {
+    actions = '<button class="btn btn-primary" type="button" data-act="local-game">Voltar pra rodada</button>';
+  } else {
+    const label = missing ? (missing === 1 ? 'Falta 1 pessoa' : `Faltam ${missing} pessoas`) : r ? 'Próxima rodada' : 'Começar rodada';
+    actions = `<button class="btn btn-primary" type="button" data-act="local-start" ${missing ? 'disabled' : ''}>${label}</button>
+      ${r ? `<button class="btn btn-ghost" type="button" data-act="local-game">Ver resultado da rodada ${r.n}</button>` : ''}`;
+  }
+  return `
+  <section class="screen screen--lobby" data-local>
+    <header class="top"><h1 class="title">Num celular só</h1>${menuButton()}</header>
+    <p class="muted">O celular passa de mão em mão. Escreva os nomes na ordem em que vocês estão sentados.</p>
+    <section>
+      <h2 class="section-title">Na roda <span class="count">${n}</span></h2>
+      ${localRoster(G, !busy)}
+      ${busy ? '<p class="row-sub note">A rodada está no meio. A roda muda quando ela acabar.</p>'
+        : full ? `<p class="row-sub note">A roda já tem ${L.LOCAL_MAX} pessoas, o máximo.</p>`
+          : `<form class="stack add-row" data-form="local-add" novalidate>
+          <label class="field">
+            <span class="field-label">Nome</span>
+            <input id="local-nome" name="nome" maxlength="20" required autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Quem mais está na roda?">
+          </label>
+          <button class="btn btn-ghost" type="submit">Pôr na roda</button>
+        </form>`}
+    </section>
+    ${score ? `<section>
+      <h2 class="section-title">Placar <span class="count">${score.rounds} ${score.rounds === 1 ? 'rodada' : 'rodadas'}</span></h2>
+      ${scoreSlip(score, null)}
+    </section>` : ''}
+    <section class="settings" aria-label="Ajustes da rodada">
+      <div>
+        <h2 class="section-title">Tema das palavras</h2>
+        <div class="chips" role="group" aria-label="Tema das palavras">
+          ${[ALL, ...CATEGORIES].map((c) => `<button class="chip" type="button" data-act="cat" data-cat="${c.id}" aria-pressed="${s.cat === c.id}">${c.label}</button>`).join('')}
+        </div>
+      </div>
+      <div>
+        <h2 class="section-title">Dificuldade</h2>
+        <div class="chips" role="group" aria-label="Dificuldade das palavras">
+          ${LEVELS.map((l) => `<button class="chip chip--level" type="button" data-act="level" data-level="${l.id}" aria-pressed="${level === l.id}">${l.label}</button>`).join('')}
+        </div>
+        <p class="row-sub level-note">${LEVELS.find((l) => l.id === level).note}</p>
+      </div>
+      <div class="row">
+        <div><span class="row-title">Impostores</span>${impNote ? `<span class="row-sub">${impNote}</span>` : ''}</div>
+        <div class="stepper">
+          <button type="button" data-act="imp" data-d="-1" aria-label="Menos impostores" ${imp <= 1 ? 'disabled' : ''}>−</button>
+          <output aria-live="polite">${imp}</output>
+          <button type="button" data-act="imp" data-d="1" aria-label="Mais impostores" ${imp >= maxImp ? 'disabled' : ''}>+</button>
+        </div>
+      </div>
+      <label class="row">
+        <span><span class="row-title">Impostor com palavra parecida</span><span class="row-sub">Ele recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
+        <input class="switch" type="checkbox" data-act="similar" ${s.similar ? 'checked' : ''}>
+      </label>
+      ${s.similar ? '' : `<label class="row">
+        <span><span class="row-title">Dica pro impostor</span><span class="row-sub">Ele fica sabendo o tema da palavra.</span></span>
+        <input class="switch" type="checkbox" data-act="hint" ${s.hint ? 'checked' : ''}>
+      </label>`}
+      <div>
+        <h2 class="section-title">Votação</h2>
+        <div class="chips" role="group" aria-label="Como votar">
+          <button class="chip" type="button" data-act="local-vote-mode" data-mode="phone" aria-pressed="${s.vote === 'phone'}">No celular, escondido</button>
+          <button class="chip" type="button" data-act="local-vote-mode" data-mode="point" aria-pressed="${s.vote === 'point'}">Apontar o dedo</button>
+        </div>
+        <p class="row-sub level-note">${s.vote === 'point'
+          ? 'Todo mundo aponta junto pra quem acha que é o impostor, e alguém marca no celular.'
+          : 'O celular passa de novo e cada um vota sem ninguém ver.'}</p>
+      </div>
+      <div>
+        <h2 class="section-title">Cronômetro</h2>
+        <div class="chips" role="group" aria-label="Tempo da rodada">
+          ${L.TIMERS.map((t) => `<button class="chip" type="button" data-act="local-timer" data-t="${t}" aria-pressed="${s.timer === t}">${L_TIMERS[t]}</button>`).join('')}
+        </div>
+      </div>
+    </section>
+    <div class="actions actions--sticky">${actions}</div>
+  </section>`;
+}
+
+// "Passe o celular para Fulano": não mostra nada de ninguém até a pessoa confirmar.
+function localPass(r, who, what, done) {
+  const name = esc(S.local.names[who] ?? 'alguém');
+  return `
+  <section class="screen screen--msg" data-pass="${esc(who)}">
+    <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
+    <div class="paper tilt-l"><div class="slip slip--msg">
+      <span class="slip-small">Passe o celular para</span>
+      <span class="slip-big" data-fit data-pass-name>${name}</span>
+      <span class="slip-small">${what}</span>
+    </div></div>
+    <p class="muted" data-progress>${done}</p>
+    <div class="actions">
+      <button class="btn btn-primary" type="button" data-act="local-ready">Sou ${name}</button>
+    </div>
+  </section>`;
+}
+
+function viewLocalCard(r, who) {
+  const name = S.local.names[who];
+  const last = r.at === r.participants.length - 1;
+  return `
+  <section class="screen screen--round" data-round="${r.n}" data-card-of="${esc(who)}">
+    <header class="top"><h1 class="title">${esc(name)}, sua carta</h1></header>
+    ${secretSlip(L.cardFor(r, who), r.n, localPeople())}
+    <p class="muted">Segure o papel pra ver e solte pra esconder. Depois, passe o celular.</p>
+    ${r.similar ? '<p class="muted">Alguém recebeu uma palavra parecida e não sabe que é o impostor. Pode ser você.</p>' : ''}
+    <div class="actions">
+      <button class="btn btn-primary" type="button" data-act="local-seen">${last ? 'Já vi. Começar a rodada' : 'Já vi. Passar adiante'}</button>
+    </div>
+  </section>`;
+}
+
+function viewLocalPlaying(r) {
+  const G = S.local;
+  const nImp = r.impostors.length;
+  const left = L.timeLeft(r);
+  let timer = '';
+  if (r.timer) {
+    timer = r.timerEnds
+      ? `<div class="paper"><div class="slip slip--msg slip--timer"><span class="slip-small">${left ? 'Tempo' : 'O tempo acabou'}</span><span class="slip-big" data-timer aria-live="off">${clock(left)}</span></div></div>`
+      : `<button class="btn btn-ghost" type="button" data-act="local-timer-go">Começar cronômetro (${L_TIMERS[r.timer]})</button>`;
+  }
+  return `
+  <section class="screen screen--round" data-round="${r.n}">
+    <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
+    <div class="stack-tight">
+      <p class="first" data-first>Quem começa: ${esc(G.names[r.first])}.</p>
+      <p class="muted">Cada um fala uma palavra ligada à sua, seguindo a roda. Depois de uma ou duas voltas, votem.</p>
+      ${nImp > 1 ? `<p class="muted">Nesta rodada são ${nImp} impostores.</p>` : ''}
+      ${r.similar ? '<p class="muted">Alguém recebeu uma palavra parecida e não sabe que é o impostor.</p>' : ''}
+    </div>
+    ${timer}
+    <div class="actions">
+      <button class="btn btn-primary" type="button" data-act="local-vote">${r.vote === 'point' ? 'Hora de apontar' : 'Votar'}</button>
+      <button class="link" type="button" data-act="local-skip">Revelar sem votar</button>
+    </div>
+  </section>`;
+}
+
+function localBallot(r, voter, q, hint) {
+  const players = localPeople();
+  const limit = L.voteLimit(r);
+  const multi = limit > 1;
+  const pick = S.localPick;
+  const full = multi && pick.length >= limit;
+  const options = r.participants.filter((id) => id !== voter);
+  return `<div class="paper"><div class="slip slip--vote">
+      <p class="vote-q" id="vote-q">${q}</p>
+      <ul class="vote-list" role="${multi ? 'group' : 'radiogroup'}" aria-labelledby="vote-q">
+        ${options.map((id) => {
+          const on = pick.includes(id);
+          const off = full && !on;
+          return `<li><button type="button" class="vote-opt${pcClass(players, id)}"${pcOf(players, id)} role="${multi ? 'checkbox' : 'radio'}" aria-checked="${on}"${off ? ' aria-disabled="true"' : ''} data-act="local-pick" data-id="${esc(id)}"><span class="nm">${esc(nameIn(players, id))}</span></button></li>`;
+        }).join('')}
+      </ul>
+    </div></div>
+    <p class="muted">${hint}</p>`;
+}
+
+function viewLocalVote(r, who) {
+  const name = esc(S.local.names[who]);
+  const limit = L.voteLimit(r);
+  const q = limit > 1 ? `${name}, quem são os impostores?` : `${name}, quem é o impostor?`;
+  return `
+  <section class="screen screen--vote" data-round="${r.n}" data-voter="${esc(who)}">
+    <header class="top"><h1 class="title">Votação da rodada ${r.n}</h1></header>
+    ${localBallot(r, who, q, limit > 1 ? `Circule até ${limit} nomes. Ninguém mais vê o seu voto.` : 'Ninguém mais vê o seu voto.')}
+    <div class="actions">
+      <button class="btn btn-primary" type="button" data-act="local-confirm" ${S.localPick.length ? '' : 'disabled'}>Confirmar voto</button>
+    </div>
+  </section>`;
+}
+
+function viewLocalPoint(r) {
+  const limit = L.voteLimit(r);
+  const q = limit > 1 ? `Em quem a roda apontou? (até ${limit})` : 'Em quem a roda apontou?';
+  return `
+  <section class="screen screen--vote" data-round="${r.n}" data-pointing>
+    <header class="top"><h1 class="title">Rodada ${r.n}: apontem!</h1>${menuButton()}</header>
+    <p class="lead">Contem até três e apontem todos juntos pra quem acham que é ${limit > 1 ? 'impostor' : 'o impostor'}.</p>
+    ${localBallot(r, null, q, 'Marque quem levou mais dedos. Se ficou dividido, é empate.')}
+    <div class="actions">
+      <button class="btn btn-primary" type="button" data-act="local-confirm">${S.localPick.length ? 'Confirmar' : 'Deu empate'}</button>
+      <button class="link" type="button" data-act="local-skip">Revelar sem votar</button>
+    </div>
+  </section>`;
+}
+
+function localVerdict(r, phase) {
+  const players = localPeople();
+  const nameOf = (id) => nameIn(players, id);
+  if (phase === 'guess') {
+    const view = { ...r, guesses: {}, guessed: Object.keys(r.guesses || {}) };
+    return verdictBlock(verdictText(view, outcome(view), null, nameOf, 'guess'), 'guess');
+  }
+  const o = outcome(r);
+  return verdictBlock(verdictText(r, o, null, nameOf, 'reveal'), o.stolen ? 'stolen' : o.verdict || 'none');
+}
+
+function viewLocalGuessPass(r, who) {
+  const name = esc(S.local.names[who]);
+  return `
+  <section class="screen screen--guess" data-round="${r.n}">
+    <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
+    ${localVerdict(r, 'guess')}
+    ${impostorSlip(r, localPeople(), null)}
+    <p class="lead">Passe o celular para ${name} chutar a palavra.</p>
+    <div class="actions">
+      <button class="btn btn-primary" type="button" data-act="local-ready">Sou ${name}</button>
+      <button class="btn btn-ghost" type="button" data-act="local-show-word">Mostrar a palavra agora</button>
+    </div>
+  </section>`;
+}
+
+function viewLocalGuess(r, who) {
+  return `
+  <section class="screen screen--guess" data-round="${r.n}" data-guesser="${esc(who)}">
+    <header class="top"><h1 class="title">${esc(S.local.names[who])}, seu palpite</h1></header>
+    <form class="stack" data-form="local-guess" novalidate>
+      <label class="field">
+        <span class="field-label">${r.similar ? 'Qual era a palavra da roda?' : 'Qual era a palavra?'}</span>
+        <input id="palpite" name="palpite" maxlength="30" required autocomplete="off" autocapitalize="sentences"
+          spellcheck="false" enterkeyhint="send" placeholder="Seu palpite">
+      </label>
+      <p class="muted">${r.similar ? 'A sua palavra era parecida, mas não era a mesma. ' : ''}Você tem uma chance.</p>
+      <button class="btn btn-primary" type="submit">Chutar</button>
+    </form>
+  </section>`;
+}
+
+function viewLocalReveal(r) {
+  const G = S.local;
+  const players = localPeople();
+  const o = outcome(r);
+  const multi = r.impostors.length > 1;
+  const score = L.scoreTable(G);
+  const tip = r.tips?.[L.ROOM_VOTER] ?? null;
+  return `
+  <section class="screen screen--reveal" data-round="${r.n}">
+    <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
+    ${localVerdict(r, 'reveal')}
+    ${impostorSlip(r, players, null)}
+    <div class="paper tilt-l drop drop--late"><div class="slip">
+      <span class="face-label">${r.similar ? 'A palavra da roda era' : 'A palavra era'}</span>
+      <span class="word" data-word data-fit>${esc(r.word)}</span>
+      ${r.similar && r.impWord ? `<span class="slip-small imp-word">${multi ? 'os impostores tinham' : 'o impostor tinha'} <span data-imp-word>${esc(r.impWord)}</span></span>` : ''}
+    </div></div>
+    ${guessesBlock(r, o, players, null, true)}
+    <section>
+      <h2 class="section-title">Quem deu a melhor dica?</h2>
+      <div class="chips" role="group" aria-label="Melhor dica" data-tips>
+        ${r.participants.map((id) => `<button class="chip${pcClass(players, id)}"${pcOf(players, id)} type="button" data-act="local-tip" data-id="${esc(id)}" aria-pressed="${tip === id}">${esc(nameIn(players, id))}</button>`).join('')}
+      </div>
+      <p class="row-sub note">A roda escolhe junta. Vale ${POINTS.tip} ponto no placar. Toque de novo pra desfazer.</p>
+    </section>
+    ${score ? `<section>
+      <h2 class="section-title">Placar</h2>
+      ${scoreSlip(score, null, { delta: true })}
+    </section>` : ''}
+    ${o.rows.length && !r.pointed ? tallySlip(r, o, players, null) : ''}
+    <div class="actions">
+      <button class="btn btn-primary" type="button" data-act="local-start" ${L.canStart(G) ? '' : 'disabled'}>Próxima rodada</button>
+      <button class="btn btn-ghost" type="button" data-act="local-setup">Mudar roda e opções</button>
+    </div>
+  </section>`;
+}
+
+function localScreen() {
+  const G = S.local;
+  const r = G.round;
+  if (!r || S.localView === 'setup') return ['l-setup', viewLocalSetup()];
+  const who = L.holder(r);
+  if (r.phase === 'pass') {
+    if (!S.localReady) return [`l-pass-${r.n}-${r.at}`, localPass(r, who, 'pra ver a carta dela. Só ela pode olhar.', `${r.at} de ${r.participants.length} já viram a carta.`)];
+    return [`l-card-${r.n}-${r.at}`, viewLocalCard(r, who)];
+  }
+  if (r.phase === 'playing') return [`l-play-${r.n}`, viewLocalPlaying(r)];
+  if (r.phase === 'voting') {
+    if (!S.localReady) return [`l-vpass-${r.n}-${r.at}`, localPass(r, who, 'pra votar escondido.', `${r.at} de ${r.participants.length} já votaram.`)];
+    return [`l-vote-${r.n}-${r.at}`, viewLocalVote(r, who)];
+  }
+  if (r.phase === 'pointing') return [`l-point-${r.n}`, viewLocalPoint(r)];
+  if (r.phase === 'guess') {
+    if (!S.localReady) return [`l-gpass-${r.n}-${r.at}`, viewLocalGuessPass(r, who)];
+    return [`l-guess-${r.n}-${r.at}`, viewLocalGuess(r, who)];
+  }
+  return [`l-reveal-${r.n}`, viewLocalReveal(r)];
+}
+
 function playerScreen() {
   const v = S.view;
   if (!S.me) return ['loading', viewMessage('Abrindo o convite…', '')];
@@ -1722,6 +2142,7 @@ function currentView() {
     return ['h-lobby', viewLobby()];
   }
   if (S.mode === 'player') return playerScreen();
+  if (S.mode === 'local') return localScreen();
   return ['home', viewHome()];
 }
 
@@ -1781,7 +2202,7 @@ window.addEventListener('resize', () => {
 function renderBanner() {
   let msg = '';
   let alert = false;
-  if (S.mode !== 'home' && !S.invalid && S.conn !== 'online') {
+  if (S.mode !== 'home' && S.mode !== 'local' && !S.invalid && S.conn !== 'online') {
     msg = S.conn === 'connecting' ? 'Conectando…' : 'Sem conexão. Tentando de novo…';
     alert = S.conn !== 'connecting';
   } else if (S.mode === 'player' && S.me?.joined && S.view && !S.view.closed && S.hostOnline === false) {
@@ -1841,12 +2262,44 @@ const RULES = `
   </ol>
   <p><strong>Palavra parecida:</strong> com essa opção ligada, o impostor recebe uma palavra parecida com a da roda (ônibus em vez de carro) e não sabe que é o impostor.</p>
   <p><strong>Placar:</strong> voto certo num impostor vale ${POINTS.correct}, impostor que escapa vale ${POINTS.escaped}, impostor pego que acerta a palavra vale ${POINTS.stole}, e a melhor dica de cada rodada, votada pela roda, vale ${POINTS.tip}.</p>
+  <p><strong>Num celular só:</strong> sem internet e sem QR code. Escreva os nomes da roda e passe o celular: cada um segura o papel pra ver a própria carta. Na hora de votar, o celular passa de novo pra cada um votar escondido, ou todo mundo aponta junto pra quem acha que é o impostor.</p>
   <p><strong>Com juiz:</strong> a cada rodada alguém é sorteado pra escrever a palavra e fica de fora. O juiz não recebe palavra e não vota, mas sabe quem é o impostor. Todo mundo é juiz uma vez antes de alguém repetir.</p>
   <button class="btn btn-primary" type="button" data-ret="ok">Entendi</button>`;
 
 const showRules = () => sheet(RULES);
 
+async function showLocalMenu() {
+  const busy = L.busy(S.local);
+  const ret = await sheet(`
+    <h2 class="sheet-title">Num celular só</h2>
+    <div class="stack">
+      <button class="btn btn-paper" type="button" data-ret="score">Placar e prêmios</button>
+      <button class="btn btn-paper" type="button" data-ret="rules">Como jogar</button>
+      ${busy ? '' : '<button class="btn btn-paper" type="button" data-ret="setup">Mudar roda e opções</button>'}
+      <button class="btn btn-paper" type="button" data-ret="home">Voltar ao início</button>
+      <button class="btn btn-danger" type="button" data-ret="end">Encerrar o jogo</button>
+      <button class="link link--paper" type="button" data-ret="close">Fechar</button>
+    </div>`);
+  if (ret === 'rules') showRules();
+  else if (ret === 'score') showScore();
+  else if (ret === 'setup') {
+    S.localView = 'setup';
+    render();
+  } else if (ret === 'home') localExit(false);
+  else if (ret === 'end') {
+    const ok = await sheet(`
+      <h2 class="sheet-title">Encerrar o jogo?</h2>
+      <p>A roda, a rodada e o placar são apagados deste celular.</p>
+      <div class="stack">
+        <button class="btn btn-danger" type="button" data-ret="yes">Encerrar o jogo</button>
+        <button class="link link--paper" type="button" data-ret="no">Continuar jogando</button>
+      </div>`);
+    if (ok === 'yes') localExit(true);
+  }
+}
+
 async function showMenu() {
+  if (S.mode === 'local') return showLocalMenu();
   const isHost = S.mode === 'host';
   const title = isHost ? 'Sua sala' : `Sala de ${esc(S.view?.host?.name || '')}`;
   const ret = await sheet(`
@@ -1885,9 +2338,10 @@ async function showMenu() {
 }
 
 async function showScore() {
-  const isHost = S.mode === 'host';
-  const score = isHost ? scoreFor(S.host) : S.view?.score;
-  const myId = isHost ? S.host.id : S.me?.id;
+  const local = S.mode === 'local';
+  const isHost = S.mode === 'host' || local;
+  const score = local ? L.scoreTable(S.local) : isHost ? scoreFor(S.host) : S.view?.score;
+  const myId = local ? null : isHost ? S.host.id : S.me?.id;
   const ret = await sheet(`
     <h2 class="sheet-title">Placar</h2>
     ${score
@@ -1908,7 +2362,13 @@ async function showScore() {
         <button class="btn btn-danger" type="button" data-ret="yes">Zerar placar</button>
         <button class="link link--paper" type="button" data-ret="no">Cancelar</button>
       </div>`);
-    if (ok === 'yes') resetScore();
+    if (ok === 'yes') {
+      if (local) {
+        L.resetScore(S.local);
+        saveLocal();
+        render();
+      } else resetScore();
+    }
   }
 }
 
@@ -1947,6 +2407,30 @@ app.addEventListener('submit', async (e) => {
     if (button) button.disabled = true;
     document.activeElement?.blur?.(); // fecha o teclado
     await submitWord(word, cleanWord(form.elements.tema?.value, 24), impWord);
+    return;
+  }
+  if (form.dataset.form === 'local-add') {
+    const input = form.elements.nome;
+    const why = L.addPlayer(S.local, input?.value);
+    if (why === 'empty') return empty(input);
+    if (why === 'duplicate') {
+      toast('Esse nome já está na roda.');
+      return empty(input);
+    }
+    if (why) return; // roda cheia ou rodada no meio: a tela já avisa
+    input.value = ''; // limpa antes de redesenhar, pra seguir escrevendo o próximo nome
+    saveLocal();
+    render();
+    return;
+  }
+  if (form.dataset.form === 'local-guess') {
+    const input = form.elements.palpite;
+    const text = cleanWord(input?.value);
+    if (!text) return empty(input);
+    const { r, who } = localFor();
+    document.activeElement?.blur?.();
+    localStep(() => L.takeGuess(r, who, text));
+    if (r.phase === 'reveal') buzz(60);
     return;
   }
   if (form.dataset.form === 'guess') {
@@ -1989,14 +2473,37 @@ app.addEventListener('click', async (e) => {
     case 'reveal': el.disabled = true; await revealRound(); break;
     case 'vote-open': el.disabled = true; await openVoting(); break;
     case 'reveal-word': el.disabled = true; await showWord(); break;
-    case 'rule': await castRuling(el.dataset.id, el.dataset.ok === '1'); break;
+    case 'rule':
+      if (S.mode === 'local') localStep(() => L.rule(S.local.round, el.dataset.id, el.dataset.ok === '1'));
+      else await castRuling(el.dataset.id, el.dataset.ok === '1');
+      break;
     case 'tip': await castTip(el.dataset.id); break;
     case 'vote': await castVote(el.dataset.id); break;
     case 'round': S.hostView = 'round'; render(); break;
     case 'lobby': S.hostView = 'lobby'; render(); break;
     case 'cat': setSetting('cat', el.dataset.cat); break;
     case 'level': setSetting('level', levelOf(el.dataset.level)); break;
-    case 'imp': setSetting('impostors', Math.min(S.host.settings.impostors, maxImpFor(S.host)) + Number(el.dataset.d)); break;
+    case 'imp': {
+      const cur = S.mode === 'local' ? Math.min(S.local.settings.impostors, L.maxImpFor(S.local)) : Math.min(S.host.settings.impostors, maxImpFor(S.host));
+      setSetting('impostors', cur + Number(el.dataset.d));
+      break;
+    }
+    case 'local': localOpen(); break;
+    case 'local-del': L.removePlayer(S.local, el.dataset.id); saveLocal(); render(); break;
+    case 'local-vote-mode': localSetting('vote', el.dataset.mode); break;
+    case 'local-timer': localSetting('timer', Number(el.dataset.t)); break;
+    case 'local-start': el.disabled = true; localStart(); break;
+    case 'local-setup': S.localView = 'setup'; render(); break;
+    case 'local-game': S.localView = 'game'; render(); break;
+    case 'local-ready': S.localReady = true; S.localPick = []; render(); break;
+    case 'local-seen': localStep(() => L.cardSeen(S.local.round)); break;
+    case 'local-timer-go': localStep(() => L.startTimer(S.local.round)); break;
+    case 'local-vote': localStep(() => L.openVoting(S.local.round)); break;
+    case 'local-skip': localStep(() => L.skipVoting(S.local.round)); buzz(60); break;
+    case 'local-pick': localPick(el.dataset.id); break;
+    case 'local-confirm': el.disabled = true; localConfirmVote(); break;
+    case 'local-show-word': localStep(() => L.showWord(S.local.round)); buzz(60); break;
+    case 'local-tip': localStep(() => L.bestTip(S.local.round, el.dataset.id)); break;
     case 'kick': confirmKick(el.dataset.id); break;
     case 'suggest': suggestWord(); break;
     case 'judge-redraw': el.disabled = true; await redrawJudge(); break;
@@ -2124,6 +2631,14 @@ async function boot() {
     await playerOpen();
     if (S.me.joined) keepAwake();
     return;
+  }
+  if (!alive && !invite) {
+    // Partida num celular só que ficou no meio (a tela recarregou): volta pra ela.
+    const local = store.get(LOCAL_KEY);
+    if (local?.kind === 'local' && local.round && local.round.phase !== 'reveal' && Date.now() - (local.touched || 0) < ROOM_TTL) {
+      localOpen();
+      return;
+    }
   }
   if (alive) {
     S.mode = 'host';

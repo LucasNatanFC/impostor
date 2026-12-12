@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "node tests/serve.mjs",
-    "test": "node tests/contrast.mjs && node tests/words.mjs && node tests/rules.mjs && node tests/transport.mjs && node tests/transport-supabase.mjs && node tests/e2e.mjs && node tests/juiz.mjs && node tests/parecida.mjs"
+    "test": "node tests/contrast.mjs && node tests/words.mjs && node tests/rules.mjs && node tests/local.mjs && node tests/transport.mjs && node tests/transport-supabase.mjs && node tests/e2e.mjs && node tests/juiz.mjs && node tests/parecida.mjs"
   },
   "devDependencies": {
     "aedes": "^1.2.0",
