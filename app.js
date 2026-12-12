@@ -6,7 +6,7 @@ import {
   seal, unseal, newRoomKey, importRoomKey,
   newKeyPair, deriveShared, randomId, randInt, shuffle,
 } from './net.js';
-import { openRoom, isKnownServer } from './transport.js';
+import { openRoom, isKnownServer, SUPABASE_SERVER } from './transport.js';
 import { CATEGORIES, ALL, LEVELS, DEFAULT_LEVEL, poolFor, labelFor, levelOf } from './words.js';
 import { pairsFor, pairKey } from './pairs.js';
 import {
@@ -714,7 +714,7 @@ function parseInvite() {
   if (!/^[A-Za-z0-9]{8,32}$/.test(room || '') || !/^[A-Za-z0-9_-]{22}$/.test(key || '')) return 'invalid';
   let broker = 0;
   if (b) broker = /^\d+$/.test(b) ? Number(b) : b;
-  if (typeof broker === 'string' && broker !== testBroker) return 'invalid';
+  if (typeof broker === 'string' && broker !== testBroker && broker !== SUPABASE_SERVER) return 'invalid';
   if (!isKnownServer(broker)) return 'invalid';
   return { room, key, broker };
 }

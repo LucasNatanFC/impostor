@@ -1,9 +1,9 @@
 // Camada de transporte: o jeito como os celulares trocam mensagens de uma sala.
 //
 // O resto do app fala só com esta interface e não sabe se, por baixo, a mensagem
-// passa por um broker MQTT, pelo Supabase Realtime ou por outro serviço. Hoje existe
-// uma implementação (MQTT, a de sempre); a do Supabase entra depois, atrás da mesma
-// interface, sem mexer nas regras do jogo.
+// passa por um broker MQTT ou pelo Supabase Realtime. Sala nova tenta o Supabase
+// primeiro (transport-supabase.js); se ele não responder, cai nos brokers MQTT, que
+// ficam de reserva. O serviço escolhido vai no convite, então a sala inteira usa o mesmo.
 //
 // Tipos de mensagem (kind):
 //   'state'  anfitrião -> todos      estado da sala            (o último fica guardado)
@@ -12,17 +12,25 @@
 //   'inbox'  jogador -> anfitrião    entrar, votar, sair...    (não fica guardado)
 // Texto vazio ('') apaga o que estava guardado naquele tipo.
 //
-// Quem não tem "mensagem guardada" (como o Broadcast do Supabase) compensa com o
-// 'hello': o jogador avisa que chegou e o anfitrião manda o estado e a carta de novo.
-// O app já faz isso hoje a cada reconexão.
+// O Broadcast do Supabase não guarda mensagens; o transport-supabase.js compensa isso
+// sozinho (quem chega pede, o anfitrião reenvia), e o app não precisa saber.
 
 import { BROKERS, topics, connect, connectFirst } from './net.js';
+import { SUPABASE } from './config.js';
 
-// O "servidor" de uma sala é o índice na lista BROKERS (o que vai no convite)
-// ou um endereço completo (só no ambiente de teste).
+// Valor do convite para salas no Supabase (b=sb).
+export const SUPABASE_SERVER = 'sb';
+
+// O "servidor" de uma sala é: 'sb' (Supabase), o índice na lista BROKERS
+// ou um endereço MQTT completo (só no ambiente de teste).
 export const serverUrl = (s) => (typeof s === 'number' ? (BROKERS[s] ?? BROKERS[0]) : s);
 
-export const isKnownServer = (s) => typeof s !== 'number' || Boolean(BROKERS[s]);
+export const isKnownServer = (s) => {
+  if (s === SUPABASE_SERVER) return Boolean(SUPABASE?.url && SUPABASE?.key);
+  return typeof s !== 'number' || Boolean(BROKERS[s]);
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const KINDS = ['state', 'host', 'card', 'inbox'];
 
@@ -33,14 +41,43 @@ const KINDS = ['state', 'host', 'card', 'inbox'];
  * @param {string} o.room          id da sala
  * @param {'host'|'player'} o.role quem está abrindo
  * @param {string} [o.me]          id do jogador (só para role 'player'; recebe a própria carta)
- * @param {number|string|null} o.server  servidor do convite; null = anfitrião escolhe o primeiro que responder
+ * @param {number|string|null} o.server  servidor do convite; null = anfitrião escolhe (Supabase, senão MQTT)
  * @param {string} [o.farewell]    mensagem (já cifrada) entregue se a conexão cair sem aviso:
  *                                 do anfitrião vai como 'host'; do jogador, como 'inbox'
  * @param {(tr) => void} [o.onReady]               conectou (ou reconectou): hora de republicar
  * @param {(kind: string, text: string) => void} [o.onMessage]
  * @param {(status: 'connecting'|'online'|'offline') => void} [o.onStatus]
  */
-export function openRoom({ room, role, me, server, farewell, onReady, onMessage, onStatus }) {
+// O segundo parâmetro existe para os testes (Supabase falso, espera menor).
+export async function openRoom(o, { supabase = SUPABASE, supabaseWaitMs = 6000, openMqtt = openMqttRoom } = {}) {
+  if (o.server === SUPABASE_SERVER) {
+    const { openSupabaseRoom } = await import('./transport-supabase.js');
+    return openSupabaseRoom(o, supabase);
+  }
+  if (o.server == null && supabase?.url && supabase?.key) {
+    // Sala nova: tenta o Supabase. Uma tentativa abandonada não mexe mais no app.
+    let live = true;
+    const guard = (fn) => (...args) => {
+      if (live) fn?.(...args);
+    };
+    try {
+      const { openSupabaseRoom } = await import('./transport-supabase.js');
+      const tr = openSupabaseRoom(
+        { ...o, onReady: guard(o.onReady), onMessage: guard(o.onMessage), onStatus: guard(o.onStatus) },
+        supabase,
+      );
+      if (await Promise.race([tr.ready, sleep(supabaseWaitMs).then(() => false)])) return tr;
+      live = false;
+      tr.close();
+    } catch (err) {
+      live = false;
+      console.warn('[impostor] Supabase indisponível, usando MQTT:', err?.message || err);
+    }
+  }
+  return openMqtt(o);
+}
+
+function openMqttRoom({ room, role, me, server, farewell, onReady, onMessage, onStatus }) {
   const T = topics(room);
   const isHost = role === 'host';
   if (!isHost && !me) throw new Error('openRoom: jogador sem id');
