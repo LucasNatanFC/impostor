@@ -50,7 +50,8 @@ export function inviteHash(url) {
   try {
     const u = new URL(url);
     const site = new URL(SITE_URL);
-    if (u.origin !== site.origin || !u.pathname.startsWith(site.pathname)) return null;
+    // Aceita /Impostor e /impostor: o repositório mudou para minúsculo e convites antigos usam a maiúscula.
+    if (u.origin !== site.origin || !u.pathname.toLowerCase().startsWith(site.pathname.toLowerCase())) return null;
     return u.hash.length > 1 ? u.hash : null;
   } catch {
     return null;

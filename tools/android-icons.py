@@ -1,0 +1,46 @@
+# Gera o ícone e a tela de abertura do Android a partir dos ícones do site (icons/).
+#   python3 tools/android-icons.py   (precisa do Pillow: pip install pillow)
+# Rode depois de tools/make-icons.mjs sempre que o ícone mudar.
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parent.parent
+RES = ROOT / 'android/app/src/main/res'
+MESA = (0x1b, 0x18, 0x23)
+
+icon = Image.open(ROOT / 'icons/icon-512.png').convert('RGBA')           # quadrado arredondado
+full = Image.open(ROOT / 'icons/icon-maskable-512.png').convert('RGBA')  # sem borda, post-its na área segura
+
+DENS = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
+
+def circle(im):
+    mask = Image.new('L', im.size, 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, im.size[0] - 1, im.size[1] - 1), fill=255)
+    out = Image.new('RGBA', im.size, (0, 0, 0, 0))
+    out.paste(im, (0, 0), mask)
+    return out
+
+for d, k in DENS.items():
+    legacy = round(48 * k)
+    icon.resize((legacy, legacy), Image.LANCZOS).save(RES / f'mipmap-{d}/ic_launcher.png')
+    circle(full.resize((legacy, legacy), Image.LANCZOS)).save(RES / f'mipmap-{d}/ic_launcher_round.png')
+    # Ícone adaptável: camada de 108 dp; o Android mostra só os 72 dp do meio.
+    layer = round(108 * k)
+    inner = round(72 * k)
+    fg = Image.new('RGBA', (layer, layer), MESA + (255,))
+    off = (layer - inner) // 2
+    fg.paste(full.resize((inner, inner), Image.LANCZOS), (off, off))
+    fg.save(RES / f'mipmap-{d}/ic_launcher_foreground.png')
+
+# Abertura (Android 11 ou anterior): mesa escura com o ícone no meio, nos tamanhos que já existiam.
+for png in sorted(RES.glob('drawable*/splash.png')):
+    w, h = Image.open(png).size
+    side = round(min(w, h) * 0.36)
+    out = Image.new('RGB', (w, h), MESA)
+    out.paste(icon.resize((side, side), Image.LANCZOS), ((w - side) // 2, (h - side) // 2), icon.resize((side, side), Image.LANCZOS))
+    out.save(png)
+
+(RES / 'values/ic_launcher_background.xml').write_text(
+    '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+    '    <color name="ic_launcher_background">#1B1823</color>\n</resources>\n')
+print('ícones e abertura do Android gerados')

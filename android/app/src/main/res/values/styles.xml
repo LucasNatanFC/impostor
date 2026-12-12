@@ -16,7 +16,12 @@
     </style>
 
 
+    <!-- Abertura: mesa escura do DESIGN.md com o ícone dos post-its.
+         Android 12 ou mais novo usa a cor e o ícone do app; os mais antigos usam splash.png. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">#1B1823</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

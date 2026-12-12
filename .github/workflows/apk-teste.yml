@@ -1,0 +1,76 @@
+# APK de teste do Impostor para instalar direto no Android (fora da Play Store).
+# Roda a cada push na branch apk-teste. Não publica nada na loja.
+# O APK é de depuração (debug): assinado com uma chave temporária do próprio GitHub,
+# nenhuma chave ou senha fica no repositório.
+name: APK de teste
+
+on:
+  push:
+    branches: [apk-teste]
+
+permissions:
+  contents: write # para anexar o APK numa versão de teste (pré-lançamento)
+
+concurrency:
+  group: apk-teste
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Testes (com Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: npm test (inclui e2e, juiz e parecida no Chrome do GitHub)
+        run: npm test
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
+  apk:
+    name: Gerar o APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - name: Juntar o jogo e copiar para o projeto Android
+        run: |
+          npm run www
+          npx cap sync android
+      - name: Plataforma Android 37
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" > /dev/null
+      - name: Compilar
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Dar nome ao APK
+        run: |
+          mkdir -p saida
+          cp android/app/build/outputs/apk/debug/app-debug.apk "saida/impostor-teste-${{ github.run_number }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: impostor-teste-${{ github.run_number }}
+          path: saida/*.apk
+          retention-days: 14
+      - name: Anexar numa versão de teste (link direto para o celular)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "apk-teste-${{ github.run_number }}" saida/*.apk \
+            --target "${{ github.sha }}" --prerelease \
+            --title "APK de teste ${{ github.run_number }}" \
+            --notes "Versão de teste para instalar direto no Android. Não é a versão da loja: sem anúncios e sem compra."

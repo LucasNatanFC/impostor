@@ -33,7 +33,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
                 <data android:host="lucasnatanfc.github.io" />
-                <data android:pathPrefix="/Impostor" />
+                <data android:pathPrefix="/impostor" />
             </intent-filter>
 
         </activity>

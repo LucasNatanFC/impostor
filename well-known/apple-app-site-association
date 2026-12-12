@@ -4,7 +4,7 @@
       {
         "appIDs": ["TEAMID.com.jubart.impostor"],
         "components": [
-          { "/": "/Impostor/*", "comment": "Convite da sala" }
+          { "/": "/impostor/*", "comment": "Convite da sala" }
         ]
       }
     ]
