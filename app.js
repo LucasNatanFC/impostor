@@ -3,9 +3,10 @@
 // impostor(es) e manda uma carta secreta para cada um, inclusive para ele mesmo.
 
 import {
-  BROKERS, topics, connect, connectFirst, seal, unseal, newRoomKey, importRoomKey,
+  seal, unseal, newRoomKey, importRoomKey,
   newKeyPair, deriveShared, randomId, randInt, shuffle,
 } from './net.js';
+import { openRoom, isKnownServer } from './transport.js';
 import { CATEGORIES, ALL, LEVELS, DEFAULT_LEVEL, poolFor, labelFor, levelOf } from './words.js';
 import { pairsFor, pairKey } from './pairs.js';
 import {
@@ -49,7 +50,6 @@ const similarOn = (H) => !!H?.settings?.similar;
 
 // Em quantos nomes cada um pode votar: um por impostor da rodada.
 const voteLimit = (r) => Math.max(1, r?.imps ?? r?.impostors?.length ?? 1);
-const brokerUrl = (b) => (typeof b === 'number' ? (BROKERS[b] ?? BROKERS[0]) : b);
 const nameIn = (players, id) => players.find((p) => p.id === id)?.name ?? 'alguém';
 
 // Cor de cada jogador (bolinha ao lado do nome): índice 0–7, escolhido quando a pessoa entra.
@@ -101,9 +101,8 @@ const S = {
   invalid: false,
 };
 
-let net = null; //       conexão atual
+let net = null; //       transporte da sala (transport.js)
 let roomKey = null; //   chave AES da sala
-let T = null; //         tópicos da sala
 let session = null; //   id desta conexão do anfitrião
 const shared = new Map(); // anfitrião: id do jogador -> { pub, key }
 let hostKey = null; //   jogador: chave compartilhada com o anfitrião
@@ -154,30 +153,29 @@ async function hostCreate(name) {
 async function hostConnect() {
   const H = S.host;
   roomKey = await importRoomKey(H.key);
-  T = topics(H.room);
   session = randomId(6);
-  const will = {
-    topic: T.host,
-    payload: await seal(roomKey, { t: 'host', on: false, hs: session }),
-    qos: 0,
-    retain: true,
-  };
-  const opts = { will, subs: [T.inbox], onConnect: hostOnConnect, onMessage: hostOnMessage, onStatus: setConn };
+  const farewell = await seal(roomKey, { t: 'host', on: false, hs: session });
   render();
+  const tr = await openRoom({
+    room: H.room,
+    role: 'host',
+    server: H.broker,
+    farewell,
+    onReady: hostOnConnect,
+    onMessage: hostOnMessage,
+    onStatus: setConn,
+  });
+  net = tr;
   if (H.broker == null) {
-    const { index, conn } = await connectFirst(BROKERS, opts);
-    net = conn;
-    H.broker = index;
+    H.broker = tr.server;
     saveHost();
-  } else {
-    net = connect({ ...opts, url: brokerUrl(H.broker) });
   }
   render();
 }
 
-async function hostOnConnect(api) {
-  net = api;
-  api.publish(T.host, await seal(roomKey, { t: 'host', on: true, hs: session }), true);
+async function hostOnConnect(tr) {
+  net = tr;
+  tr.send('host', await seal(roomKey, { t: 'host', on: true, hs: session }));
   await publishState();
   if (S.host.round) for (const id of S.host.round.participants) await publishCard(id);
 }
@@ -242,7 +240,7 @@ async function publishState() {
         : {}),
     },
   };
-  net.publish(T.state, await seal(roomKey, state), true);
+  net.send('state', await seal(roomKey, state));
 }
 
 async function sharedFor(p) {
@@ -271,11 +269,11 @@ async function publishCard(id) {
   if (!H?.round || H.round.phase === 'choosing' || id === H.id || !net) return;
   const p = H.players.find((x) => x.id === id);
   if (!p) return;
-  net.publish(T.card(id), await seal(await sharedFor(p), cardFor(id)), true);
+  net.send('card', await seal(await sharedFor(p), cardFor(id)), { to: id });
 }
 
-async function hostOnMessage(topic, text) {
-  if (topic !== T.inbox || !text) return;
+async function hostOnMessage(kind, text) {
+  if (kind !== 'inbox' || !text) return;
   let m;
   try { m = await unseal(roomKey, text); } catch { return; }
   const H = S.host;
@@ -365,7 +363,7 @@ async function removePlayer(id, kick) {
   if (H.round?.votes) delete H.round.votes[id];
   if (H.round?.vseq) delete H.round.vseq[id];
   if (H.round?.tips) delete H.round.tips[id];
-  net?.publish(T.card(id), '', true);
+  net?.send('card', '', { to: id });
   saveHost();
   // Saiu justo quem ia escolher a palavra: sorteia outro juiz.
   if (H.round?.phase === 'choosing' && H.round.judge === id) await redrawJudge();
@@ -668,9 +666,9 @@ async function endRoom() {
   if (net?.connected) {
     H.seq += 1;
     const closed = { t: 'state', seq: H.seq, hs: session, closed: true, host: { id: H.id, name: H.name, pub: H.kp.pub } };
-    net.publish(T.state, await seal(roomKey, closed), true);
-    for (const p of H.players) net.publish(T.card(p.id), '', true);
-    net.publish(T.host, '', true);
+    net.send('state', await seal(roomKey, closed));
+    for (const p of H.players) net.send('card', '', { to: p.id });
+    net.send('host', '');
   }
   await net?.end();
   store.del(HOST_KEY);
@@ -717,7 +715,7 @@ function parseInvite() {
   let broker = 0;
   if (b) broker = /^\d+$/.test(b) ? Number(b) : b;
   if (typeof broker === 'string' && broker !== testBroker) return 'invalid';
-  if (typeof broker === 'number' && !BROKERS[broker]) return 'invalid';
+  if (!isKnownServer(broker)) return 'invalid';
   return { room, key, broker };
 }
 
@@ -731,13 +729,13 @@ async function playerOpen() {
   S.me = me;
   saveMe();
   roomKey = await importRoomKey(S.invite.key);
-  T = topics(S.invite.room);
-  const will = { topic: T.inbox, payload: await seal(roomKey, { t: 'off', id: me.id, cid }), qos: 0, retain: false };
-  net = connect({
-    url: brokerUrl(S.invite.broker),
-    will,
-    subs: [T.state, T.host, T.card(me.id)],
-    onConnect: () => S.me?.joined && sendHello(),
+  net = await openRoom({
+    room: S.invite.room,
+    role: 'player',
+    me: me.id,
+    server: S.invite.broker,
+    farewell: await seal(roomKey, { t: 'off', id: me.id, cid }),
+    onReady: () => S.me?.joined && sendHello(),
     onMessage: playerOnMessage,
     onStatus: setConn,
   });
@@ -758,7 +756,7 @@ async function sendHello(rejoin = false) {
   if (!net || !S.me) return;
   lastHello = Date.now();
   const hello = { t: 'hello', id: S.me.id, name: S.me.name, pub: S.me.kp.pub, cid, rejoin };
-  net.publish(T.inbox, await seal(roomKey, hello), false);
+  net.send('inbox', await seal(roomKey, hello));
 }
 
 // ---------- voto e palavra do juiz: mandar até o anfitrião confirmar ----------
@@ -828,7 +826,7 @@ async function sendVote() {
   if (!v || r?.phase !== 'voting' || r.n !== v.n || !hostKey || !net) return;
   lastVote = Date.now();
   const box = await seal(hostKey, { n: v.n, targets: asList(v.targets ?? v.target), seq: v.seq });
-  net.publish(T.inbox, await seal(roomKey, { t: 'vote', id: S.me.id, box }), false);
+  net.send('inbox', await seal(roomKey, { t: 'vote', id: S.me.id, box }));
   scheduleRetry();
 }
 
@@ -837,7 +835,7 @@ async function sendWord() {
   if (!wordPending() || !hostKey || !net) return;
   lastWord = Date.now();
   const box = await seal(hostKey, { n: w.n, draw: w.draw, word: w.word, hint: w.hint, impWord: w.impWord });
-  net.publish(T.inbox, await seal(roomKey, { t: 'word', id: S.me.id, box }), false);
+  net.send('inbox', await seal(roomKey, { t: 'word', id: S.me.id, box }));
   scheduleRetry();
 }
 
@@ -845,7 +843,7 @@ async function sendWord() {
 async function sendSecret(t, payload) {
   if (!hostKey || !net) return;
   const box = await seal(hostKey, payload);
-  net.publish(T.inbox, await seal(roomKey, { t, id: S.me.id, box }), false);
+  net.send('inbox', await seal(roomKey, { t, id: S.me.id, box }));
 }
 
 async function sendGuess() {
@@ -946,7 +944,7 @@ async function passJudge() {
   if (S.mode === 'host') return redrawJudge();
   const r = S.view?.round;
   if (r?.phase !== 'choosing' || r.judge !== S.me.id || !net) return;
-  net.publish(T.inbox, await seal(roomKey, { t: 'pass', id: S.me.id, n: r.n, draw: r.draw }), false);
+  net.send('inbox', await seal(roomKey, { t: 'pass', id: S.me.id, n: r.n, draw: r.draw }));
   toast('Pedido enviado. Já vão sortear outro juiz.');
 }
 
@@ -979,8 +977,8 @@ function suggestWord() {
   if (theme) theme.value = labelFor(cat);
 }
 
-async function playerOnMessage(topic, text) {
-  if (topic === T.state) {
+async function playerOnMessage(kind, text) {
+  if (kind === 'state') {
     if (!text) return;
     let st;
     try { st = await unseal(roomKey, text); } catch { return; }
@@ -1010,14 +1008,14 @@ async function playerOnMessage(topic, text) {
       }
     }
     render();
-  } else if (topic === T.host) {
+  } else if (kind === 'host') {
     if (!text) return;
     try {
       const h = await unseal(roomKey, text);
       if (h.on || !S.view || h.hs === S.view.hs) S.hostOnline = !!h.on;
     } catch { /* ignora */ }
     render();
-  } else if (topic === T.card(S.me?.id)) {
+  } else if (kind === 'card') {
     if (!text) {
       S.card = null;
       render();
@@ -1046,7 +1044,7 @@ async function openCard(text) {
 async function playerLeave(tellHost = true) {
   if (S.me) {
     if (tellHost && S.me.joined && net?.connected) {
-      net.publish(T.inbox, await seal(roomKey, { t: 'bye', id: S.me.id }), false);
+      net.send('inbox', await seal(roomKey, { t: 'bye', id: S.me.id }));
     }
     S.me.joined = false;
     saveMe();
@@ -1060,7 +1058,6 @@ async function playerLeave(tellHost = true) {
 function resetSession() {
   net = null;
   roomKey = null;
-  T = null;
   session = null;
   shared.clear();
   hostKey = null;

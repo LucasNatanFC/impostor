@@ -70,13 +70,14 @@ Dica: no celular, use "Adicionar à tela inicial" pra abrir como app.
 | `DESIGN.md` | cores, fontes e os motivos de cada escolha |
 | `app.js` | telas e fluxo do jogo (anfitrião e jogadores) |
 | `rules.js` | regras sem tela: contagem de votos, palpite, resultado, placar e prêmios |
-| `net.js` | conexão em tempo real e criptografia |
+| `transport.js` | camada de transporte: como os celulares da sala trocam mensagens (hoje via MQTT; o resto do app não sabe qual serviço está por baixo) |
+| `net.js` | conexão MQTT e criptografia |
 | `words.js` | palavras por tema e nível de dificuldade |
 | `pairs.js` | pares de palavras parecidas, por tema e nível |
 | `manifest.webmanifest`, `sw.js`, `icons/` | instalar como app no celular |
 | `vendor/` | [MQTT.js](https://github.com/mqttjs/MQTT.js) e [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) |
 | `fonts/` | Shantell Sans e Atkinson Hyperlegible Next (licença OFL) |
-| `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
+| `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `transport.mjs` da camada de transporte, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
 | `tools/make-icons.mjs` | gera os ícones |
 
 ## Rodar e testar no computador
@@ -96,7 +97,7 @@ O teste confere: entrada pelo convite, um impostor por rodada (e dois com 6 pess
 - **Palavras:** edite as listas em `words.js`. Cada tema tem uma lista por nível (`facil`, `medio`, `dificil`, `impossivel`). O `npm test` avisa se uma palavra repetir dentro do tema ou se um nível ficar com menos de 20.
 - **Cores e fontes:** variáveis no topo de `styles.css`.
 - **Ícones e imagem do convite:** `node tools/make-icons.mjs` gera tudo em `icons/`. Depois de mudar um ícone, aumente o `?v=` nos endereços em `manifest.webmanifest` e `index.html` (senão o celular de quem já instalou continua com o antigo). Se publicar em outro endereço, troque o `og:image` em `index.html`.
-- **Servidor de mensagens:** lista `BROKERS` em `net.js`. Para colocar um novo, acrescente no fim da lista (a posição faz parte dos convites).
+- **Servidor de mensagens:** lista `BROKERS` em `net.js`. Para colocar um novo, acrescente no fim da lista (a posição faz parte dos convites). Para trocar o serviço inteiro, crie outra implementação de `openRoom` em `transport.js` com os mesmos tipos de mensagem.
 - **Pares de palavras parecidas:** edite `pairs.js` (um par `['palavra', 'parecida']` por linha, no tema e nível). O `npm test` avisa se um nível ficar com menos de 12 pares ou se um par repetir.
 - **Pontos do placar:** `POINTS` no topo de `rules.js`.
 
