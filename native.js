@@ -86,3 +86,9 @@ export function followSystemBars() {
   apply();
   dark.addEventListener?.('change', apply);
 }
+
+// 'android', 'ios' ou 'web' (o mesmo valor que a tabela de eventos aceita).
+export function platform() {
+  const p = isNative() ? cap().getPlatform?.() : 'web';
+  return p === 'android' || p === 'ios' ? p : 'web';
+}

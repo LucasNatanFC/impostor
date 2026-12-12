@@ -103,6 +103,7 @@ npm run cap:ios       # o mesmo pro Xcode
 | `index.html`, `styles.css` | página e visual (post-its numa mesa; escuro por padrão, claro se o celular estiver no modo claro) |
 | `DESIGN.md` | cores, fontes e os motivos de cada escolha |
 | `app.js` | telas e fluxo do jogo (anfitrião, jogadores e modo de um celular) |
+| `metrics.js` | eventos de uso (tabela `app_events`, sem nome, palavra ou localização; o aparelho é um número aleatório) e configuração remota (tabela `app_config`: limite do QR grátis, ritmo dos anúncios, preço), com fila pra quando está sem internet |
 | `native.js` | ponte com o app nativo: vibração, compartilhar, barra de status e convite que abre o app (no navegador cai no jeito web) |
 | `rules.js` | regras sem tela: contagem de votos (no celular ou apontando o dedo), palpite, resultado, placar e prêmios |
 | `local.js` | modo de um celular, sem tela e sem internet: roda, opções, passar o celular, votos, palpite e placar |
@@ -116,7 +117,7 @@ npm run cap:ios       # o mesmo pro Xcode
 | `manifest.webmanifest`, `sw.js`, `icons/` | instalar como app no celular |
 | `vendor/` | [MQTT.js](https://github.com/mqttjs/MQTT.js), [realtime-js](https://github.com/supabase/supabase-js) do Supabase e [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) |
 | `fonts/` | Shantell Sans e Atkinson Hyperlegible Next (licença OFL) |
-| `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `local.mjs` do modo de um celular do começo ao fim, `native.mjs` da ponte com o app nativo, `transport.mjs` da camada de transporte no MQTT, `transport-supabase.mjs` do transporte Supabase com um Realtime falso, sem rede, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
+| `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `local.mjs` do modo de um celular do começo ao fim, `native.mjs` da ponte com o app nativo, `metrics.mjs` dos eventos e da configuração remota com um Supabase falso, `transport.mjs` da camada de transporte no MQTT, `transport-supabase.mjs` do transporte Supabase com um Realtime falso, sem rede, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
 | `tools/make-icons.mjs` | gera os ícones |
 | `tools/build-web.mjs` | junta os arquivos do site em `www/` pro app nativo |
 | `capacitor.config.json`, `android/`, `ios/` | app nativo (Capacitor) |
@@ -142,6 +143,8 @@ O teste confere: entrada pelo convite, um impostor por rodada (e dois com 6 pess
 - **Servidor de mensagens:** lista `BROKERS` em `net.js`. Para colocar um novo, acrescente no fim da lista (a posição faz parte dos convites). Sala nova tenta primeiro o Supabase (`config.js`); se ele não responder em 6 segundos, usa esses brokers. Com `url` ou `key` vazios em `config.js`, o app usa só o MQTT.
 - **Pares de palavras parecidas:** edite `pairs.js` (um par `['palavra', 'parecida']` por linha, no tema e nível). O `npm test` avisa se um nível ficar com menos de 12 pares ou se um par repetir.
 - **Pontos do placar:** `POINTS` no topo de `rules.js`.
+- **Configuração remota:** mude uma linha da tabela `app_config` no Supabase (`qr_free_max_players`, `ad_interstitial`, `price_brl`) e o app usa o valor novo na próxima abertura, sem publicar versão. Valor fora do esperado é ignorado e vale o padrão de `metrics.js`.
+- **Eventos de uso:** `track('nome_do_evento', { ... })` em `app.js`. Só números, sim/não e textos curtos; nunca nome de jogador nem a palavra. Mudou o que é coletado, atualize a política de privacidade e os formulários das lojas.
 
 ## Próximos passos
 

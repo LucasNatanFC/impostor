@@ -14,7 +14,9 @@ import {
 } from './rules.js';
 import qrcode from './vendor/qrcode.js';
 import * as L from './local.js';
-import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars } from './native.js';
+import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform } from './native.js';
+import { createMetrics } from './metrics.js';
+import { SUPABASE, APP_VERSION } from './config.js';
 
 const MIN_PLAYERS = 3;
 const ROOM_TTL = 12 * 60 * 60 * 1000; // a sala do anfitrião é retomada por até 12h
@@ -90,7 +92,17 @@ const store = {
 
 // ---------- estado ----------
 
+// Eventos de uso e configuração remota. Nos testes com broker local fica desligado.
+const metrics = createMetrics({
+  url: testBroker ? '' : SUPABASE.url,
+  key: testBroker ? '' : SUPABASE.key,
+  platform: platform(),
+  version: APP_VERSION,
+});
+const track = (event, props) => { try { metrics.track(event, props); } catch { /* nunca trava o jogo */ } };
+
 const S = {
+  config: metrics.config((cfg) => { S.config = cfg; }),
   mode: 'home', //       'home' | 'host' | 'player'
   hostView: 'lobby', //  anfitrião: 'lobby' (QR e ajustes) | 'round'
   conn: 'offline', //    'connecting' | 'online' | 'offline'
@@ -151,6 +163,8 @@ async function hostCreate(name) {
   };
   store.set(NAME_KEY, name);
   saveHost();
+  track('mode_select', { mode: 'qr' });
+  track('room_create', {});
   S.mode = 'host';
   S.hostView = 'lobby';
   await hostConnect();
@@ -480,6 +494,7 @@ async function finishChoosing(word, hint, impWord) {
 async function startRound() {
   const H = S.host;
   if (!H || H.players.length < minPlayers(H)) return;
+  track('round_start', roundProps('qr', H.players.length, H.settings));
   if (judgeOn(H)) return startChoosing();
   archiveRound();
   const participants = H.players.map((p) => p.id);
@@ -597,6 +612,7 @@ async function showWord() {
   const r = S.host?.round;
   if (r?.phase !== 'guess') return;
   r.phase = 'reveal';
+  trackEnd('qr', r);
   saveHost();
   await publishState();
   buzz(60);
@@ -747,6 +763,7 @@ async function playerOpen() {
 }
 
 async function playerJoin(name) {
+  if (!S.me.joined) track('qr_join', { via: isNative() ? 'app' : 'web' });
   S.me.name = name;
   S.me.joined = true;
   saveMe();
@@ -1110,8 +1127,11 @@ function localExit(forget) {
 }
 
 function localStep(fn) {
+  const before = S.local?.round?.phase;
   const ok = fn();
   if (ok === false) return;
+  const r = S.local?.round;
+  if (r && before !== 'reveal' && r.phase === 'reveal') trackEnd('one_phone', r);
   S.localReady = false;
   S.localPick = [];
   saveLocal();
@@ -1121,6 +1141,7 @@ function localStep(fn) {
 function localStart() {
   const G = S.local;
   if (!L.canStart(G)) return;
+  track('round_start', roundProps('one_phone', G.players.length, G.settings));
   L.startRound(G);
   S.localView = 'game';
   buzz(60);
@@ -2529,7 +2550,7 @@ app.addEventListener('click', async (e) => {
       setSetting('impostors', cur + Number(el.dataset.d));
       break;
     }
-    case 'local': localOpen(); break;
+    case 'local': track('mode_select', { mode: 'one_phone' }); localOpen(); break;
     case 'local-del': L.removePlayer(S.local, el.dataset.id); saveLocal(); render(); break;
     case 'local-vote-mode': localSetting('vote', el.dataset.mode); break;
     case 'local-timer': localSetting('timer', Number(el.dataset.t)); break;
@@ -2638,7 +2659,7 @@ async function keepAwake() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible') { metrics.flush({ keepalive: true }); return; }
   net?.nudge();
   if (S.mode !== 'home') keepAwake();
 });
@@ -2648,7 +2669,22 @@ window.addEventListener('online', () => net?.nudge());
 // Início
 // ================================================================
 
+// Só números e escolhas do jogo, nunca nomes nem a palavra.
+function roundProps(mode, players, st = {}) {
+  return {
+    mode, players, theme: st.cat, level: st.level, impostors: st.impostors,
+    similar: !!st.similar, hint: !!st.hint, timer: st.timer || 0, ...(st.vote ? { vote: st.vote } : {}), ...(st.judge ? { judge: true } : {}),
+  };
+}
+function trackEnd(mode, r) {
+  try {
+    const o = outcome(r);
+    track('round_end', { mode, result: o.stolen ? 'stolen' : o.verdict || 'none', players: asList(r.participants).length });
+  } catch { /* rodada antiga sem os campos */ }
+}
+
 async function boot() {
+  track('app_open', {});
   // No app, um convite que abriu o app chega como link: vira o # da página, como no site.
   if (isNative() && !location.hash) {
     const hash = await launchInvite();

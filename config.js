@@ -13,3 +13,6 @@ export const SUPABASE = {
 // roda em localhost). Quando o domínio do convite existir, troque aqui e nos
 // arquivos de .well-known (veja README, "App nativo").
 export const SITE_URL = 'https://lucasnatanfc.github.io/Impostor/';
+
+// Versão do jogo que vai junto nos eventos de uso. Suba a cada versão nas lojas.
+export const APP_VERSION = '1.0.0';
