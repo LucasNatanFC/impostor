@@ -104,7 +104,7 @@ npm run cap:ios       # o mesmo pro Xcode
 | `DESIGN.md` | cores, fontes e os motivos de cada escolha |
 | `app.js` | telas e fluxo do jogo (anfitrião, jogadores e modo de um celular) |
 | `metrics.js` | eventos de uso (tabela `app_events`, sem nome, palavra ou localização; o aparelho é um número aleatório) e configuração remota (tabela `app_config`: limite do QR grátis, ritmo dos anúncios, preço), com fila pra quando está sem internet |
-| `monetize.js` | anúncios e compra única (só no app): consentimento do Google antes de qualquer anúncio, intersticial entre partidas no ritmo do `app_config`, vídeo com prêmio pra sala com QR acima do limite grátis, compra "Impostor Completo" pela RevenueCat e restaurar compra. No site não faz nada |
+| `monetize.js` | anúncios e compra única (só no app Android na v1; no iPhone fica desligado até configurar o ID do AdMob e a chave da App Store): consentimento do Google antes de qualquer anúncio, intersticial entre partidas no ritmo do `app_config`, vídeo com prêmio pra sala com QR acima do limite grátis, compra "Impostor Completo" pela RevenueCat e restaurar compra. No site não faz nada |
 | `native.js` | ponte com o app nativo: vibração, compartilhar, barra de status e convite que abre o app (no navegador cai no jeito web) |
 | `rules.js` | regras sem tela: contagem de votos (no celular ou apontando o dedo), palpite, resultado, placar e prêmios |
 | `local.js` | modo de um celular, sem tela e sem internet: roda, opções, passar o celular, votos, palpite e placar |

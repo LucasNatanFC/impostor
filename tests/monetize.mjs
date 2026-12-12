@@ -11,10 +11,10 @@ const CFG = { qr_free_max_players: 5, ad_interstitial: { skip_first_rounds: 2, e
 
 // Regra do intersticial: livres a 1ª e a 2ª; anúncio antes da 3ª, 5ª, 7ª.
 eq([1, 2, 3, 4, 5, 6, 7].filter((n) => shouldShowInterstitial(n, CFG)), [3, 5, 7], 'ritmo padrão');
-eq([1, 2, 3, 4, 5].filter((n) => shouldShowInterstitial(n, { ad_interstitial: { skip_first_rounds: 0, every_n_rounds: 1 } })), [1, 2, 3, 4, 5], 'sem pular, toda rodada');
+eq([1, 2, 3, 4, 5].filter((n) => shouldShowInterstitial(n, { ad_interstitial: { skip_first_rounds: 0, every_n_rounds: 1 } })), [3, 5], 'configuração remota não deixa anúncio mais frequente que o mínimo');
 eq([1, 2, 3, 4, 5, 6, 7, 8].filter((n) => shouldShowInterstitial(n, { ad_interstitial: { skip_first_rounds: 3, every_n_rounds: 3 } })), [4, 7], 'pula 3, a cada 3');
 ok(!shouldShowInterstitial(3, CFG, true), 'quem comprou não vê anúncio');
-ok(shouldShowInterstitial(4, { ad_interstitial: { skip_first_rounds: 2, every_n_rounds: 0 } }), 'every 0 vira 1 sem quebrar');
+eq([1, 2, 3, 4, 5].filter((n) => shouldShowInterstitial(n, { ad_interstitial: { skip_first_rounds: 'x', every_n_rounds: 0 } })), [3, 5], 'valor estranho cai no mínimo');
 
 // Limite do QR grátis.
 ok(!qrNeedsUnlock(5, CFG), '5 pessoas cabem no grátis');
@@ -30,10 +30,18 @@ const mem = () => {
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 };
 
-function fakeAdMob({ consent = { status: 'REQUIRED', isConsentFormAvailable: true, canRequestAds: false }, rewardCancels = false } = {}) {
+function fakeAdMob({ consent = { status: 'REQUIRED', isConsentFormAvailable: true, canRequestAds: false }, rewardCancels = false, events = false } = {}) {
   const log = [];
+  const listeners = new Map();
+  const fire = (name) => { for (const f of listeners.get(name) || []) f(); };
+  const extra = events ? {
+    addListener: async (name, f) => {
+      listeners.set(name, [...(listeners.get(name) || []), f]);
+      return { remove: async () => { listeners.set(name, (listeners.get(name) || []).filter((x) => x !== f)); } };
+    },
+  } : {};
   return {
-    log,
+    log, fire, listeners, ...extra,
     requestConsentInfo: async () => { log.push('consentInfo'); return consent; },
     showConsentForm: async () => { log.push('consentForm'); return { ...consent, status: 'OBTAINED', canRequestAds: true }; },
     initialize: async (o) => { log.push(`init:${o.initializeForTesting}`); },
@@ -43,6 +51,7 @@ function fakeAdMob({ consent = { status: 'REQUIRED', isConsentFormAvailable: tru
     showRewardVideoAd: async () => {
       log.push('reward');
       if (rewardCancels) { const e = new Error('closed'); e.code = 'REWARDED_AD_CANCELLED'; throw e; }
+      log.push('rewarded');
       return { type: 'qr', amount: 1 };
     },
     showPrivacyOptionsForm: async () => { log.push('privacy'); },
@@ -66,6 +75,15 @@ function fakePurchases({ owned = false, cancel = false } = {}) {
     restorePurchases: async () => ({ customerInfo: info(has) }),
   };
 }
+
+function fakePurchasesOwnedError() {
+  const p = fakePurchases({ owned: false });
+  p.purchaseStoreProduct = async () => { const e = new Error('already owned'); e.code = '6'; throw e; };
+  p.restorePurchases = async () => ({ customerInfo: { entitlements: { active: { completo: { isActive: true } } } } });
+  return p;
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
 
 const SETTINGS = (key = 'goog_teste') => ({
   admob: { testing: true, test: { interstitial: 'teste-int', rewarded: 'teste-rew' }, live: { interstitial: '', rewarded: '' } },
@@ -155,6 +173,62 @@ const SETTINGS = (key = 'goog_teste') => ({
   const broken = createMonetize({ native: () => true, plugins: () => ({ AdMob: { requestConsentInfo: async () => { throw new Error('x'); } } }), getConfig: () => CFG, storage: mem(), settings: SETTINGS('') });
   await broken.start();
   ok(!(await broken.beforeRound('qr')), 'plugin com erro não trava');
+}
+
+// O anúncio de verdade só avisa que fechou por evento: a rodada espera esse aviso.
+{
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true }, events: true });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS('') });
+  await m.start();
+  await m.beforeRound('qr'); await m.beforeRound('qr');
+  let done = false;
+  const p = m.beforeRound('qr').then((r) => { done = r; });
+  await tick();
+  ok(ad.log.includes('interstitial') && done === false, 'anúncio aberto: a rodada ainda não começou');
+  ad.fire('interstitialAdDismissed');
+  await p;
+  ok(done === true, 'fechou o anúncio: a rodada começa');
+  eq((ad.listeners.get('interstitialAdDismissed') || []).length, 0, 'ouvintes removidos');
+
+  // Vídeo com prêmio: o prêmio chega com o vídeo ainda aberto; espera fechar, e a rodada seguinte não ganha intersticial.
+  let res = null;
+  const v = m.watchForQr().then((r) => { res = r; });
+  await tick();
+  ok(ad.log.includes('rewarded') && res === null, 'prêmio ganho, vídeo ainda na tela');
+  ad.fire('onRewardedVideoAdDismissed');
+  await v;
+  eq(res, 'ok', 'vídeo fechado libera');
+  await m.beforeRound('qr'); //  4ª: não teria anúncio de qualquer jeito
+  const before = ad.log.filter((x) => x === 'interstitial').length;
+  const p5 = m.beforeRound('qr'); //  5ª
+  await tick(); ad.fire('interstitialAdDismissed');
+  const shown = await p5;
+  ok(shown && ad.log.filter((x) => x === 'interstitial').length === before + 1, 'ritmo normal volta depois');
+}
+{
+  // Rodada logo depois do vídeo não ganha intersticial por cima.
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS('') });
+  await m.start();
+  await m.beforeRound('qr'); await m.beforeRound('qr');
+  eq(await m.watchForQr(), 'ok', 'vídeo');
+  ok(!(await m.beforeRound('qr')), 'a 3ª rodada, liberada pelo vídeo, fica sem intersticial');
+}
+{
+  // Produto já comprado: restaura em vez de dar erro.
+  const m = createMonetize({ native: () => true, plugins: () => ({ Purchases: fakePurchasesOwnedError() }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  eq(await m.buy(), 'ok', 'já comprado vira restaurar');
+  ok(m.isPremium(), 'liberado');
+}
+{
+  // Botão "Opções de anúncios" só quando o Google pede.
+  const pede = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ consent: { status: 'OBTAINED', canRequestAds: true, privacyOptionsRequirementStatus: 'REQUIRED' } }) }), getConfig: () => CFG, storage: mem(), settings: SETTINGS('') });
+  await pede.start();
+  ok(pede.needsAdChoices(), 'Europa: mostra opções de anúncios');
+  const naoPede = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true, privacyOptionsRequirementStatus: 'NOT_REQUIRED' } }) }), getConfig: () => CFG, storage: mem(), settings: SETTINGS('') });
+  await naoPede.start();
+  ok(!naoPede.needsAdChoices(), 'Brasil: sem o botão');
 }
 
 console.log(`monetize: ${checks} checagens. Tudo certo.`);

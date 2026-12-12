@@ -105,7 +105,8 @@ const track = (event, props) => { try { metrics.track(event, props); } catch { /
 // Anúncios e compra única: só no app nativo (no site e nos testes não faz nada).
 const money = createMonetize({
   plugins: () => globalThis.Capacitor?.Plugins || {},
-  native: isNative,
+  // Só Android na v1: o iPhone ainda não tem o ID do AdMob nem a chave da loja configurados.
+  native: () => isNative() && platform() === 'android',
   getConfig: () => S.config,
   track,
 });
@@ -2358,7 +2359,7 @@ async function showRules() {
   } else if (ret === 'buy') buyComplete();
   else if (ret === 'restore') restoreComplete();
   else if (ret === 'adchoices') {
-    if (!(await money.adChoices())) toast('As opções de anúncios abrem quando o celular estiver com internet.');
+    if (!(await money.adChoices())) toast('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.');
   }
 }
 
@@ -2366,14 +2367,16 @@ async function showRules() {
 
 function completeBlock() {
   if (!money.available()) return '';
+  const choices = money.needsAdChoices() ? '<button class="link" type="button" data-ret="adchoices">Opções de anúncios</button>' : '';
   if (money.isPremium()) {
-    return `<p data-complete><strong>Impostor Completo:</strong> ativo neste celular. Sem anúncios e sala com QR code sem limite. Obrigado!</p>
-  <button class="link" type="button" data-ret="restore">Restaurar compra</button>`;
+    return `<p data-complete><strong>Impostor Completo:</strong> ativo neste celular. Sem anúncios e sala com QR code sem limite. Obrigado!</p>`;
   }
+  // Enquanto a loja não estiver ligada (versão de teste), não oferece compra nem restaurar.
+  if (!money.canBuy()) return choices;
   return `<p data-complete><strong>Impostor Completo:</strong> sem anúncios e sala com QR code pra quantas pessoas quiser. Pagamento único, sem assinatura.</p>
-  ${money.canBuy() ? `<button class="btn btn-paper" type="button" data-ret="buy">Comprar por ${esc(money.price())}</button>` : ''}
+  <button class="btn btn-paper" type="button" data-ret="buy">Comprar por ${esc(money.price())}</button>
   <button class="link" type="button" data-ret="restore">Restaurar compra</button>
-  <button class="link" type="button" data-ret="adchoices">Opções de anúncios</button>`;
+  ${choices}`;
 }
 
 async function buyComplete() {
@@ -2403,7 +2406,7 @@ async function unlockQr(n) {
       ${money.canBuy() ? `<button class="btn btn-paper" type="button" data-ret="buy">Impostor Completo por ${esc(money.price())}</button>` : ''}
       <button class="link link--paper" type="button" data-ret="no">Agora não</button>
     </div>
-    <p class="muted">O vídeo libera a sala até você fechar o app. O Impostor Completo libera pra sempre e tira os anúncios.</p>`);
+    <p class="muted">O vídeo libera a sala até você fechar o app.${money.canBuy() ? ' O Impostor Completo libera pra sempre e tira os anúncios.' : ''}</p>`);
   if (ret === 'watch') {
     const res = await money.watchForQr();
     if (res === 'ok') { toast('Sala liberada até você fechar o app.'); return true; }
@@ -2615,7 +2618,7 @@ app.addEventListener('click', async (e) => {
     case 'rules': showRules(); break;
     case 'menu': showMenu(); break;
     case 'share': shareInvite(); break;
-    case 'start': el.disabled = true; await startRound(); break;
+    case 'start': el.disabled = true; await startRound(); if (el.isConnected) el.disabled = false; break;
     case 'reveal': el.disabled = true; await revealRound(); break;
     case 'vote-open': el.disabled = true; await openVoting(); break;
     case 'reveal-word': el.disabled = true; await showWord(); break;
@@ -2640,7 +2643,7 @@ app.addEventListener('click', async (e) => {
     case 'local-timer': localSetting('timer', Number(el.dataset.t)); break;
     case 'timer': setSetting('timer', Number(el.dataset.t)); break;
     case 'timer-go': el.disabled = true; await startHostTimer(); break;
-    case 'local-start': el.disabled = true; await localStart(); break;
+    case 'local-start': el.disabled = true; await localStart(); if (el.isConnected) el.disabled = false; break;
     case 'local-setup': S.localView = 'setup'; render(); break;
     case 'local-game': S.localView = 'game'; render(); break;
     case 'local-ready': S.localReady = true; S.localPick = []; render(); break;
@@ -2830,4 +2833,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !isNative(
 }
 
 // Depois da primeira tela: loja e consentimento de anúncios (só no app).
-boot().finally(() => { money.start().catch(() => {}); });
+// Não espera a sala conectar: sem internet, o consentimento fica pra quando o vídeo for pedido.
+boot();
+setTimeout(() => { money.start().catch(() => {}); }, 800);

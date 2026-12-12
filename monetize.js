@@ -14,11 +14,14 @@ const PREMIUM_KEY = 'impostor:completo';
 
 // Antes de começar a rodada `next` (1, 2, 3...) desta sessão: mostra o intersticial?
 // Com skip 2 e every 2: a 1ª e a 2ª partidas ficam livres, e o anúncio aparece
-// antes da 3ª, da 5ª, da 7ª.
+// antes da 3ª, da 5ª, da 7ª. A configuração remota pode espaçar mais, nunca menos:
+// pelo menos 2 partidas livres no começo e no máximo 1 anúncio a cada 2 partidas.
+export const MIN_FREE_ROUNDS = 2;
+export const MIN_EVERY = 2;
 export function shouldShowInterstitial(next, cfg, premium = false) {
   if (premium || !Number.isInteger(next)) return false;
-  const skip = cfg?.ad_interstitial?.skip_first_rounds ?? 2;
-  const every = Math.max(1, cfg?.ad_interstitial?.every_n_rounds ?? 2);
+  const skip = Math.max(MIN_FREE_ROUNDS, Number(cfg?.ad_interstitial?.skip_first_rounds) || 0);
+  const every = Math.max(MIN_EVERY, Number(cfg?.ad_interstitial?.every_n_rounds) || 0);
   if (next <= skip) return false;
   return (next - skip - 1) % every === 0;
 }
@@ -41,8 +44,36 @@ const safeStorage = () => {
   try { return globalThis.localStorage; } catch { return null; }
 };
 
-const cancelled = (e) => e?.userCancelled === true || e?.data?.userCancelled === true
-  || String(e?.code) === '1' || /cancel/i.test(e?.message || '') || e?.code === 'REWARDED_AD_CANCELLED';
+// Vídeo fechado antes do fim (AdMob) e compra desistida ou já feita (RevenueCat: códigos 1 e 6).
+const adCancelled = (e) => e?.code === 'REWARDED_AD_CANCELLED';
+const buyCancelled = (e) => e?.userCancelled === true || e?.data?.userCancelled === true || String(e?.code) === '1';
+const alreadyOwned = (e) => String(e?.code) === '6';
+
+// Eventos do plugin AdMob 9 (show* resolve quando o anúncio abre, não quando fecha).
+const EV = {
+  interstitial: ['interstitialAdDismissed', 'interstitialAdFailedToShow'],
+  reward: ['onRewardedVideoAdDismissed', 'onRewardedVideoAdFailedToShow'],
+};
+// Rede de segurança se o aviso de fechar não chegar: a partida segue mesmo assim.
+const CLOSE_TIMEOUT_MS = { interstitial: 60_000, reward: 90_000 };
+
+// Liga os ouvintes ANTES de mostrar e devolve uma promessa que resolve quando o anúncio fecha
+// (ou falha, ou passa do tempo limite). Nunca rejeita.
+async function closeWatcher(a, names, ms) {
+  let done;
+  const closed = new Promise((r) => { done = r; });
+  const handles = [];
+  if (typeof a.addListener === 'function') {
+    for (const n of names) {
+      try { handles.push(await a.addListener(n, () => done())); } catch { /* segue com o tempo limite */ }
+    }
+  }
+  const timer = setTimeout(() => done(), handles.length ? ms : 0);
+  return {
+    closed,
+    stop: () => { clearTimeout(timer); done(); for (const h of handles) { try { h?.remove?.(); } catch { /* ok */ } } },
+  };
+}
 
 export function createMonetize({ plugins = () => ({}), native = () => false, getConfig = () => ({}),
   track = () => {}, storage = safeStorage(), settings = MONETIZE } = {}) {
@@ -58,6 +89,8 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   let storeReady = false;
   let storePrice = null;
   let started = null;
+  let privacyRequired = false; // formulário do Google pede o botão "Opções de anúncios"
+  let skipNextInterstitial = false; // a rodada liberada por vídeo não ganha intersticial em cima
 
   const testing = () => settings.admob.testing !== false;
   const adIds = () => (testing() ? settings.admob.test : settings.admob.live);
@@ -69,12 +102,20 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     return on;
   }
 
-  async function startAds() {
+  // Uma tentativa por vez: o vídeo pedido cedo espera a mesma tentativa do início do app.
+  let adsInflight = null;
+  function startAds() {
+    adsInflight ??= startAdsOnce().finally(() => { adsInflight = null; });
+    return adsInflight;
+  }
+
+  async function startAdsOnce() {
     const a = ads();
-    if (!a || premium) return;
+    if (!a || premium || adsReady) return;
     try {
       let consent = await a.requestConsentInfo();
       if (consent?.isConsentFormAvailable && consent?.status === 'REQUIRED') consent = await a.showConsentForm();
+      privacyRequired = consent?.privacyOptionsRequirementStatus === 'REQUIRED';
       if (consent && consent.canRequestAds === false) return;
       await a.initialize({ initializeForTesting: testing() });
       adsReady = true;
@@ -103,18 +144,23 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     return started;
   }
 
-  // Antes de cada rodada nova (anfitrião do QR ou modo de um celular). Espera o anúncio fechar.
+  // Antes de cada rodada nova (anfitrião do QR ou modo de um celular).
+  // Só volta depois que o anúncio fecha, pra rodada não começar por baixo dele.
   async function beforeRound(mode) {
     roundsStarted += 1;
+    if (skipNextInterstitial) { skipNextInterstitial = false; return false; }
     const a = ads();
     if (!a || !adsReady || !shouldShowInterstitial(roundsStarted, getConfig(), premium)) return false;
+    const w = await closeWatcher(a, EV.interstitial, CLOSE_TIMEOUT_MS.interstitial);
     try {
       await a.showInterstitial();
       track('ad_interstitial', { mode, round: roundsStarted });
+      await w.closed;
       return true;
     } catch {
       return false;
     } finally {
+      w.stop();
       a.prepareInterstitial({ adId: adIds().interstitial, isTesting: testing() }).catch(() => {});
     }
   }
@@ -125,14 +171,20 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     if (!a) return 'unavailable';
     if (!adsReady) await startAds();
     if (!adsReady) return 'unavailable';
+    let w = null;
     try {
       await a.prepareRewardVideoAd({ adId: adIds().rewarded, isTesting: testing() });
-      await a.showRewardVideoAd();
+      w = await closeWatcher(a, EV.reward, CLOSE_TIMEOUT_MS.reward);
+      await a.showRewardVideoAd(); //  resolve quando ganha o prêmio, com o vídeo ainda aberto
       qrUnlocked = true;
+      skipNextInterstitial = true;
       track('ad_rewarded', { reward: 'qr_session' });
+      await w.closed; //                espera fechar antes de começar a rodada
       return 'ok';
     } catch (e) {
-      return cancelled(e) ? 'cancelled' : 'unavailable';
+      return adCancelled(e) ? 'cancelled' : 'unavailable';
+    } finally {
+      w?.stop();
     }
   }
 
@@ -149,7 +201,8 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       if (ok) track('purchase', { product: settings.revenuecat.product });
       return ok ? 'ok' : 'unavailable';
     } catch (e) {
-      return cancelled(e) ? 'cancelled' : 'unavailable';
+      if (alreadyOwned(e)) return (await restore()) === 'ok' ? 'ok' : 'unavailable';
+      return buyCancelled(e) ? 'cancelled' : 'unavailable';
     }
   }
 
@@ -180,6 +233,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     restore,
     adChoices,
     available: () => native(),
+    needsAdChoices: () => native() && !premium && privacyRequired,
     canBuy: () => native() && !!settings.revenuecat.androidKey,
     isPremium: () => premium,
     qrLocked: (players) => native() && qrNeedsUnlock(players, getConfig(), premium, qrUnlocked),
