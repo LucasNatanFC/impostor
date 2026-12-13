@@ -100,6 +100,32 @@ export const FREE_DEFAULT = {
   locked_modes: ['similar', 'judge'],
 };
 const list = (v, d) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : d);
+// Convidado que entrou pelo app: o anúncio aparece na revelação de uma rodada que ele jogou
+// ao vivo (viu a rodada antes da revelação), uma chance por rodada, e só se o anfitrião
+// disser que a sala tem anúncio (ads: true, mandado só por anfitrião no app sem o Completo).
+// Ao reconectar direto na revelação, ou numa sala encerrada, nada. Também conta as
+// revelações que o convidado viu, pro convite de baixar o app.
+export function createGuestAdTracker() {
+  let live = null;
+  let done = new Set();
+  const reveals = new Set();
+  return {
+    reset() { live = null; done = new Set(); reveals.clear(); },
+    // Devolve o número da rodada quando é hora de agendar o anúncio; senão null.
+    onState(st, meId) {
+      const r = st?.round;
+      if (!r || !Number.isInteger(r.n) || st.closed || !meId) return null;
+      if (st.kicked?.includes(meId) || !r.participants?.includes(meId)) return null;
+      if (r.phase !== 'reveal') { live = r.n; return null; }
+      reveals.add(r.n);
+      if (live !== r.n || done.has(r.n)) return null;
+      done.add(r.n);
+      return st.ads === true ? r.n : null;
+    },
+    reveals: () => reveals.size,
+  };
+}
+
 export function freeTier(cfg) {
   const f = cfg?.free_tier && typeof cfg.free_tier === 'object' ? cfg.free_tier : {};
   return {
@@ -270,15 +296,17 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
 
   // Antes de cada rodada nova (anfitrião do QR ou modo de um celular).
   // Só volta depois que o anúncio fecha, pra rodada não começar por baixo dele.
-  async function beforeRound(mode) {
+  // guest: convidado que entrou pelo app (não gasta o pulo da rodada liberada por vídeo
+  // e não conta pro convite de compra, que é do anfitrião).
+  async function beforeRound(mode, { guest = false } = {}) {
     roundsStarted += 1;
-    if (skipNextInterstitial) { skipNextInterstitial = false; return false; }
+    if (!guest && skipNextInterstitial) { skipNextInterstitial = false; return false; }
     const a = ads();
     if (!a || !adsReady || adsPaused || !shouldShowInterstitial(roundsStarted, getConfig(), premium)) return false;
     const w = await closeWatcher(a, EV.interstitial, CLOSE_TIMEOUT_MS.interstitial);
     try {
       await a.showInterstitial();
-      interstitialsShown += 1;
+      if (!guest) interstitialsShown += 1;
       track('ad_interstitial', { mode, round: roundsStarted });
       await w.closed;
       return true;

@@ -1,7 +1,7 @@
 // Anúncios e compra única (monetize.js) com plugins falsos do AdMob e da RevenueCat, sem rede.
 //   node tests/monetize.mjs
 import assert from 'node:assert/strict';
-import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText, adAudience, offerState, isLocked, freeTier } from '../monetize.js';
+import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText, adAudience, offerState, isLocked, freeTier, createGuestAdTracker } from '../monetize.js';
 
 let checks = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); checks += 1; };
@@ -418,6 +418,41 @@ const SETTINGS = (key = 'goog_teste') => ({
   age2 = '18mais';
   eq(m2.ageChanged(), false, 'de 13 a 17 pra adulto: anúncios seguem');
   eq(preps.at(-1)?.npa, false, 'intersticial preparado de novo com a faixa nova');
+}
+
+// Convidado no app: anúncio só na revelação de uma rodada jogada ao vivo, com ads: true.
+{
+  const st = (n, phase, extra = {}) => ({ round: { n, phase, participants: ['eu', 'b'] }, ads: true, ...extra });
+  const g = createGuestAdTracker();
+  eq(g.onState(st(1, 'playing'), 'eu'), null, 'rodada jogando: nada');
+  eq(g.onState(st(1, 'voting'), 'eu'), null, 'votação: nada');
+  eq(g.onState(st(1, 'reveal'), 'eu'), 1, 'revelação de rodada vista ao vivo: agenda');
+  eq(g.onState(st(1, 'reveal'), 'eu'), null, 'uma chance só por rodada');
+  eq(g.onState(st(2, 'reveal'), 'eu'), null, 'revelação sem ter visto a rodada (reconexão): nada');
+  eq(g.onState(st(3, 'choosing'), 'eu'), null, 'juiz escolhendo: nada');
+  eq(g.onState(st(3, 'reveal', { ads: undefined }), 'eu'), null, 'anfitrião com o Completo, no navegador ou versão antiga: nada');
+  eq(g.onState(st(4, 'playing'), 'eu'), null, 'rodada 4 começa');
+  eq(g.onState(st(4, 'reveal', { closed: true }), 'eu'), null, 'sala encerrada: nada');
+  eq(g.onState(st(5, 'playing'), 'eu'), null, 'rodada 5 começa');
+  eq(g.onState(st(5, 'reveal', { kicked: ['eu'] }), 'eu'), null, 'tirado da sala: nada');
+  eq(g.onState({ round: { n: 6, phase: 'playing', participants: ['b'] }, ads: true }, 'eu'), null, 'fora da rodada');
+  eq(g.onState({ round: { n: 6, phase: 'reveal', participants: ['b'] }, ads: true }, 'eu'), null, 'revelação de rodada que não jogou: nada');
+  eq(g.onState(st(7, 'playing'), null), null, 'sem ter entrado: nada');
+  ok(g.reveals() >= 3, 'conta as revelações que o convidado jogou (convite pra baixar)');
+  g.reset();
+  eq(g.reveals(), 0, 'sala nova zera a contagem');
+  eq(g.onState(st(8, 'reveal'), 'eu'), null, 'depois de entrar de novo, revelação sem ver a rodada: nada');
+}
+
+// Convidado não gasta o pulo do vídeo nem conta pro lembrete de compra do anfitrião.
+{
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad, Purchases: fakePurchases() }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  let shown = 0;
+  for (let n = 1; n <= 8; n += 1) if (await m.beforeRound('qr_player', { guest: true })) shown += 1;
+  ok(shown >= 2, 'convidado vê o intersticial no mesmo ritmo');
+  eq(m.takeNudge(), false, 'anúncios vistos como convidado não puxam o lembrete de compra');
 }
 
 console.log(`monetize: ${checks} checagens. Tudo certo.`);

@@ -16,7 +16,7 @@ import qrcode from './vendor/qrcode.js';
 import * as L from './local.js';
 import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp } from './native.js';
 import { createMetrics } from './metrics.js';
-import { createMonetize, freeTier } from './monetize.js';
+import { createMonetize, freeTier, createGuestAdTracker } from './monetize.js';
 import { SUPABASE, APP_VERSION, PLAY_URL } from './config.js';
 
 const MIN_PLAYERS = 3;
@@ -146,8 +146,8 @@ let session = null; //   id desta conexão do anfitrião
 const shared = new Map(); // anfitrião: id do jogador -> { pub, key }
 let hostKey = null; //   jogador: chave compartilhada com o anfitrião
 let hostPubSeen = null;
-// Convidado no app: última rodada que já viu, pra mostrar o anúncio só quando começa uma nova.
-let playerRoundSeen = null;
+const guestAds = createGuestAdTracker();
+const GUEST_AD_DELAY_MS = 6000; // o resultado fica na tela antes do anúncio
 let pendingCard = null;
 let lastHello = 0;
 const cid = randomId(6); // id desta aba (separa avisos de queda antigos dos novos)
@@ -244,8 +244,9 @@ async function publishState() {
     host: { id: H.id, name: H.name, pub: H.kp.pub },
     players: H.players.map((p) => ({ id: p.id, name: p.name, on: p.id === H.id || p.on, c: p.c })),
     kicked: H.kicked,
-    // Quem tem o Completo deixa a sala sem anúncio também pra quem entra pelo app.
-    ...(money.isPremium() ? { adfree: true } : {}),
+    // Anfitrião no app sem o Completo: quem entra pelo app também vê anúncio.
+    // Com o Completo (ou anfitrião no navegador) a sala fica sem anúncio pra todos.
+    ...(money.available() && !money.isPremium() ? { ads: true } : {}),
     // Sala grátis passou do limite e ainda não foi liberada: os convidados veem que é isso que falta.
     ...(money.qrLocked(H.players.length) && (!r || r.phase === 'reveal') ? { limit: money.qrMax() } : {}),
     cat: H.settings.cat,
@@ -784,7 +785,7 @@ async function playerOpen() {
   }
   S.me = me;
   saveMe();
-  playerRoundSeen = null;
+  guestAds.reset();
   roomKey = await importRoomKey(S.invite.key);
   net = await openRoom({
     room: S.invite.room,
@@ -1043,17 +1044,18 @@ function suggestWord() {
   if (theme) theme.value = labelFor(cat);
 }
 
-// Convidado que entrou pelo app: vê o mesmo intersticial do anfitrião (mesmo ritmo,
-// contado nas rodadas desta sessão do app), quando começa uma rodada nova da qual participa.
-// Não mostra ao entrar no meio de uma rodada nem quando a sala é de quem tem o Completo.
+// Convidado que entrou pelo app: vê o intersticial na revelação de uma rodada que jogou,
+// depois de alguns segundos com o resultado na tela, no mesmo ritmo do anfitrião.
+// Só quando o anfitrião está no app sem o Completo (ads: true no estado).
 function playerAdCheck(st) {
-  const r = st.round;
-  const n = r?.n ?? 0;
-  const seen = playerRoundSeen;
-  playerRoundSeen = Math.max(seen ?? 0, n);
-  if (!isNative() || seen === null || !r || n <= seen) return;
-  if (st.closed || st.adfree || !S.me?.joined || !r.participants?.includes(S.me.id)) return;
-  money.beforeRound('qr_player').catch(() => {});
+  const n = guestAds.onState(st, S.me?.joined ? S.me.id : null);
+  if (n === null || !isNative()) return;
+  setTimeout(() => {
+    const r = S.view?.round;
+    if (S.mode !== 'player' || !S.view || S.view.closed || r?.n !== n || r.phase !== 'reveal') return;
+    if (document.visibilityState !== 'visible' || dlg?.open) return;
+    money.beforeRound('qr_player', { guest: true }).catch(() => {});
+  }, GUEST_AD_DELAY_MS);
 }
 
 // Convite pra baixar o app, só pra convidado no navegador do Android (no iPhone ainda não há app).
@@ -1101,8 +1103,8 @@ async function playerOnMessage(kind, text) {
         if (r.phase === 'choosing' ? r.judge === S.me.id : r.phase !== 'playing') buzz(40);
       }
     }
-    render();
     playerAdCheck(st);
+    render();
   } else if (kind === 'host') {
     if (!text) return;
     try {
@@ -1913,7 +1915,7 @@ function viewReveal(isHost) {
            <button class="btn btn-ghost" type="button" data-act="lobby">Sala e QR code</button>
          </div>`
       : `<p class="muted foot">${r.participants.includes(myId) ? `Esperando ${esc(S.view.host.name)} começar a próxima rodada.` : `Você entra na próxima rodada, quando ${esc(S.view.host.name)} começar.`}</p>
-         ${r.n >= 2 ? appInvite('reveal') : ''}`}
+         ${guestAds.reveals() >= 2 ? appInvite('reveal') : ''}`}
   </section>`;
 }
 
