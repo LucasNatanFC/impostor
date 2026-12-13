@@ -2,7 +2,7 @@
   "appId": "com.jubart.impostor",
   "appName": "Migué",
   "webDir": "www",
-  "backgroundColor": "#1b1823",
+  "backgroundColor": "#0e1020",
   "android": {
     "allowMixedContent": false
   },
@@ -13,7 +13,7 @@
     "SplashScreen": {
       "launchShowDuration": 600,
       "launchAutoHide": true,
-      "backgroundColor": "#1b1823",
+      "backgroundColor": "#0e1020",
       "showSpinner": false
     }
   }

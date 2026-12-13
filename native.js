@@ -78,14 +78,11 @@ export function onInvite(cb) {
   });
 }
 
-// Barra de status com texto claro no tema escuro e escuro no tema claro, seguindo o celular.
+// Barra de status sempre com texto claro: o app é sempre escuro (paleta Tríade neon).
 export function followSystemBars() {
   const bar = plugin('StatusBar');
-  if (!bar?.setStyle || !globalThis.matchMedia) return;
-  const dark = matchMedia('(prefers-color-scheme: dark)');
-  const apply = () => bar.setStyle({ style: dark.matches ? 'DARK' : 'LIGHT' }).catch(() => {});
-  apply();
-  dark.addEventListener?.('change', apply);
+  if (!bar?.setStyle) return;
+  bar.setStyle({ style: 'DARK' }).catch(() => {});
 }
 
 // 'android', 'ios' ou 'web' (o mesmo valor que a tabela de eventos aceita).

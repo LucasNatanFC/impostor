@@ -1,17 +1,17 @@
 # Design do Impostor
 
-**Post-its coloridos numa mesa de jogo.** O fundo é a mesa: escura e neutra por padrão, clara quando o celular está no modo claro. A cor forte fica nos post-its e nos botões, nunca no fundo todo. Cada fase do jogo tem a cor de post-it dela, então dá pra saber em que momento a roda está só de olhar de longe pro celular de alguém.
+**Post-its coloridos numa mesa de jogo.** O fundo é a mesa, sempre escura, na paleta Tríade neon da marca Migué (verde-néon `#7cff4f`, azul `#5b8cff` e rosa `#ff3d7a` sobre azul-noite `#0e1020`; as três cores ficam a 120° uma da outra no círculo cromático). A cor forte fica nos post-its e nos botões, nunca no fundo todo. Cada fase do jogo tem a cor de post-it dela, então dá pra saber em que momento a roda está só de olhar de longe pro celular de alguém.
 
 Os concorrentes costumam ir de fundo preto com vermelho neon ("suspense") ou de cartoon saturado. O Impostor fica no meio: parece um jogo de mesa de verdade, de papel e caneta, e continua confortável depois de uma hora de jogo à noite.
 
 ## Por que assim
 
-- **Mesa escura, mas não preta** (`#1b1823`). Preto puro com texto branco cria contraste excessivo e "borra" as letras pra muita gente. A recomendação do Material Design é um cinza escuro, e o texto aqui é um off-white quente (`#f4efe6`), nunca branco puro.
+- **Mesa escura, mas não preta** (`#0e1020`, azul-noite). Preto puro com texto branco cria contraste excessivo e "borra" as letras pra muita gente. O texto é um quase branco levemente frio (`#f2f3fa`), nunca branco puro.
 - **Cores fortes só em áreas pequenas.** Num fundo escuro, cores muito saturadas "vibram" e cansam a vista. Por isso os post-its usam tons pastel e a cor viva fica nos detalhes (botão principal, bolinha do jogador, "?" do logo).
-- **Amarelo pra ação e pro resultado, vermelho só pro impostor.** Um estudo de 2024 na revista *Sensors* (Fan e colegas), sobre fadiga visual em telas no modo escuro, encontrou o texto vermelho como o mais cansativo e o amarelo como o menos cansativo, e o modo escuro como melhor em ambiente com pouca luz (que é onde o jogo costuma acontecer). O vermelho aparece pouco e em texto grande ou em cima de papel claro.
-- **Modo claro automático.** Quem usa o celular no modo claro (de dia, ao ar livre) recebe a mesa lilás bem clara (`#f3f0fa`) e o botão principal violeta (`#5b3fd1`), porque amarelo some em fundo claro. Os post-its são os mesmos nos dois modos, então o jogo tem a mesma cara.
+- **Verde-néon pra ação e pro resultado, rosa pro impostor na mesa.** O verde é puxado pro amarelo (matiz 105°), longe do verde de WhatsApp, Spotify e Android (perto de 140°) e do visual de app de aposta. Na mesa, o impostor e os avisos de perigo são rosa, não vermelho: cerca de 8% dos homens confundem verde com vermelho, e o rosa continua diferente do verde pra eles. A caneta vermelha nos post-its continua, porque fica em cima de papel claro. Um estudo de 2024 na revista *Sensors* (Fan e colegas) achou o modo escuro melhor em ambiente com pouca luz, que é onde o jogo costuma acontecer.
+- **Sem modo claro.** O fundo escuro é parte da marca, e o verde-néon some em fundo claro. O app fica escuro mesmo com o celular no modo claro.
 - **Escrita à mão só onde é "papel".** Shantell Sans nas palavras, nomes e títulos escritos nos post-its; Atkinson Hyperlegible Next (feita pra leitura fácil, inclusive pra quem enxerga pouco) em todo o resto.
-- **Contraste conferido por teste.** `tests/contrast.mjs` lê as cores desta folha e confere a WCAG 2.2 nos dois modos: 4,5:1 pra texto normal, 3:1 pra texto grande, 7:1 pro texto principal. Roda junto com `npm test`.
+- **Contraste conferido por teste.** `tests/contrast.mjs` lê as cores desta folha e confere a WCAG 2.2: 4,5:1 pra texto normal, 3:1 pra texto grande, 7:1 pro texto principal. Roda junto com `npm test`.
 - **Tudo dá pra tocar.** Botões, chips e links têm pelo menos 44 px de altura (o mínimo da Apple; o Material pede 48 dp nos principais, que é o que os botões grandes têm).
 - **Movimento curto e com propósito:** o leque de post-its sendo distribuído na tela inicial, o círculo de caneta no voto e o post-it do impostor caindo na mesa na revelação. Quem ativa "reduzir movimento" no celular não vê nenhuma animação.
 - **Quem pede mais contraste** (`prefers-contrast: more`) recebe texto secundário e contornos na cor do texto principal.
@@ -19,16 +19,18 @@ Os concorrentes costumam ir de fundo preto com vermelho neon ("suspense") ou de 
 
 ## Tokens
 
-Ficam no começo de `styles.css`. Os da mesa mudam com o modo; os dos post-its não.
+Ficam no começo de `styles.css`.
 
-| Token | Escuro | Claro | Uso |
-| --- | --- | --- | --- |
-| `--bg` | `#1b1823` | `#f3f0fa` | mesa (fundo) |
-| `--raise` | `#262131` | `#ffffff` | menus que sobem de baixo |
-| `--fg` / `--fg-2` | `#f4efe6` / `#bcb4c9` | `#22203a` / `#57536c` | texto principal / secundário |
-| `--cta` | `#ffd54a` | `#5b3fd1` | botão principal, chip marcado, interruptor ligado |
-| `--pop` | `#ffe07a` | `#4b2fc4` | frase do resultado ("A roda acertou!") |
-| `--danger` | `#ff8a7a` | `#b3221a` | sair, encerrar, zerar |
+| Token | Cor | Uso |
+| --- | --- | --- |
+| `--bg` | `#0e1020` | mesa (fundo) |
+| `--raise` | `#191c30` | menus que sobem de baixo |
+| `--fg` / `--fg-2` | `#f2f3fa` / `#a3a7c2` | texto principal / secundário |
+| `--cta` | `#7cff4f` | botão principal, chip marcado, interruptor ligado |
+| `--pop` | `#7cff4f` | frase do resultado ("A roda acertou!") |
+| `--danger` | `#ff5c8f` | sair, encerrar, zerar |
+| `--logo-q` | `#ff3d7a` | rosa do impostor na mesa |
+| `--award` | `#8fb0ff` | título dos prêmios |
 
 | Post-it | Cor | Onde aparece |
 | --- | --- | --- |
