@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   newGame, addPlayer, removePlayer, movePlayer, setSetting, canStart, busy, startRound, cardFor, holder,
   cardSeen, startTimer, timeLeft, openVoting, castVote, point, skipVoting, takeGuess, showWord, rule,
-  bestTip, scoreTable, resetScore, maxImpFor, LOCAL_MAX,
+  scoreTable, resetScore, maxImpFor, LOCAL_MAX,
 } from '../local.js';
 import { outcome, tally } from '../rules.js';
 
@@ -101,14 +101,11 @@ console.log('\nPartida com voto no celular, do começo ao fim');
   check(takeGuess(r, imp, r.word.toLowerCase()) && r.phase === 'reveal', 'palpite certo (minúsculo) e a palavra aparece');
   const o = outcome(r);
   check(o.verdict === 'caught' && o.stolen, 'pegou, mas o impostor roubou a vitória');
-  check(bestTip(r, civ[1]) && bestTip(r, civ[1]) && !Object.keys(r.tips).length, 'melhor dica: tocar de novo desfaz');
-  bestTip(r, civ[1]);
   const s = scoreTable(G);
   const pts = Object.fromEntries(s.rows.map((x) => [x.id, x.pts]));
   check(pts[imp] === 2, 'impostor ganha 2 por acertar a palavra');
   check(civ.every((id) => pts[id] >= 1), 'cada um que votou certo ganha 1');
-  check(pts[civ[1]] === 2, 'melhor dica ganha mais 1');
-  check(!s.rows.some((x) => x.id === 'roda'), 'a "roda" não aparece no placar');
+  check(civ.every((id) => pts[id] === 1), 'ninguém ganha ponto extra (a melhor dica saiu do jogo)');
   check(rule(r, imp, false) && !outcome(r).stolen, 'a roda pode dizer que o palpite não valeu');
 
   // Guarda e volta (o jogo fica salvo no aparelho).

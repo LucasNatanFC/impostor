@@ -7,7 +7,7 @@ import { poolFor } from '../words.js';
 const {
   check, phone, shot, click, text, waitText, createRoom, join, waitCard, cards, checkRound,
   listen, optionNames, vote, waitVoted, verdictOf, tallyOf, finish,
-  guess, wordHidden, verdictNow, waitVerdict, rule, tip, waitScore,
+  guess, wordHidden, verdictNow, waitVerdict, rule, waitScore,
 } = await setup();
 
 // Espera a rodada n ter um juiz definido em todos os celulares: só ele vê o formulário,
@@ -141,10 +141,9 @@ try {
     await rule(j1, imp1, false);
     await waitVerdict(watcher, 'caught');
   }
-  await tip(j1, scapegoat);
   check(await waitScore(host, Object.fromEntries(all.map((p) => [p.name,
-    (p.name === imp1 ? 0 : p === j1 ? 0 : 1) + (p.name === scapegoat ? 1 : 0)]))),
-  'o juiz não pontua, mas pode votar na melhor dica');
+    p.name === imp1 ? 0 : p === j1 ? 0 : 1]))),
+  'o juiz não pontua');
   check((await text(watcher, '[data-chosen-by]')) === `escolhida por ${j1.name}` && (await text(j1, '[data-chosen-by]')) === 'escolhida por você',
     'a revelação mostra quem escolheu a palavra');
   const t1 = await tallyOf(host);

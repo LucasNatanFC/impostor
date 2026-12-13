@@ -1,6 +1,6 @@
 // Testes das regras puras: contagem de votos, palpite, resultado, placar, prêmios e pares.
 import {
-  tally, guessMatches, outcome, verdictText, scoreRound, scoreboard, awards, tipWinners,
+  tally, guessMatches, outcome, verdictText, scoreRound, scoreboard, awards,
 } from '../rules.js';
 import { PAIRS, pairsFor } from '../pairs.js';
 import { CATEGORIES, LEVELS } from '../words.js';
@@ -59,19 +59,18 @@ check(vt({ impostors: ['I'], votes: {}, noVote: true, guessers: ['I'], guesses: 
 console.log('\nPlacar');
 const r1 = {
   impostors: ['I'], votes: { a: 'I', b: 'I', c: 'I', I: 'a' }, guessers: ['I'],
-  guesses: { I: { text: 'Carro', ok: true } }, tips: { a: 'b', b: 'c', c: 'b', I: 'b' },
+  guesses: { I: { text: 'Carro', ok: true } }, tips: { a: 'b', b: 'c', c: 'b', I: 'b' }, // rodada antiga com melhor dica: não conta mais
 };
 const s1 = scoreRound(r1);
-check(eq(s1.pts, { a: 1, b: 2, c: 1, I: 2 }), `rodada com roubo: votos certos +1, roubo +2, melhor dica +1 (${JSON.stringify(s1.pts)})`);
+check(eq(s1.pts, { a: 1, b: 1, c: 1, I: 2 }), `rodada com roubo: votos certos +1, roubo +2, melhor dica não pontua mais (${JSON.stringify(s1.pts)})`);
 check(s1.st.a.blamed === 1, 'voto em inocente conta pro "bode expiatório"');
 const r2 = { impostors: ['P', 'Q'], votes: { a: ['P', 'x'], b: ['P', 'x'], c: ['P', 'y'], P: ['x', 'y'], Q: ['x', 'a'] } };
 check(eq(scoreRound(r2).pts, { a: 1, b: 1, c: 1, Q: 2 }), 'impostor que escapou ganha +2');
 check(eq(scoreRound({ impostors: ['I'], votes: {}, noVote: true }).pts, {}), 'sem votação, ninguém ganha por voto');
-check(eq(tipWinners({ tips: { a: 'b', b: 'a' } }).sort(), ['a', 'b']), 'empate na melhor dica: os dois ganham');
 const sb = scoreboard([r1, r2]);
-check(sb.total.a === 2 && sb.total.I === 2 && sb.total.Q === 2 && eq(sb.last, scoreRound(r2).pts), 'placar soma as rodadas');
+check(sb.total.a === 2 && sb.total.b === 2 && sb.total.I === 2 && sb.total.Q === 2 && eq(sb.last, scoreRound(r2).pts), 'placar soma as rodadas');
 const aw = awards(sb.stats);
-check(aw.find((x) => x.key === 'tip')?.ids.join() === 'b', 'prêmio de melhor dica');
+check(!aw.some((x) => x.key === 'tip'), 'sem prêmio de melhor dica');
 check(aw.find((x) => x.key === 'escaped')?.ids.join() === 'Q', 'prêmio de mestre do disfarce');
 check(aw.find((x) => x.key === 'stole')?.ids.join() === 'I', 'prêmio de ladrão de vitória');
 check(aw.find((x) => x.key === 'blamed')?.ids.join() === 'x', 'prêmio de bode expiatório (inocente mais votado)');

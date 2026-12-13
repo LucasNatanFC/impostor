@@ -9,7 +9,7 @@ const inPool = (word, cat, level) => poolFor(cat, level).some((w) => w.word === 
 const {
   check, phone, shot, click, text, waitText, join, waitCard, cards, checkRound,
   snoop, listen, vote, waitVoted, verdictOf, tallyOf, finish, s,
-  guess, wordHidden, verdictNow, waitVerdict, rule, tip, scoreOf, waitScore, clickLabeled,
+  guess, wordHidden, verdictNow, waitVerdict, rule, scoreOf, waitScore, clickLabeled,
 } = await setup();
 
 // Como alguém digitaria no celular: tudo minúsculo e sem acento.
@@ -189,12 +189,14 @@ try {
   check((await text(voteShot, '[data-guesses] .tag')) === 'acertou', `chute sem acento e minúsculo vale ("${sloppy(r2.word)}")`);
   const t2 = await tallyOf(host);
   check(t2[imp2] === 3 && t2[firstCiv.name] === 1, `votos certos (${JSON.stringify(t2)})`);
+  const by = await host.page.$$eval('[data-tally] .tally-by span', (els) => els.map((e) => ({ t: e.textContent, cut: e.scrollWidth > e.clientWidth + 1 })));
+  check(by.length && by.every((x) => !x.cut) && by.some((x) => x.t.split(/, | e /).length >= 3), `quem votou aparece inteiro, sem cortar (${by.map((x) => x.t).join(' | ')})`);
 
-  // Melhor dica: quase todo mundo vota em firstCiv.
-  for (const p of all) await tip(p, p === firstCiv ? otherCivs[0].name : firstCiv.name);
-  const expectScore = { [firstCiv.name]: 2, [imp2]: 2 };
+  // A votação de melhor dica saiu do jogo: só voto certo e roubo pontuam.
+  check(!(await host.page.$('[data-act=tip]')) && !(await voteShot.page.$('[data-tips]')), 'não tem mais voto na melhor dica');
+  const expectScore = { [firstCiv.name]: 1, [imp2]: 2 };
   for (const p of otherCivs) expectScore[p.name] = 1;
-  check(await waitScore(host, expectScore), `placar: voto certo +1, roubo +2, melhor dica +1 (${JSON.stringify(await scoreOf(host))})`);
+  check(await waitScore(host, expectScore), `placar: voto certo +1, roubo +2 (${JSON.stringify(await scoreOf(host))})`);
   check(await waitScore(voteShot, expectScore), 'os jogadores veem o mesmo placar');
   check((await text(host, `[data-score] .delta`)) !== null, 'o placar mostra quanto cada um ganhou na rodada');
   await sleep(800);
@@ -392,7 +394,7 @@ try {
   await click(host, '#dlg [data-ret=score]');
   await host.page.waitForSelector('#dlg[open] [data-awards]');
   const awardTitles = await host.page.$$eval('#dlg .award-title', (els) => els.map((e) => e.textContent.trim()));
-  check(['Detetive', 'Ladrão de vitória', 'Melhor dica', 'Bode expiatório'].every((t) => awardTitles.includes(t)), `prêmios da noite (${awardTitles.join(', ')})`);
+  check(['Detetive', 'Ladrão de vitória', 'Bode expiatório'].every((t) => awardTitles.includes(t)) && !awardTitles.includes('Melhor dica'), `prêmios da noite (${awardTitles.join(', ')})`);
   await sleep(450);
   await shot(host, '19-placar-e-premios');
   await click(host, '#dlg [data-ret=ok]');

@@ -273,7 +273,6 @@ async function publishState() {
         ? {
           impostors: r.impostors, word: r.word, impWord: r.impWord || null, cat: r.cat, votes: r.votes || {},
           noVote: !!r.noVote, guessers: r.guessers || [], guesses: r.guesses || {}, rulings: r.rulings || {},
-          tacks: { ...(r.tseq || {}) },
         }
         : {}),
     },
@@ -383,9 +382,9 @@ async function hostOnMessage(kind, text) {
   } else if (m.t === 'pass') {
     const r = H.round;
     if (r?.phase === 'choosing' && r.judge === m.id && m.n === r.n && m.draw === r.draw) await redrawJudge();
-  } else if ((m.t === 'guess' || m.t === 'rule' || m.t === 'tip') && typeof m.box === 'string') {
-    // Palpite do impostor, decisão do juiz ("valeu"/"não valeu") e voto na melhor dica:
-    // tudo cifrado só pra nós, como o voto.
+  } else if ((m.t === 'guess' || m.t === 'rule') && typeof m.box === 'string') {
+    // Palpite do impostor e decisão do juiz ("valeu"/"não valeu"): cifrados só pra nós, como o voto.
+    // (Versões antigas ainda mandam 'tip', o voto na melhor dica, que saiu do jogo: é ignorado.)
     const r = H.round;
     const p = H.players.find((x) => x.id === m.id);
     if (!r || !p) return;
@@ -394,7 +393,6 @@ async function hostOnMessage(kind, text) {
     if (v?.n !== r.n) return;
     if (m.t === 'guess') await takeGuess(m.id, v.text);
     else if (m.t === 'rule' && m.id === r.judge) await ruleGuess(v.target, v.ok);
-    else if (m.t === 'tip') takeTip(m.id, v.target ?? null, Number.isFinite(v.seq) ? v.seq : 0);
   }
 }
 
@@ -405,7 +403,6 @@ async function removePlayer(id, kick) {
   if (kick && !H.kicked.includes(id)) H.kicked.push(id);
   if (H.round?.votes) delete H.round.votes[id];
   if (H.round?.vseq) delete H.round.vseq[id];
-  if (H.round?.tips) delete H.round.tips[id];
   net?.send('card', '', { to: id });
   saveHost();
   // Saiu justo quem ia escolher a palavra: sorteia outro juiz.
@@ -599,7 +596,7 @@ async function revealRound() {
   if (r?.phase !== 'playing' && r?.phase !== 'voting') return;
   r.votes ??= {};
   r.noVote = r.phase === 'playing' || !Object.keys(r.votes).length;
-  Object.assign(r, { guesses: {}, rulings: {}, tips: {}, tseq: {} });
+  Object.assign(r, { guesses: {}, rulings: {} });
   r.guessers = guessersFor(r);
   r.phase = r.guessers.length ? 'guess' : 'reveal';
   saveHost();
@@ -655,21 +652,6 @@ async function ruleGuess(target, ok) {
   render();
 }
 
-// Voto na melhor dica da rodada (qualquer um da rodada, inclusive o juiz; não vale votar em si).
-function takeTip(voter, target, seq) {
-  const r = S.host?.round;
-  if (r?.phase !== 'reveal' || !r.participants.includes(voter)) return;
-  if (target !== null && (target === voter || target === r.judge || !inPlay(r).includes(target))) return;
-  r.tips ??= {};
-  r.tseq ??= {};
-  if (seq < (r.tseq[voter] ?? -1)) return;
-  if (target) r.tips[voter] = target;
-  else delete r.tips[voter];
-  r.tseq[voter] = seq;
-  saveHost();
-  schedulePublish();
-  render();
-}
 
 // ---------- placar ----------
 
@@ -679,8 +661,8 @@ function archiveRound() {
   const r = H.round;
   if (r?.phase !== 'reveal') return;
   H.history ??= [];
-  const { n, participants, judge, impostors, votes, noVote, guessers, guesses, rulings, tips } = r;
-  H.history.push({ n, participants, judge, impostors, votes, noVote, guessers, guesses, rulings, tips });
+  const { n, participants, judge, impostors, votes, noVote, guessers, guesses, rulings } = r;
+  H.history.push({ n, participants, judge, impostors, votes, noVote, guessers, guesses, rulings });
 }
 
 function scoreFor(H) {
@@ -818,7 +800,6 @@ async function sendHello(rejoin = false) {
 let lastVote = 0;
 let lastWord = 0;
 let lastGuess = 0;
-let lastTip = 0;
 let retryTimer = null;
 
 // Quem já votou, no formato novo ({id: versão}) ou antigo ([id]).
@@ -855,21 +836,15 @@ function guessPending() {
   return !!g && r?.phase === 'guess' && r.n === g.n && !asList(r.guessed).includes(S.me.id);
 }
 
-function tipPending() {
-  const t = S.me?.tip;
-  const r = S.view?.round;
-  return !!t && r?.phase === 'reveal' && r.n === t.n && r.tacks?.[S.me.id] !== t.seq;
-}
 
 // O celular pode perder a conexão no meio do caminho: reenvia até o anfitrião confirmar.
 function scheduleRetry() {
   clearTimeout(retryTimer);
-  if (!votePending() && !wordPending() && !guessPending() && !tipPending()) return;
+  if (!votePending() && !wordPending() && !guessPending()) return;
   retryTimer = setTimeout(async () => {
     if (votePending()) await sendVote();
     if (wordPending()) await sendWord();
     if (guessPending()) await sendGuess();
-    if (tipPending()) await sendTip();
     scheduleRetry();
   }, 4000);
 }
@@ -893,7 +868,7 @@ async function sendWord() {
   scheduleRetry();
 }
 
-// Mensagem cifrada só pro anfitrião (palpite, decisão do juiz, melhor dica).
+// Mensagem cifrada só pro anfitrião (palpite, decisão do juiz).
 async function sendSecret(t, payload) {
   if (!hostKey || !net) return;
   const box = await seal(hostKey, payload);
@@ -904,14 +879,6 @@ async function sendGuess() {
   if (!guessPending()) return;
   lastGuess = Date.now();
   await sendSecret('guess', { n: S.me.guess.n, text: S.me.guess.text });
-  scheduleRetry();
-}
-
-async function sendTip() {
-  const t = S.me?.tip;
-  if (!t || S.view?.round?.n !== t.n) return;
-  lastTip = Date.now();
-  await sendSecret('tip', { n: t.n, target: t.target, seq: t.seq });
   scheduleRetry();
 }
 
@@ -927,23 +894,6 @@ async function submitGuess(text) {
 }
 
 // Melhor dica: toca num nome pra votar; toca de novo pra desfazer.
-async function castTip(target) {
-  if (S.mode === 'host') {
-    const r = S.host?.round;
-    if (r?.phase !== 'reveal') return;
-    const next = r.tips?.[S.host.id] === target ? null : target;
-    takeTip(S.host.id, next, (r.tseq?.[S.host.id] ?? 0) + 1);
-    return;
-  }
-  const r = S.view?.round;
-  if (r?.phase !== 'reveal' || !r.participants.includes(S.me.id) || target === S.me.id) return;
-  const cur = S.me.tip?.n === r.n ? S.me.tip : null;
-  S.me.tip = { n: r.n, target: cur?.target === target ? null : target, seq: (cur?.seq ?? 0) + 1 };
-  saveMe();
-  render();
-  await sendTip();
-}
-
 // "Valeu" / "não valeu" pro palpite (anfitrião ou juiz).
 async function castRuling(target, ok) {
   if (S.mode === 'host') return ruleGuess(target, ok);
@@ -1055,7 +1005,6 @@ async function playerOnMessage(kind, text) {
       if (votePending() && Date.now() - lastVote > 2000) sendVote();
       if (wordPending() && Date.now() - lastWord > 2000) sendWord();
       if (guessPending() && Date.now() - lastGuess > 2000) sendGuess();
-      if (tipPending() && Date.now() - lastTip > 2000) sendTip();
       if (prevPhase && r && prevPhase !== phaseKey(r) && r.participants.includes(S.me.id)) {
         // Vibra quando é a vez de agir: virou juiz, abriu a votação ou saiu o resultado.
         if (r.phase === 'choosing' ? r.judge === S.me.id : r.phase !== 'playing') buzz(40);
@@ -1666,7 +1615,6 @@ const POINTS_HELP = `
     <li>Votou certo num impostor: +${POINTS.correct}</li>
     <li>Impostor que a roda não pegou: +${POINTS.escaped}</li>
     <li>Impostor pego que acerta a palavra: +${POINTS.stole}</li>
-    <li>Melhor dica da rodada, votada pela roda: +${POINTS.tip}</li>
   </ul>`;
 
 const roundOf = (isHost) => (isHost ? S.host.round : S.view.round);
@@ -1764,21 +1712,6 @@ function guessesBlock(r, o, players, myId, decider) {
     </section>`;
 }
 
-function tipsBlock(r, players, myId, isHost) {
-  if (!r.participants.includes(myId)) return '';
-  const options = inPlay(r).filter((id) => id !== myId && players.some((p) => p.id === id));
-  if (!options.length) return '';
-  const mine = isHost ? r.tips?.[myId] ?? null : S.me.tip?.n === r.n ? S.me.tip.target : null;
-  return `
-    <section>
-      <h2 class="section-title">Quem deu a melhor dica?</h2>
-      <div class="chips" role="group" aria-label="Melhor dica" data-tips>
-        ${options.map((id) => `<button class="chip${pcClass(players, id)}"${pcOf(players, id)} type="button" data-act="tip" data-id="${esc(id)}" aria-pressed="${mine === id}">${esc(nameIn(players, id))}</button>`).join('')}
-      </div>
-      <p class="row-sub note">Vale ${POINTS.tip} ponto no placar pro mais votado. Toque de novo pra desfazer.</p>
-    </section>`;
-}
-
 function viewReveal(isHost) {
   const r = roundOf(isHost);
   const players = playersOf(isHost);
@@ -1804,7 +1737,6 @@ function viewReveal(isHost) {
     </div></div>
     ${!v && wasMe ? `<p class="lead">${multi ? 'Você era um dos impostores.' : 'Você era o impostor.'} Enganou a roda?</p>` : ''}
     ${guessesBlock(r, o, players, myId, decider)}
-    ${tipsBlock(r, players, myId, isHost)}
     ${score ? `<section>
       <h2 class="section-title">Placar</h2>
       ${scoreSlip(score, myId, { delta: true })}
@@ -2182,7 +2114,6 @@ function viewLocalReveal(r) {
   const o = outcome(r);
   const multi = r.impostors.length > 1;
   const score = L.scoreTable(G);
-  const tip = r.tips?.[L.ROOM_VOTER] ?? null;
   return `
   <section class="screen screen--reveal" data-round="${r.n}">
     <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
@@ -2194,13 +2125,6 @@ function viewLocalReveal(r) {
       ${r.similar && r.impWord ? `<span class="slip-small imp-word">${multi ? 'os impostores tinham' : 'o impostor tinha'} <span data-imp-word>${esc(r.impWord)}</span></span>` : ''}
     </div></div>
     ${guessesBlock(r, o, players, null, true)}
-    <section>
-      <h2 class="section-title">Quem deu a melhor dica?</h2>
-      <div class="chips" role="group" aria-label="Melhor dica" data-tips>
-        ${r.participants.map((id) => `<button class="chip${pcClass(players, id)}"${pcOf(players, id)} type="button" data-act="local-tip" data-id="${esc(id)}" aria-pressed="${tip === id}">${esc(nameIn(players, id))}</button>`).join('')}
-      </div>
-      <p class="row-sub note">A roda escolhe junta. Vale ${POINTS.tip} ponto no placar. Toque de novo pra desfazer.</p>
-    </section>
     ${score ? `<section>
       <h2 class="section-title">Placar</h2>
       ${scoreSlip(score, null, { delta: true })}
@@ -2404,7 +2328,7 @@ const RULES = `
     <li>O impostor pego ainda pode roubar a vitória: ele chuta a palavra no celular antes de ela aparecer pra todo mundo.</li>
   </ol>
   <p><strong>Palavra parecida:</strong> com essa opção ligada, o impostor recebe uma palavra parecida com a da roda (ônibus em vez de carro) e não sabe que é o impostor.</p>
-  <p><strong>Placar:</strong> voto certo num impostor vale ${POINTS.correct}, impostor que escapa vale ${POINTS.escaped}, impostor pego que acerta a palavra vale ${POINTS.stole}, e a melhor dica de cada rodada, votada pela roda, vale ${POINTS.tip}.</p>
+  <p><strong>Placar:</strong> voto certo num impostor vale ${POINTS.correct}, impostor que escapa vale ${POINTS.escaped} e impostor pego que acerta a palavra vale ${POINTS.stole}.</p>
   <p><strong>Num celular só:</strong> sem internet e sem QR code. Escreva os nomes da roda e passe o celular: cada um segura o papel pra ver a própria carta. Na hora de votar, o celular passa de novo pra cada um votar escondido, ou todo mundo aponta junto pra quem acha que é o impostor.</p>
   <p><strong>Com juiz:</strong> a cada rodada alguém é sorteado pra escrever a palavra e fica de fora. O juiz não recebe palavra e não vota, mas sabe quem é o impostor. Todo mundo é juiz uma vez antes de alguém repetir.</p>
 `;
@@ -2729,7 +2653,6 @@ app.addEventListener('click', async (e) => {
       if (S.mode === 'local') localStep(() => L.rule(S.local.round, el.dataset.id, el.dataset.ok === '1'));
       else await castRuling(el.dataset.id, el.dataset.ok === '1');
       break;
-    case 'tip': await castTip(el.dataset.id); break;
     case 'vote': await castVote(el.dataset.id); break;
     case 'round': S.hostView = 'round'; render(); break;
     case 'lobby': S.hostView = 'lobby'; render(); break;
@@ -2757,7 +2680,6 @@ app.addEventListener('click', async (e) => {
     case 'local-pick': localPick(el.dataset.id); break;
     case 'local-confirm': el.disabled = true; localConfirmVote(); break;
     case 'local-show-word': localStep(() => L.showWord(S.local.round)); buzz(60); break;
-    case 'local-tip': localStep(() => L.bestTip(S.local.round, el.dataset.id)); break;
     case 'kick': confirmKick(el.dataset.id); break;
     case 'suggest': suggestWord(); break;
     case 'judge-redraw': el.disabled = true; await redrawJudge(); break;

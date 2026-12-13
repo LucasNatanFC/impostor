@@ -12,7 +12,6 @@ export const LOCAL_MIN = 3;
 export const LOCAL_MAX = 20;
 export const TIMERS = [0, 60, 120, 180, 300]; // segundos; 0 = sem cronômetro
 export const VOTE_MODES = ['phone', 'point']; // votar no celular | apontar o dedo
-export const ROOM_VOTER = 'roda'; //            quem "vota" na melhor dica quando a roda decide junta
 
 export const maxImpostors = (n) => (n >= 9 ? 3 : n >= 6 ? 2 : 1);
 const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 20);
@@ -133,8 +132,8 @@ function drawWord(G, rand) {
 function archiveRound(G) {
   const r = G.round;
   if (r?.phase !== 'reveal') return;
-  const { n, participants, impostors, votes, pointed, noVote, guessers, guesses, rulings, tips } = r;
-  G.history.push({ n, participants, impostors, votes, pointed, noVote, guessers, guesses, rulings, tips });
+  const { n, participants, impostors, votes, pointed, noVote, guessers, guesses, rulings } = r;
+  G.history.push({ n, participants, impostors, votes, pointed, noVote, guessers, guesses, rulings });
 }
 
 export function startRound(G, rand = randInt) {
@@ -245,7 +244,7 @@ export function skipVoting(r) {
 
 function endVoting(r) {
   r.votes ??= {};
-  Object.assign(r, { guesses: {}, rulings: {}, tips: {}, at: 0 });
+  Object.assign(r, { guesses: {}, rulings: {}, at: 0 });
   r.guessers = guessersFor(r);
   r.phase = r.guessers.length ? 'guess' : 'reveal';
 }
@@ -275,14 +274,6 @@ export function rule(r, id, ok) {
   return true;
 }
 
-// Melhor dica da rodada, escolhida pela roda junta. Tocar de novo desfaz.
-export function bestTip(r, target) {
-  if (r?.phase !== 'reveal') return false;
-  if (target && !r.participants.includes(target)) return false;
-  r.tips = target && r.tips?.[ROOM_VOTER] !== target ? { [ROOM_VOTER]: target } : {};
-  return true;
-}
-
 // ---------- placar ----------
 
 export function scoreTable(G) {
@@ -292,8 +283,6 @@ export function scoreTable(G) {
   const all = [...done, ...cur];
   if (!all.length) return null;
   const { total, stats, last } = scoreboard(all);
-  delete total[ROOM_VOTER];
-  delete stats[ROOM_VOTER];
   const delta = cur.length ? last : {};
   const nameOf = (id) => G.names[id] ?? G.players.find((p) => p.id === id)?.name ?? 'alguém';
   const here = new Set(G.players.map((p) => p.id));
