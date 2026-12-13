@@ -1,5 +1,6 @@
 // Eventos de uso e configuração remota (metrics.js), com um Supabase de mentira e sem rede.
 import { createMetrics, cleanProps, mergeConfig, DEFAULT_CONFIG } from '../metrics.js';
+import { offerState, freeTier } from '../monetize.js';
 
 let fails = 0;
 const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
@@ -98,6 +99,12 @@ const cfg = mergeConfig([
 ]);
 check(cfg.qr_free_max_players === 6 && cfg.price_brl === 9.9 && cfg.ad_interstitial.every_n_rounds === 3 && cfg.ad_interstitial.skip_first_rounds === 1, 'valores da tabela trocam os padrões');
 check(!('desconhecida' in cfg) && !('outra' in cfg.ad_interstitial), 'chave desconhecida é ignorada');
+{
+  // Oferta e grátis chegam da tabela até a tela.
+  const c = mergeConfig([{ key: 'offer', value: { promo_until: '2099-01-01', promo_kind: 'sale' } }, { key: 'free_tier', value: { cats: ['comida'] } }, { key: 'offer', value: [1] }]);
+  check(c.offer?.promo_until === '2099-01-01' && freeTier(c).cats.join() === 'comida', 'offer e free_tier da tabela chegam no app');
+  check(offerState(mergeConfig([{ key: 'offer', value: { promo_until: new Date(Date.now() + 5 * 86400e3).toISOString().slice(0, 10) } }])).promo, 'promoção ligada pela tabela');
+}
 const bad = mergeConfig([{ key: 'qr_free_max_players', value: '999' }, { key: 'price_brl', value: -1 }]);
 check(bad.qr_free_max_players === 5 && bad.price_brl === 7.9, 'valor errado ou absurdo não quebra o app');
 

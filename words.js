@@ -312,9 +312,11 @@ export const levelOf = (id) => (levelIds.has(id) ? id : DEFAULT_LEVEL);
 export const levelLabel = (id) => LEVELS.find((l) => l.id === levelOf(id)).label;
 
 // Lista de { word, cat } para o tema e o nível escolhidos ("tudo" junta todos os temas, sem repetir palavra).
-export function poolFor(catId, level = DEFAULT_LEVEL) {
+// `allowed` (lista de ids): no "Todos os temas", só sorteia desses (temas liberados no modo grátis).
+export function poolFor(catId, level = DEFAULT_LEVEL, allowed = null) {
   const lv = levelOf(level);
-  const cats = byId[catId] ? [byId[catId]] : CATEGORIES;
+  const all = allowed ? CATEGORIES.filter((c) => allowed.includes(c.id)) : CATEGORIES;
+  const cats = byId[catId] ? [byId[catId]] : all.length ? all : CATEGORIES;
   const seen = new Set();
   const pool = [];
   for (const c of cats) {

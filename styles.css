@@ -108,6 +108,7 @@ html {
 
 body {
   margin: 0;
+  padding-bottom: var(--ad-banner, 0px);
   min-height: 100vh;
   min-height: 100dvh;
   background: radial-gradient(120% 60% at 50% 0%, var(--bg-glow), var(--bg) 70%) fixed, var(--bg);
@@ -597,7 +598,7 @@ button {
 
 .actions--sticky {
   position: sticky;
-  bottom: 0;
+  bottom: var(--ad-banner, 0px); /* banner do AdMob (só nas telas de configuração) fica embaixo, por cima da página */
   margin-bottom: calc(-1 * (env(safe-area-inset-bottom) + 1.25rem));
   padding: 1.25rem 0 calc(env(safe-area-inset-bottom) + 1.25rem);
   background: linear-gradient(to bottom, transparent, var(--bg) 1.25rem);
@@ -753,6 +754,97 @@ button {
   background: var(--cta);
   color: var(--cta-ink);
   box-shadow: none;
+}
+
+/* Tema, nível ou modo do Migué Completo: cadeado e borda tracejada. Toque abre a oferta. */
+.chip--locked {
+  color: var(--fg-2);
+  box-shadow: none;
+  outline: 2px dashed var(--line);
+  outline-offset: -2px;
+}
+
+/* Escolha trancada que ficou salva: continua com cara de escolhida até voltar pra uma grátis ao começar. */
+.chip--locked[aria-pressed='true'] {
+  color: var(--cta-ink);
+  outline: none;
+}
+
+.lock {
+  flex: none;
+  width: 0.95em;
+  height: 0.95em;
+  margin-right: 0.35rem;
+  fill: currentColor;
+}
+
+.lock-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.35rem;
+  color: var(--fg-2);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  vertical-align: 0.05em;
+}
+
+.lock-tag .lock {
+  margin-right: 0.2rem;
+}
+
+/* Oferta do Migué Completo */
+.offer {
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px var(--cta);
+}
+
+.offer > * {
+  margin: 0;
+}
+
+.offer > * + * {
+  margin-top: 0.5rem;
+}
+
+.offer-name {
+  font: 700 1.125rem/1.2 var(--ui);
+}
+
+.offer-price {
+  font-size: 1.125rem;
+}
+
+.offer-price strong {
+  color: var(--pop);
+  font-size: 1.75rem;
+}
+
+.offer-price s {
+  color: var(--fg-2);
+  margin-right: 0.35rem;
+}
+
+.offer-until {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.offer-perks {
+  padding-left: 1.2rem;
+}
+
+.offer-perks li + li {
+  margin-top: 0.2rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .level-note {
@@ -1362,7 +1454,7 @@ button {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(env(safe-area-inset-bottom) + 1.5rem);
+  bottom: calc(env(safe-area-inset-bottom) + 1.5rem + var(--ad-banner, 0px));
   z-index: 20;
   max-width: calc(100% - 2.5rem);
   padding: 0.75rem 1.1rem;
@@ -1597,4 +1689,13 @@ button {
 .tap-link {
   display: inline-block;
   padding-block: 0.7rem;
+}
+
+/* Convite pra baixar o app, no celular do convidado (navegador do Android). */
+.app-invite {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: center;
+  text-align: center;
+  margin-top: 1rem;
 }

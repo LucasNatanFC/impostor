@@ -43,6 +43,8 @@ export function mergeConfig(rows) {
     const { key, value } = row || {};
     if (key === 'qr_free_max_players' && Number.isInteger(value) && value >= 3 && value <= 50) cfg.qr_free_max_players = value;
     if (key === 'price_brl' && typeof value === 'number' && value > 0 && value < 1000) cfg.price_brl = value;
+    // Oferta do Migué Completo e o que fica no grátis: monetize.js valida cada campo por dentro.
+    if ((key === 'offer' || key === 'free_tier') && value && typeof value === 'object' && !Array.isArray(value)) cfg[key] = value;
     if (key === 'ad_interstitial' && value && typeof value === 'object') {
       for (const k of ['skip_first_rounds', 'every_n_rounds']) {
         if (Number.isInteger(value[k]) && value[k] >= 0 && value[k] <= 100) cfg.ad_interstitial[k] = value[k];
