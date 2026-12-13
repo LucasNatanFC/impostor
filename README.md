@@ -100,7 +100,7 @@ npm run cap:ios       # o mesmo pro Xcode
 
 | Arquivo | O que é |
 | --- | --- |
-| `index.html`, `styles.css` | página e visual (post-its numa mesa; escuro por padrão, claro se o celular estiver no modo claro) |
+| `index.html`, `styles.css` | página e visual (post-its numa mesa escura, cores da Tríade neon; sem modo claro) |
 | `DESIGN.md` | cores, fontes e os motivos de cada escolha |
 | `app.js` | telas e fluxo do jogo (anfitrião, jogadores e modo de um celular) |
 | `metrics.js` | eventos de uso (tabela `app_events`, sem nome, palavra ou localização; o aparelho é um número aleatório) e configuração remota (tabela `app_config`: limite do QR grátis, ritmo dos anúncios, preço), com fila pra quando está sem internet |
@@ -119,7 +119,7 @@ npm run cap:ios       # o mesmo pro Xcode
 | `vendor/` | [MQTT.js](https://github.com/mqttjs/MQTT.js), [realtime-js](https://github.com/supabase/supabase-js) do Supabase e [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) |
 | `fonts/` | Shantell Sans e Atkinson Hyperlegible Next (licença OFL) |
 | `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `local.mjs` do modo de um celular do começo ao fim, `native.mjs` da ponte com o app nativo, `metrics.mjs` dos eventos e da configuração remota com um Supabase falso, `transport.mjs` da camada de transporte no MQTT, `transport-supabase.mjs` do transporte Supabase com um Realtime falso, sem rede, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
-| `tools/migue-icons.py`, `tools/android-icons.py` | geram o ícone do Migué (post-it disfarçado), a imagem do convite e o ícone e a abertura do Android |
+| `tools/migue-icons.py`, `tools/android-icons.py` | geram o ícone do Migué (o É com sorriso nervoso), a imagem do convite e o ícone e a abertura do Android |
 | `tools/android-icons.py` | gera o ícone e a tela de abertura do Android a partir de `icons/` (precisa do Pillow e do NumPy) |
 | `supabase/migrations/` | tabelas `app_events` e `app_config` do projeto Supabase só do Impostor, com as regras de acesso |
 | `.github/workflows/apk-teste.yml` | a cada push na branch `apk-teste`, roda os testes com Chrome e gera um APK de teste (debug) anexado numa versão de teste do GitHub |

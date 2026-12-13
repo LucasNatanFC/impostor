@@ -1,7 +1,7 @@
 // Anúncios e compra única (monetize.js) com plugins falsos do AdMob e da RevenueCat, sem rede.
 //   node tests/monetize.mjs
 import assert from 'node:assert/strict';
-import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText } from '../monetize.js';
+import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText, adAudience } from '../monetize.js';
 
 let checks = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); checks += 1; };
@@ -229,6 +229,52 @@ const SETTINGS = (key = 'goog_teste') => ({
   const naoPede = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true, privacyOptionsRequirementStatus: 'NOT_REQUIRED' } }) }), getConfig: () => CFG, storage: mem(), settings: SETTINGS('') });
   await naoPede.start();
   ok(!naoPede.needsAdChoices(), 'Brasil: sem o botão');
+}
+
+{
+  // Faixa de idade (ECA Digital): menor ou sem resposta recebe só anúncio não personalizado e marcado.
+  eq(adAudience(null), { npa: true, tagForUnderAgeOfConsent: true, tagForChildDirectedTreatment: false, maxAdContentRating: 'Teen' }, 'sem resposta conta como menor');
+  eq(adAudience('13a17').npa, true, '13 a 17: não personalizado');
+  eq(adAudience('menos13'), { npa: true, tagForUnderAgeOfConsent: true, tagForChildDirectedTreatment: true, maxAdContentRating: 'General' }, 'menos de 13: público infantil');
+  eq(adAudience('18mais'), { npa: false, tagForUnderAgeOfConsent: false, tagForChildDirectedTreatment: false, maxAdContentRating: undefined }, 'adulto: sem marcação');
+  for (const [age, npa, under] of [['13a17', true, true], ['18mais', false, false], [null, true, true]]) {
+    const seen = { consent: null, init: null, prep: [] };
+    const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+    const rc = ad.requestConsentInfo; ad.requestConsentInfo = async (o) => { seen.consent = o; return rc(o); };
+    const ini = ad.initialize; ad.initialize = async (o) => { seen.init = o; return ini(o); };
+    const pi = ad.prepareInterstitial; ad.prepareInterstitial = async (o) => { seen.prep.push(o); return pi(o); };
+    const pr = ad.prepareRewardVideoAd; ad.prepareRewardVideoAd = async (o) => { seen.prep.push(o); return pr(o); };
+    const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(''), age: () => age });
+    await m.start();
+    await m.watchForQr();
+    eq(seen.consent?.tagForUnderAgeOfConsent, under, `consentimento marca menor (${age})`);
+    eq(seen.init?.tagForUnderAgeOfConsent, under, `AdMob iniciado com a marcação de menor (${age})`);
+    ok(seen.prep.length >= 2 && seen.prep.every((o) => o.npa === npa), `todo pedido de anúncio com npa=${npa} (${age})`);
+  }
+}
+
+// Faixa trocada no meio da sessão: mais restrita pausa os anúncios até reabrir; menos restrita só prepara de novo.
+{
+  let age = '18mais';
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(''), age: () => age });
+  await m.start();
+  age = '13a17';
+  eq(m.ageChanged(), true, 'de adulto pra 13 a 17: anúncios pausam');
+  eq(await m.watchForQr(), 'unavailable', 'sem vídeo depois de ficar mais restrito');
+  let shown = false;
+  for (let i = 0; i < 10; i++) if (await m.beforeRound('qr')) shown = true;
+  eq(shown, false, 'sem intersticial depois de ficar mais restrito');
+
+  let age2 = '13a17';
+  const ad2 = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const preps = [];
+  const pi = ad2.prepareInterstitial; ad2.prepareInterstitial = async (o) => { preps.push(o); return pi(o); };
+  const m2 = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad2 }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(''), age: () => age2 });
+  await m2.start();
+  age2 = '18mais';
+  eq(m2.ageChanged(), false, 'de 13 a 17 pra adulto: anúncios seguem');
+  eq(preps.at(-1)?.npa, false, 'intersticial preparado de novo com a faixa nova');
 }
 
 console.log(`monetize: ${checks} checagens. Tudo certo.`);

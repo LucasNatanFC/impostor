@@ -1,4 +1,4 @@
-// Confere o contraste das cores do jogo (WCAG 2.2) nos dois modos, lendo os tokens de styles.css.
+// Confere o contraste das cores do jogo (WCAG 2.2), lendo os tokens de styles.css.
 // Texto normal: 4.5:1. Texto grande (palavras escritas à mão, títulos): 3:1.
 import { readFileSync } from 'node:fs';
 
@@ -11,8 +11,9 @@ function tokens(block) {
 }
 const rootStart = css.indexOf(':root {');
 const dark = tokens(css.slice(rootStart, css.indexOf('\n}', rootStart)));
+// O app é sempre escuro (paleta Tríade neon). Se um modo claro voltar, ele também é conferido.
 const lightStart = css.indexOf('@media (prefers-color-scheme: light)');
-const light = { ...dark, ...tokens(css.slice(lightStart, css.indexOf('\n}\n', lightStart))) };
+const light = lightStart < 0 ? null : { ...dark, ...tokens(css.slice(lightStart, css.indexOf('\n}\n', lightStart))) };
 
 const lum = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -46,7 +47,7 @@ const checks = [
 ];
 
 let fails = 0;
-for (const [mode, t] of [['escuro', dark], ['claro', light]]) {
+for (const [mode, t] of [['escuro', dark], ...(light ? [['claro', light]] : [])]) {
   console.log(`\nModo ${mode}`);
   for (const [fg, bg, min, label] of checks) {
     if (!t[fg] || !t[bg]) {

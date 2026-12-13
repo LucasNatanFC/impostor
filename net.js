@@ -6,7 +6,12 @@
 // celular), e a carta de cada jogador é cifrada com uma chave que só o anfitrião e
 // aquele jogador conhecem (ECDH). Ninguém na roda consegue espiar a carta do outro.
 
-import mqtt from './vendor/mqtt.esm.js';
+// A biblioteca MQTT (o maior arquivo do jogo) só baixa se o Supabase não responder.
+let mqttLib = null;
+export const loadMqtt = () => (mqttLib ??= import('./vendor/mqtt.esm.js').then((m) => m.default).catch((err) => {
+  mqttLib = null; // deixa tentar de novo na próxima conexão
+  throw err;
+}));
 import { randomId } from './random.js';
 
 // Brokers públicos, em ordem de preferência. O anfitrião usa o primeiro que responder,
@@ -102,36 +107,32 @@ export async function deriveShared(privJwk, pubB64) {
 // descartadas de propósito: a cada reconexão o app republica o estado atual, então
 // nada velho chega fora de ordem.
 export function connect({ url, will, subs = [], onConnect, onMessage, onStatus }) {
-  const client = mqtt.connect(url, {
-    clientId: `imp_${randomId(12)}`,
-    clean: true,
-    keepalive: 20,
-    reconnectPeriod: 2500,
-    connectTimeout: 8000,
-    resubscribe: false,
-    queueQoSZero: false,
-    protocolVersion: 4,
-    will,
-  });
+  let client = null; //   criado quando a biblioteca MQTT terminar de baixar
+  let stopped = false; // fechada antes de a biblioteca chegar
+  const waiting = []; //  onceConnected pedido antes de existir o client
 
   const api = {
     url,
     get connected() {
-      return client.connected;
+      return !!client?.connected;
     },
     publish(topic, text, retain = false) {
-      if (!client.connected) return false;
+      if (!client?.connected) return false;
       client.publish(topic, text, { qos: 0, retain });
       return true;
     },
     nudge() {
-      if (!client.connected && !client.reconnecting && !client.disconnecting) client.reconnect();
+      if (!client && !stopped && !loading) { start(); return; }
+      if (client && !client.connected && !client.reconnecting && !client.disconnecting) client.reconnect();
     },
     close() {
-      client.end(true);
+      stopped = true;
+      client?.end(true);
     },
     // Encerra com calma: entrega o que falta e avisa o broker (sem disparar o "caiu").
     end() {
+      stopped = true;
+      if (!client) return Promise.resolve();
       return new Promise((resolve) => {
         const timer = setTimeout(() => {
           client.end(true);
@@ -144,31 +145,63 @@ export function connect({ url, will, subs = [], onConnect, onMessage, onStatus }
       });
     },
     onceConnected(fn) {
-      if (client.connected) fn();
-      else client.once('connect', () => fn());
+      if (client?.connected) fn();
+      else if (client) client.once('connect', () => fn());
+      else waiting.push(fn);
     },
   };
 
-  client.on('connect', () => {
-    if (subs.length) client.subscribe(subs, { qos: 0 });
-    onStatus?.('online');
-    onConnect?.(api);
+  // A biblioteca vem sob demanda. Se o download falhar (rede oscilando), tenta de novo com espera crescente.
+  let loading = false;
+  let retryMs = 2000;
+  function start() {
+    loading = true;
+    onStatus?.('connecting');
+    loadMqtt().then((mqtt) => {
+    loading = false;
+    if (stopped || client) return;
+    client = mqtt.connect(url, {
+      clientId: `imp_${randomId(12)}`,
+      clean: true,
+      keepalive: 20,
+      reconnectPeriod: 2500,
+      connectTimeout: 8000,
+      resubscribe: false,
+      queueQoSZero: false,
+      protocolVersion: 4,
+      will,
+    });
+    client.on('connect', () => {
+      if (subs.length) client.subscribe(subs, { qos: 0 });
+      onStatus?.('online');
+      onConnect?.(api);
+    });
+    client.on('reconnect', () => onStatus?.('connecting'));
+    client.on('offline', () => onStatus?.('offline'));
+    client.on('close', () => {
+      if (!client.connected) onStatus?.(client.reconnecting ? 'connecting' : 'offline');
+    });
+    client.on('error', (err) => console.warn('[impostor] conexão:', err?.message || err));
+    client.on('message', (topic, payload) => onMessage?.(topic, payload.toString()));
+    for (const fn of waiting.splice(0)) client.once('connect', () => fn());
+  }).catch(() => {
+    loading = false;
+    if (stopped) return;
+    onStatus?.('offline');
+    setTimeout(() => { if (!stopped && !client && !loading) start(); }, retryMs);
+    retryMs = Math.min(retryMs * 2, 15000);
   });
-  client.on('reconnect', () => onStatus?.('connecting'));
-  client.on('offline', () => onStatus?.('offline'));
-  client.on('close', () => {
-    if (!client.connected) onStatus?.(client.reconnecting ? 'connecting' : 'offline');
-  });
-  client.on('error', (err) => console.warn('[impostor] conexão:', err?.message || err));
-  client.on('message', (topic, payload) => onMessage?.(topic, payload.toString()));
+  }
+  start();
 
-  onStatus?.('connecting');
   return api;
 }
 
 // Tenta os brokers em ordem e fica com o primeiro que conectar.
 export function connectFirst(urls, opts, perTryMs = 6000) {
   return new Promise((resolve) => {
+    // O tempo de cada broker só conta depois que a biblioteca chegou (internet lenta no site).
+    loadMqtt().catch(() => {}).then(() => tryNext());
     let i = 0;
     const tryNext = () => {
       if (i >= urls.length) {
@@ -199,6 +232,5 @@ export function connectFirst(urls, opts, perTryMs = 6000) {
         resolve({ index, conn });
       });
     };
-    tryNext();
   });
 }

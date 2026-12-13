@@ -1,6 +1,6 @@
 /* Impostor — post-its coloridos numa mesa de jogo.
-   Mesa escura e neutra por padrão (cansa menos a vista à noite); mesa clara quando o celular
-   está no modo claro. As cores fortes ficam nos post-its e nas ações, nunca no fundo todo.
+   Sempre mesa escura, na paleta Tríade neon (verde-néon, azul e rosa sobre azul-noite), a cor da marca Migué.
+   As cores fortes ficam nos post-its e nas ações, nunca no fundo todo.
    Detalhes e motivos de cada escolha: DESIGN.md. */
 
 @font-face {
@@ -20,30 +20,30 @@
 /* ================= tokens ================= */
 
 :root {
-  color-scheme: dark light;
+  color-scheme: dark;
 
   /* mesa (modo escuro, padrão) */
-  --bg: #1b1823; /*          grafite puxado pro berinjela: escuro, mas não preto */
-  --bg-glow: #272233; /*     luz de luminária no topo da mesa */
-  --raise: #262131; /*       folhas de menu */
-  --fg: #f4efe6; /*          off-white quente (branco puro "vibra" no escuro) */
-  --fg-2: #bcb4c9;
-  --line: rgba(244, 239, 230, 0.28);
-  --press: rgba(244, 239, 230, 0.08);
-  --cta: #ffd54a; /*         amarelo: ação principal */
-  --cta-ink: #1b1823;
-  --cta-edge: #b8901a;
-  --cta-off: #3d374a;
-  --cta-off-ink: #bcb4c9;
-  --cta-off-edge: #2b2636;
-  --pop: #ffe07a; /*         frases de resultado (amarelo é o que menos cansa no escuro) */
-  --logo-q: #ff7a6b;
-  --danger: #ff8a7a;
-  --award: #ffb7cf;
-  --online: #6fdc9f;
+  --bg: #0e1020; /*          azul-noite: escuro, mas não preto (paleta Tríade neon) */
+  --bg-glow: #1a1e38; /*     luz de luminária no topo da mesa */
+  --raise: #191c30; /*       folhas de menu */
+  --fg: #f2f3fa; /*          quase branco, levemente frio (branco puro "vibra" no escuro) */
+  --fg-2: #a3a7c2;
+  --line: rgba(242, 243, 250, 0.28);
+  --press: rgba(242, 243, 250, 0.08);
+  --cta: #7cff4f; /*         verde-néon: ação principal */
+  --cta-ink: #0e1020;
+  --cta-edge: #3fb51f;
+  --cta-off: #2a2e47;
+  --cta-off-ink: #b4b8d2;
+  --cta-off-edge: #20233a;
+  --pop: #7cff4f; /*         frases de resultado, no verde da marca */
+  --logo-q: #ff3d7a;
+  --danger: #ff5c8f; /*      rosa, não vermelho: quem confunde verde e vermelho distingue */
+  --award: #8fb0ff;
+  --online: #7cff4f;
   --shadow: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.4)) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.32));
   --sheet-shadow: 0 -14px 36px rgba(0, 0, 0, 0.5);
-  --backdrop: rgba(10, 8, 16, 0.66);
+  --backdrop: rgba(6, 7, 16, 0.7);
 
   /* post-its: os mesmos nos dois modos */
   --n-amarelo: #ffe07a;
@@ -58,8 +58,8 @@
   --ink-2: #4c4557; /*       lápis */
   --red: #a31c15; /*         caneta vermelha: o impostor */
   --green: #125a35;
-  --hl: #ffd54a; /*          marca-texto em cima do papel */
-  --hl-ink: #1b1823;
+  --hl: #7cff4f; /*          marca-texto verde-néon em cima do papel */
+  --hl-ink: #0e1020;
 
   /* uma cor por jogador (bolinha ao lado do nome) */
   --p0: #d6336c;
@@ -75,32 +75,6 @@
   --ui: 'Atkinson', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --linha: 2.25rem; /*       altura de cada linha nas listas */
   --gutter: 1.25rem;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f3f0fa; /*        lilás bem claro, sem ser branco nem creme */
-    --bg-glow: #fdfcff;
-    --raise: #ffffff;
-    --fg: #22203a;
-    --fg-2: #57536c;
-    --line: rgba(34, 32, 58, 0.26);
-    --press: rgba(34, 32, 58, 0.06);
-    --cta: #5b3fd1; /*       violeta: amarelo some no fundo claro */
-    --cta-ink: #ffffff;
-    --cta-edge: #3d27a0;
-    --cta-off: #dcd7ec;
-    --cta-off-ink: #57536c;
-    --cta-off-edge: #c4bdda;
-    --pop: #4b2fc4;
-    --logo-q: #c8281f;
-    --danger: #b3221a;
-    --award: #b3221a;
-    --online: #17683f;
-    --shadow: drop-shadow(0 8px 12px rgba(52, 40, 110, 0.16)) drop-shadow(0 1px 1px rgba(52, 40, 110, 0.2));
-    --sheet-shadow: 0 -14px 36px rgba(52, 40, 110, 0.18);
-    --backdrop: rgba(34, 32, 58, 0.4);
-  }
 }
 
 /* Quem pede mais contraste no celular: texto secundário vira principal e contornos ficam firmes. */
@@ -1183,7 +1157,8 @@ button {
 .slip .chip[aria-pressed='true'] {
   background: var(--hl);
   color: var(--hl-ink);
-  box-shadow: none;
+  /* borda de caneta: o verde sozinho quase some no papel pastel */
+  box-shadow: inset 0 0 0 2px var(--ink);
 }
 
 .chip--mini {
@@ -1495,6 +1470,47 @@ button {
 .screen--home > .link {
   align-self: center;
   margin-top: 0.75rem;
+}
+
+.home-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 0.5rem;
+  margin-top: 0.75rem;
+}
+
+/* Celular baixo (320x568, 360x640): o leque encolhe pra "Criar sala" aparecer sem rolar. */
+@media (max-height: 700px) {
+  .hero {
+    gap: 0.6rem;
+    padding-block: 0.25rem 0.75rem;
+  }
+
+  .deck {
+    zoom: 0.62;
+  }
+
+  .tagline {
+    font-size: 1.25rem;
+  }
+}
+
+/* Sala grátis acima do limite: aviso na própria sala, com saída. */
+.limit-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: var(--raise);
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+
+.limit-box p {
+  margin: 0;
 }
 
 @media (prefers-contrast: more) {

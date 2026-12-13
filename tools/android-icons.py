@@ -8,15 +8,15 @@ import importlib.util
 
 ROOT = Path(__file__).resolve().parent.parent
 RES = ROOT / 'android/app/src/main/res'
-MESA = (0x1b, 0x18, 0x23)
+MESA = (0x0e, 0x10, 0x20)
 
 icon = Image.open(ROOT / 'icons/icon-512.png').convert('RGBA')           # quadrado arredondado
-full = Image.open(ROOT / 'icons/icon-maskable-512.png').convert('RGBA')  # sem borda, post-it na área segura
-# Ícone adaptável: post-it maior (o Android mostra 72 dp de 108; a área segura é o círculo de 66 dp).
+full = Image.open(ROOT / 'icons/icon-maskable-512.png').convert('RGBA')  # sem borda, personagem na área segura
+# Ícone adaptável: personagem maior (o Android mostra 72 dp de 108; a área segura é o círculo de 66 dp).
 spec = importlib.util.spec_from_file_location('migue', ROOT / 'tools/migue-icons.py')
 migue = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(migue)
-adaptive = migue.scene(512, note=0.62, radius=0, dy=0.01)
+adaptive = migue.scene(512, note=0.85, radius=0)
 
 DENS = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
 
@@ -46,16 +46,16 @@ for png in sorted(RES.glob('drawable*/splash.png')):
     w, h = Image.open(png).size
     side = round(min(w, h) * 0.30)
     top = (h - side) // 2 - round(side * 0.2)
-    # Só o post-it sobre a mesa lisa (sem a placa arredondada do ícone).
+    # Só o personagem sobre a mesa lisa (sem a placa arredondada do ícone).
     flat = Image.new('RGBA', (w * migue.SS, h * migue.SS), MESA + (255,))
     flat = migue.place(flat, side * migue.SS, (w * migue.SS / 2, (top + side / 2) * migue.SS))
     out = flat.resize((w, h), Image.LANCZOS)
     d = ImageDraw.Draw(out)
     d.text((w / 2, top + side + side * 0.42), 'Migué', font=migue.font(round(side * 0.36)),
-           fill=(0xf6, 0xf1, 0xff), anchor='ms')
+           fill=(0xf2, 0xf3, 0xfa), anchor='ms')
     out.convert('RGB').save(png)
 
 (RES / 'values/ic_launcher_background.xml').write_text(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-    '    <color name="ic_launcher_background">#1B1823</color>\n</resources>\n')
+    '    <color name="ic_launcher_background">#0E1020</color>\n</resources>\n')
 print('ícones e abertura do Android gerados')
