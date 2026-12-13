@@ -42,15 +42,15 @@ Ficam no começo de `styles.css`.
 | rosa | `#ffb7cf` | quem era o impostor |
 | branco | `#fffdf7` | QR code |
 
-No papel: caneta azul `--ink #1f2b6e` (texto), lápis `--ink-2 #4c4557` (texto menor), caneta vermelha `--red #a31c15` (o impostor), marca-texto `--hl #ffd54a`.
+No papel: caneta azul `--ink #1f2b6e` (texto), lápis `--ink-2 #4c4557` (texto menor), caneta vermelha `--red #a31c15` (o impostor), marca-texto `--hl #7cff4f` (o verde da marca, com texto `--hl-ink #0e1020`).
 
 **Cor de cada jogador:** quem entra na sala ganha uma de 8 cores (`--p0` a `--p7`), a primeira que estiver livre. A bolinha aparece antes do nome na roda, na votação, na contagem, nos palpites, na melhor dica e no placar, pra achar a pessoa rápido. A cor nunca é a única informação: o nome está sempre escrito ao lado.
 
 ## Ícone e imagem do convite
 
-O ícone do Migué: na mesa escura, um post-it amarelo "disfarçado" (óculos redondos, narigão rosa e bigode) olhando de lado, que é o que faz quem está dando migué. O rosa do nariz é a cor do impostor no jogo. A versão "maskable" (Android) deixa o post-it dentro do círculo central, então nada é cortado em ícone redondo.
+O ícone do Migué: no fundo escuro `#0e1020`, o É do nome vira o personagem, com sorriso nervoso e gotas de suor azuis, que é a cara de quem está dando migué. O acento é o verde da marca. A arte vem de `icons/e-nervoso.png` (recolorida de uma imagem feita no Gemini; o plano é redesenhar em vetor). A versão "maskable" (Android) deixa o personagem dentro do círculo central, então nada é cortado em ícone redondo.
 
-`icons/share.png` (1200 × 630) é a imagem que aparece quando o link do jogo é mandado no WhatsApp e afins: o post-it disfarçado, o nome Migué e "o jogo do impostor", tudo no centro porque alguns apps cortam a prévia num quadrado. O endereço dela em `index.html` precisa ser completo (com `https://`), senão o WhatsApp não acha a imagem; quem publicar o jogo em outro endereço troca ali.
+`icons/share.png` (1200 × 630) é a imagem que aparece quando o link do jogo é mandado no WhatsApp e afins: o É de Migué, o nome Migué e "o jogo do impostor", tudo no centro porque alguns apps cortam a prévia num quadrado. O endereço dela em `index.html` precisa ser completo (com `https://`), senão o WhatsApp não acha a imagem; quem publicar o jogo em outro endereço troca ali.
 
 Pra gerar tudo de novo depois de mudar as cores: `python3 tools/migue-icons.py` e depois `python3 tools/android-icons.py`. **Depois de mudar um ícone, aumente o `?v=` nos endereços** em `manifest.webmanifest` e `index.html`. Desde o Chrome 144, o Android só troca o ícone de quem já instalou o app se o endereço do ícone mudar.
 

@@ -16,7 +16,7 @@ full = Image.open(ROOT / 'icons/icon-maskable-512.png').convert('RGBA')  # sem b
 spec = importlib.util.spec_from_file_location('migue', ROOT / 'tools/migue-icons.py')
 migue = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(migue)
-adaptive = migue.scene(512, note=0.70, radius=0)
+adaptive = migue.scene(512, note=0.85, radius=0)
 
 DENS = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
 
