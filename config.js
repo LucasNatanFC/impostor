@@ -44,7 +44,7 @@ export const MONETIZE = {
     live: {
       interstitial: 'ca-app-pub-2964696306979218/7301901677', // "Entre Partidas"
       rewarded: 'ca-app-pub-2964696306979218/7084465165', // "Liberar sala"
-      banner: '', // falta o Lucas criar o bloco de banner no AdMob. Vazio: sem banner no pacote da loja.
+      banner: 'ca-app-pub-2964696306979218/7718271435', // banner da configuração e da sala
     },
   },
   revenuecat: {
