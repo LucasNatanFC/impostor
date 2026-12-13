@@ -120,7 +120,8 @@ const money = createMonetize({
 const allowedCats = () => money.allowedCats(CATEGORIES.map((c) => c.id));
 
 const S = {
-  config: metrics.config((cfg) => { S.config = cfg; }),
+  // Configuração nova (preço, promoção, o que é grátis) redesenha a tela na hora.
+  config: metrics.config((cfg) => { S.config = cfg; render(); }),
   mode: 'home', //       'home' | 'host' | 'player'
   hostView: 'lobby', //  anfitrião: 'lobby' (QR e ajustes) | 'round'
   conn: 'offline', //    'connecting' | 'online' | 'offline'
@@ -521,8 +522,8 @@ async function finishChoosing(word, hint, impWord) {
 async function startRound() {
   const H = S.host;
   if (!H || H.players.length < minPlayers(H)) return;
-  if (money.qrLocked(H.players.length) && !(await unlockQr(H.players.length))) return render();
   if (!freeCheck(H.settings, (k, v) => { H.settings[k] = v; saveHost(); schedulePublish(); })) return render();
+  if (money.qrLocked(H.players.length) && !(await unlockQr(H.players.length))) return render();
   if ((await money.beforeRound('qr')) && money.takeNudge()) await nudgeOffer();
   if (!S.host || S.host.players.length < minPlayers(S.host)) return render();
   track('round_start', roundProps('qr', H.players.length, H.settings));
@@ -1393,27 +1394,30 @@ function chip(kind, id, label, pressed, attr, extra = '') {
 const lockAttr = (kind, id) => (money.locked(kind, id) ? 'data-locked' : '');
 const lockNote = (kind, id) => (money.locked(kind, id) ? ` <span class="lock-tag">${LOCK_SVG}Completo</span>` : '');
 
+// Nome do que está trancado e a concordância ("liberado" ou "liberada").
 const LOCK_NAME = {
-  cat: (id) => `O tema ${CATEGORIES.find((c) => c.id === id)?.label || id}`,
-  level: (id) => `O nível ${LEVELS.find((l) => l.id === id)?.label || id}`,
-  mode: (id) => (id === 'judge' ? 'O modo juiz' : 'A palavra parecida'),
+  cat: (id) => [`O tema ${CATEGORIES.find((c) => c.id === id)?.label || id}`, 'liberado'],
+  level: (id) => [`O nível ${LEVELS.find((l) => l.id === id)?.label || id}`, 'liberado'],
+  mode: (id) => (id === 'judge' ? ['O modo juiz', 'liberado'] : ['A palavra parecida', 'liberada']),
 };
 
 // Toque em algo trancado: oferta com compra ou vídeo que libera só isso até fechar o app.
 async function unlockFeature(kind, id) {
   track('lock_tap', { kind, item: id });
-  const what = LOCK_NAME[kind](id);
+  const [what, done] = LOCK_NAME[kind](id);
   const ret = await offerSheet({
     title: `${what} é do Migué Completo`,
-    lead: 'Compre uma vez e libere tudo, ou assista um vídeo pra liberar só isso até fechar o app.',
+    lead: money.canBuy()
+      ? 'Compre uma vez e libere tudo, ou assista um vídeo pra liberar só isso até fechar o app.'
+      : 'Assista um vídeo pra liberar só isso até fechar o app.',
     watch: 'Assistir um vídeo e liberar',
     from: `lock_${kind}`,
   });
-  if (ret === 'buy') return buyComplete(`lock_${kind}`);
+  if (ret?.startsWith('buy')) return buyComplete(`lock_${kind}`, ret);
   if (ret === 'restore') { await restoreComplete(); return !money.locked(kind, id); }
   if (ret === 'watch') {
     const res = await money.watchToUnlock(`${kind}:${id}`);
-    if (res === 'ok') { toast(`${what} está liberado até você fechar o app.`); return true; }
+    if (res === 'ok') { toast(`${what} está ${done} até você fechar o app.`); return true; }
     toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, então não liberou.' : 'Nenhum vídeo disponível agora. Tente de novo com internet.');
   }
   return false;
@@ -2385,10 +2389,16 @@ function render() {
 
 // Banner do AdMob só nas telas de configuração (sala do QR e num celular só) e nunca com folha aberta:
 // fica por cima da página, embaixo, e cobriria os botões da folha.
-const AD_BANNER_VIEWS = new Set(['h-lobby', 'l-setup']);
+// Na sala do QR, só entre rodadas: o botão "Sala e QR code" abre a sala com a rodada ainda rolando.
+// Some também com o teclado aberto (o banner sobe junto e fica colado no campo de nome).
 function syncAdBanner() {
-  money.banner(AD_BANNER_VIEWS.has(lastKey) && !dlg.open);
+  const between = (lastKey === 'h-lobby' && (!S.host?.round || S.host.round.phase === 'reveal'))
+    || (lastKey === 'l-setup' && !!S.local && !L.busy(S.local));
+  const typing = !!document.activeElement?.matches?.('input:not([type=checkbox]), textarea');
+  money.banner(between && !dlg.open && !typing);
 }
+app.addEventListener('focusin', syncAdBanner);
+app.addEventListener('focusout', () => setTimeout(syncAdBanner, 0));
 
 // Palavras grandes encolhem até a maior palavra caber na largura (em vez de quebrar no meio).
 function fitText() {
@@ -2483,6 +2493,7 @@ const privacyUrl = () => new URL('privacidade.html', siteBase().replace(/[?#].*$
 
 async function showRules() {
   const on = metrics.isOn();
+  if (money.available() && !money.isPremium() && money.canBuy()) track('offer_view', { from: 'rules', promo: money.offer().promo });
   const ret = await sheet(`${RULES}
   <p><strong>Privacidade:</strong> o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras. <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">Política de privacidade</a></p>
   <button class="link" type="button" data-ret="stats">${on ? 'Não enviar estatísticas de uso' : 'Voltar a enviar estatísticas de uso'}</button>
@@ -2491,7 +2502,7 @@ async function showRules() {
   if (ret === 'stats') {
     metrics.setEnabled(!on);
     toast(on ? 'Pronto, o jogo não envia mais estatísticas de uso.' : 'Pronto, as estatísticas de uso voltaram.');
-  } else if (ret === 'buy') buyComplete();
+  } else if (ret?.startsWith('buy')) buyComplete('rules', ret);
   else if (ret === 'restore') restoreComplete();
   else if (ret === 'adchoices') {
     if (!(await money.adChoices())) toast('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.');
@@ -2519,12 +2530,12 @@ async function changeAge() {
 
 // Migué Completo fora do "Como jogar": tela inicial e menu da sala.
 async function showComplete() {
-  if (!money.isPremium()) track('offer_view', { from: 'menu', promo: money.offer().promo });
+  if (!money.isPremium() && money.canBuy()) track('offer_view', { from: 'menu', promo: money.offer().promo });
   const ret = await sheet(`
     <h2 class="sheet-title">Migué Completo</h2>
     ${completeBlock()}
     <button class="link link--paper" type="button" data-ret="close">Fechar</button>`);
-  if (ret === 'buy') buyComplete('menu');
+  if (ret?.startsWith('buy')) buyComplete('menu', ret);
   else if (ret === 'restore') restoreComplete();
   else if (ret === 'adchoices') {
     if (!(await money.adChoices())) toast('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.');
@@ -2543,7 +2554,7 @@ function completeBlock() {
   // Enquanto a loja não estiver ligada (versão de teste), não oferece compra nem restaurar.
   if (!money.canBuy()) return choices;
   return `<div class="offer" data-complete>${offerBox()}</div>
-  <button class="btn btn-paper" type="button" data-ret="buy">Comprar por ${esc(money.price())}</button>
+  <button class="btn btn-paper" type="button" data-ret="buy:${esc(money.productNow())}">Comprar por ${esc(money.price())}</button>
   <button class="link" type="button" data-ret="restore">Restaurar compra</button>
   ${choices}`;
 }
@@ -2554,10 +2565,16 @@ function offerBox() {
   const o = money.offer();
   const free = freeTier(S.config);
   const max = money.qrMax();
-  const price = o.promo
-    ? `<p class="offer-price" data-offer-price><s data-offer-full><span class="sr-only">de </span>${esc(money.fullPrice())}</s> <strong><span class="sr-only">por </span>${esc(money.price())}</strong></p>
-       <p class="offer-until" data-offer-until>${esc(o.label)} até ${o.until}.</p>`
-    : `<p class="offer-price" data-offer-price><strong>${esc(money.price())}</strong></p>`;
+  // Lançamento: o preço cheio ainda não foi cobrado, então não risca (CDC: "de" tem que ser preço real).
+  // Promoções depois do lançamento: cheio riscado. Nos dois, a data de fim, sem contagem regressiva.
+  let price = `<p class="offer-price" data-offer-price><strong>${esc(money.price())}</strong></p>`;
+  if (o.promo && o.kind === 'sale') {
+    price = `<p class="offer-price" data-offer-price><s data-offer-full><span class="sr-only">de </span>${esc(money.fullPrice())}</s> <strong><span class="sr-only">por </span>${esc(money.price())}</strong></p>
+       <p class="offer-until" data-offer-until>${esc(o.label)} até ${o.until}.</p>`;
+  } else if (o.promo) {
+    price = `<p class="offer-price" data-offer-price><strong>${esc(money.price())}</strong></p>
+       <p class="offer-until" data-offer-until>${esc(o.label)} até ${o.until}. Depois, ${esc(money.fullPrice())}.</p>`;
+  }
   return `<p class="offer-name">Migué Completo</p>
     ${price}
     <ul class="offer-perks">
@@ -2571,15 +2588,16 @@ function offerBox() {
 }
 
 // Folha de oferta: compra, vídeo (quando faz sentido), restaurar e "Agora não".
+// O botão de compra leva o produto mostrado (buy:<id>): se a promoção acabar antes do toque, não cobra outro preço.
 function offerSheet({ title, lead = '', watch = '', from = '' }) {
-  track('offer_view', { from, promo: money.offer().promo });
   const buy = money.canBuy();
+  if (buy) track('offer_view', { from, promo: money.offer().promo });
   return sheet(`
     <h2 class="sheet-title">${esc(title)}</h2>
     ${lead ? `<p>${esc(lead)}</p>` : ''}
     ${buy ? `<div class="offer" data-offer>${offerBox()}</div>` : ''}
     <div class="stack">
-      ${buy ? `<button class="btn btn-primary" type="button" data-ret="buy">Comprar por ${esc(money.price())}</button>` : ''}
+      ${buy ? `<button class="btn btn-primary" type="button" data-ret="buy:${esc(money.productNow())}">Comprar por ${esc(money.price())}</button>` : ''}
       ${watch ? `<button class="btn ${buy ? 'btn-paper' : 'btn-primary'}" type="button" data-ret="watch">${esc(watch)}</button>` : ''}
       ${buy ? '<button class="link link--paper" type="button" data-ret="restore">Restaurar compra</button>' : ''}
       <button class="link link--paper" type="button" data-ret="no">Agora não</button>
@@ -2589,13 +2607,15 @@ function offerSheet({ title, lead = '', watch = '', from = '' }) {
 // Depois do 2º anúncio entre partidas da sessão, uma vez: lembra que dá pra tirar os anúncios.
 async function nudgeOffer() {
   const ret = await offerSheet({ title: 'Cansou dos anúncios?', lead: 'Com o Migué Completo, a próxima rodada já vem sem anúncio. E ainda libera o resto do jogo.', from: 'nudge' });
-  if (ret === 'buy') await buyComplete('nudge');
+  if (ret?.startsWith('buy')) await buyComplete('nudge', ret);
   else if (ret === 'restore') await restoreComplete();
 }
 
-async function buyComplete(from = 'menu') {
-  const res = await money.buy(from);
+async function buyComplete(from = 'menu', ret = '') {
+  const shown = ret.startsWith('buy:') ? ret.slice(4) : null;
+  const res = await money.buy(from, shown);
   if (res === 'ok') toast('Pronto! O Migué Completo está ativo neste celular.');
+  else if (res === 'changed') toast(`O preço mudou agora: o Migué Completo está por ${money.price()}. Confira e toque de novo.`);
   else if (res === 'unavailable') toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
   render();
   return res === 'ok';
@@ -2624,7 +2644,7 @@ async function unlockQr(n) {
     toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, a sala continua no limite.' : 'Nenhum vídeo disponível agora. Tente de novo com internet.');
     return false;
   }
-  if (ret === 'buy') return buyComplete('qr_limit');
+  if (ret?.startsWith('buy')) return buyComplete('qr_limit', ret);
   if (ret === 'restore') { await restoreComplete(); return !money.qrLocked(n); }
   toast('Pra começar sem liberar, toque em "tirar" em alguém da roda.');
   return false;

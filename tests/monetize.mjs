@@ -37,6 +37,11 @@ eq(priceText('R$ 18,99', 19.9), 'R$ 18,99', 'preço da loja vence');
   ok(!offerState({ offer: { promo_until: 'amanhã' } }).promo, 'data inválida: sem promoção');
   ok(!offerState({ offer: { promo_until: '2027-01-12', promo_brl: 25 } }, at('2027-01-01T12:00:00Z')).promo, 'promoção maior que o cheio é ignorada');
   eq(offerState({ offer: { promo_until: '2027-02-20', promo_label: 'Promoção de Carnaval' } }, at('2027-02-10T12:00:00Z')).label, 'Promoção de Carnaval', 'nome da promoção vem da configuração');
+  eq(offerState(promo, at('2027-01-01T12:00:00Z')).kind, 'launch', 'padrão é lançamento (sem riscar o cheio)');
+  eq(offerState({ offer: { promo_until: '2027-02-20', promo_kind: 'sale' } }, at('2027-02-10T12:00:00Z')).kind, 'sale', 'promoção depois do lançamento');
+  ok(!offerState({ offer: { promo_until: '2027-02-30' } }, at('2027-02-10T12:00:00Z')).promo, 'data que não existe: sem promoção');
+  ok(!offerState({ offer: { promo_until: '2099-01-01' } }, at('2027-01-01T12:00:00Z')).promo, 'janela longa demais (erro de digitação): sem promoção');
+  eq(offerState(promo, at('2026-12-20T12:00:00Z')).until, '12/01/2027', 'virada de ano mostra o ano');
 }
 
 // Trancas do grátis: 5 temas, Fácil e Médio; palavra parecida e juiz no Completo.
@@ -146,6 +151,7 @@ const SETTINGS = (key = 'goog_teste') => ({
   eq(m.price(), 'R$ 19,90', 'sem promoção: preço cheio da loja');
   ok(m.locked('cat', 'transporte') && !m.locked('cat', 'comida'), 'app: tema do Completo trancado');
   eq(m.allowedCats(['comida', 'transporte', 'festa']), ['comida', 'festa'], '"Todos os temas" no grátis só sorteia os liberados');
+  eq(m.allowedCats(['transporte', 'ideias', 'comida']), ['comida'], 'nunca devolve lista vazia');
   const shown = [];
   for (let n = 1; n <= 7; n += 1) if (await m.beforeRound(n % 2 ? 'qr' : 'one_phone')) shown.push(n);
   eq(shown, [3, 5, 7], 'anúncio só antes da 3ª, 5ª e 7ª rodadas');
@@ -184,12 +190,26 @@ const SETTINGS = (key = 'goog_teste') => ({
   eq(await m.buy(), 'ok', 'compra na promoção');
   ok(rc.log.includes('buy:impostor_completo_promo'), 'compra o produto da promoção');
 
-  // Produto da promoção ainda não existe na loja: não vende o cheio no lugar.
+  // Produto da promoção ainda não existe na loja: a tela volta pro cheio e vende o cheio.
   const rc2 = fakePurchases({ noPromo: true });
   const m2 = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc2 }), getConfig: () => cfg, storage: mem(), settings: SETTINGS() });
   await m2.start();
-  eq(await m2.buy(), 'unavailable', 'sem o produto da promoção, não cobra o cheio');
-  ok(!rc2.log.some((x) => x.startsWith('buy:')), 'nenhuma compra feita');
+  ok(!m2.offer().promo && m2.price() === 'R$ 19,90', 'loja sem o produto da promoção: sem promoção na tela');
+  eq(await m2.buy('menu', m2.productNow()), 'ok', 'vende o cheio');
+  ok(rc2.log.includes('buy:impostor_completo'), 'comprou o produto cheio');
+
+  // A janela virou entre abrir a oferta e tocar em comprar: não cobra outro preço.
+  const m4 = createMonetize({ native: () => true, plugins: () => ({ Purchases: fakePurchases() }), getConfig: () => cfg, storage: mem(), settings: SETTINGS() });
+  await m4.start();
+  eq(await m4.buy('menu', 'impostor_completo'), 'changed', 'preço mudou: avisa em vez de cobrar');
+
+  // Já comprou um dos dois (reinstalou): restaura em vez de cobrar o outro.
+  const rc5 = fakePurchases();
+  const m5 = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc5 }), getConfig: () => cfg, storage: mem(), settings: SETTINGS() });
+  await m5.start();
+  rc5.restorePurchases = async () => ({ customerInfo: { entitlements: { active: { completo: { isActive: true } } } } });
+  eq(await m5.buy(), 'ok', 'compra anterior achada');
+  ok(!rc5.log.some((x) => x.startsWith('buy:')), 'sem cobrança nova');
 
   // Sem produto de promoção configurado no app: não existe promoção.
   const s3 = SETTINGS(); s3.revenuecat.promoProduct = '';
@@ -208,6 +228,8 @@ const SETTINGS = (key = 'goog_teste') => ({
   const heights = [];
   const events = [];
   const st = SETTINGS(); st.admob.test.banner = 'teste-ban';
+  const lis = new Map();
+  ad.addListener = async (n, f) => { lis.set(n, f); return { remove: async () => {} }; };
   const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad, Purchases: fakePurchases() }), getConfig: () => CFG, storage: mem(), settings: st,
     age: () => '13a17', onBanner: (h) => heights.push(h), track: (e) => events.push(e) });
   await m.start();
@@ -216,8 +238,11 @@ const SETTINGS = (key = 'goog_teste') => ({
   await m.banner(false);
   await m.banner(true);
   eq(ad.log.filter((x) => /anner/.test(x)), ['banner:teste-ban:BOTTOM_CENTER:npa=true', 'hideBanner', 'resumeBanner'], 'mostra uma vez, esconde e volta; menor recebe não personalizado');
-  eq(events.filter((e) => e === 'ad_banner').length, 1, 'evento do banner uma vez por sessão');
-  eq(heights.at(-1), 0, 'sem tamanho ainda: altura 0');
+  eq(events.filter((e) => e === 'ad_banner').length, 0, 'sem impressão, sem evento');
+  lis.get('bannerAdImpression')(); lis.get('bannerAdImpression')();
+  eq(events.filter((e) => e === 'ad_banner').length, 1, 'evento do banner na impressão, uma vez por sessão');
+  lis.get('bannerAdSizeChanged')({ width: 360, height: 60 });
+  eq(heights.at(-1), 60, 'altura do banner vai pra página');
   await m.buy();
   await m.banner(true);
   ok(ad.log.at(-1) === 'removeBanner' && heights.at(-1) === 0, 'comprou: banner removido e não volta');

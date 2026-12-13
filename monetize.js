@@ -61,25 +61,34 @@ export function priceText(storePrice, value) {
 
 // Oferta do Migué Completo (app_config.offer, com estes valores se faltar):
 //   full_brl 19.9 (preço cheio), promo_brl 9.9, promo_until "AAAA-MM-DD" (último dia da promoção,
-//   no horário de Brasília), promo_label ("Promoção de lançamento").
-// Sem promo_until válido, ou com a data passada, vale o preço cheio. A promoção nunca é maior
-// que o preço cheio e sempre tem data de fim (CDC: "de/por" sem fim é propaganda enganosa).
-export const OFFER_DEFAULT = { full_brl: 19.9, promo_brl: 9.9, promo_until: null, promo_label: 'Promoção de lançamento' };
+//   no horário de Brasília), promo_kind 'launch' | 'sale', promo_label.
+// Sem promo_until válido, com a data passada ou a mais de PROMO_MAX_DAYS dias, vale o preço cheio.
+// A promoção nunca é maior que o preço cheio e sempre tem data de fim (CDC: "de/por" sem fim é
+// propaganda enganosa). No lançamento ('launch') o preço cheio ainda não foi cobrado, então a tela
+// não risca: diz "preço de lançamento até X, depois R$ 19,90". Promoções depois ('sale') riscam.
+export const OFFER_DEFAULT = { full_brl: 19.9, promo_brl: 9.9, promo_until: null, promo_kind: 'launch', promo_label: '' };
+export const PROMO_MAX_DAYS = 45;
 const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
 export function offerState(cfg, now = Date.now()) {
   const o = { ...OFFER_DEFAULT, ...(cfg?.offer && typeof cfg.offer === 'object' ? cfg.offer : {}) };
   const full = num(o.full_brl, OFFER_DEFAULT.full_brl);
   const promoBrl = num(o.promo_brl, OFFER_DEFAULT.promo_brl);
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(o.promo_until || ''));
-  // Fim do dia em Brasília (UTC-3) = 03:00 UTC do dia seguinte.
-  const end = m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1, 3) : NaN;
-  const promo = Number.isFinite(end) && now < end && promoBrl < full;
+  const [y, mo, d] = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [];
+  const day = m ? new Date(Date.UTC(y, mo - 1, d)) : null;
+  const real = !!day && day.getUTCFullYear() === y && day.getUTCMonth() === mo - 1 && day.getUTCDate() === d;
+  // Fim do dia em Brasília (UTC-3, sem horário de verão desde 2019) = 03:00 UTC do dia seguinte.
+  const end = real ? Date.UTC(y, mo - 1, d + 1, 3) : NaN;
+  const promo = Number.isFinite(end) && now < end && end - now <= (PROMO_MAX_DAYS + 1) * 86400e3 && promoBrl < full;
+  const kind = o.promo_kind === 'sale' ? 'sale' : 'launch';
+  const thisYear = new Date(now - 3 * 3600e3).getUTCFullYear();
   return {
     promo,
+    kind,
     fullBrl: full,
     promoBrl,
-    until: promo ? `${m[3]}/${m[2]}` : null,
-    label: String(o.promo_label || OFFER_DEFAULT.promo_label).slice(0, 40),
+    until: promo ? `${m[3]}/${m[2]}${y !== thisYear ? `/${y}` : ''}` : null,
+    label: String(o.promo_label || (kind === 'launch' ? 'Preço de lançamento' : 'Promoção')).slice(0, 40),
   };
 }
 
@@ -121,6 +130,7 @@ const alreadyOwned = (e) => String(e?.code) === '6';
 
 // Eventos do plugin AdMob 9 (show* resolve quando o anúncio abre, não quando fecha).
 const BANNER_SIZE_EVENT = 'bannerAdSizeChanged';
+const BANNER_IMPRESSION_EVENT = 'bannerAdImpression';
 const EV = {
   interstitial: ['interstitialAdDismissed', 'interstitialAdFailedToShow'],
   reward: ['onRewardedVideoAdDismissed', 'onRewardedVideoAdFailedToShow'],
@@ -159,6 +169,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   let adsReady = false;
   let storeReady = false;
   const storePrices = {}; //   preço da loja por produto (priceString)
+  let storeLoaded = false; //  a loja já respondeu a lista de produtos
   let started = null;
   let privacyRequired = false; // formulário do Google pede o botão "Opções de anúncios"
   let adsPaused = false; //    faixa de idade ficou mais restrita depois do initialize: sem anúncio até reabrir
@@ -177,10 +188,13 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   const audience = () => adAudience(age());
   // Pedido de anúncio: menor de idade ou idade desconhecida sempre sem personalização (npa).
   const adOpts = (adId) => ({ adId, isTesting: testing(), npa: audience().npa });
-  // Sem produto de promoção configurado, não existe promoção (a tela não pode prometer um preço que a loja não vende).
+  // Sem produto de promoção no app, ou a loja respondeu sem ele (não publicado), não existe promoção:
+  // a tela não promete um preço que a loja não vende, e quem quiser compra pelo cheio.
   const offer = () => {
     const o = offerState(getConfig());
-    return settings.revenuecat.promoProduct ? o : { ...o, promo: false, until: null };
+    const promoId = settings.revenuecat.promoProduct;
+    const sold = promoId && (!storeLoaded || !!storePrices[promoId]);
+    return sold ? o : { ...o, promo: false, until: null };
   };
   const rc = () => settings.revenuecat;
   const productIds = () => [rc().product, rc().promoProduct].filter(Boolean);
@@ -223,6 +237,10 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
           bannerHeight = Math.max(0, Number(size?.height) || 0);
           if (bannerShown) onBanner(bannerHeight);
         }).catch?.(() => {});
+        // Conta o banner quando ele aparece de fato (impressão), uma vez por sessão.
+        a.addListener(BANNER_IMPRESSION_EVENT, () => {
+          if (!bannerTracked) { bannerTracked = true; track('ad_banner', {}); }
+        }).catch?.(() => {});
       }
       a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
     } catch { /* sem anúncio desta vez */ }
@@ -239,6 +257,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       setPremium(customerInfo);
       const { products } = await s.getProducts({ productIdentifiers: productIds(), type: 'NON_SUBSCRIPTION' });
       for (const p of products || []) if (p?.identifier && p.priceString) storePrices[p.identifier] = p.priceString;
+      storeLoaded = true;
     } catch { /* sem internet ou loja fora: usa o que estava guardado */ }
   }
 
@@ -299,11 +318,20 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   // Compra única: 'ok', 'cancelled' ou 'unavailable' (loja ainda não configurada ou sem internet).
   // Compra o produto da hora: o de promoção dentro da janela, o cheio fora dela. Se o da promoção
   // não existir na loja, não vende o cheio no lugar (a tela mostrou o preço da promoção).
-  async function buy(from = '') {
+  // shown: produto da tela em que a pessoa tocou. Se a janela da promoção virou nesse meio tempo,
+  // devolve 'changed' em vez de cobrar outro preço.
+  async function buy(from = '', shown = null) {
     const s = store();
     if (!s || !storeReady) await startStore();
     if (!store() || !storeReady) return 'unavailable';
     const id = currentProduct();
+    if (shown && shown !== id) return 'changed';
+    // Dois produtos liberam o mesmo direito: confere antes se já comprou um deles (reinstalou,
+    // limpou os dados), pra loja não cobrar de novo pelo outro.
+    try {
+      const { customerInfo } = await store().restorePurchases();
+      if (setPremium(customerInfo)) { removeBanner(); return 'ok'; }
+    } catch { /* segue pra compra */ }
     try {
       const { products } = await store().getProducts({ productIdentifiers: [id], type: 'NON_SUBSCRIPTION' });
       const product = (products || []).find((p) => p?.identifier === id) || null;
@@ -376,20 +404,22 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       }
       bannerShown = true;
       onBanner(bannerHeight);
-      if (!bannerTracked) { bannerTracked = true; track('ad_banner', {}); }
     } else if ((!want || !can) && bannerShown && a) {
       bannerShown = false;
       onBanner(0);
       await a.hideBanner();
     }
   }
+  // Na mesma fila do banner, pra um mostrar que ainda está em andamento não voltar depois da remoção.
   function removeBanner() {
-    const a = ads();
-    const had = bannerCreated;
-    bannerShown = false;
-    bannerCreated = false;
-    onBanner(0);
-    if (a && had) bannerQueue = bannerQueue.then(() => a.removeBanner()).catch(() => {});
+    bannerQueue = bannerQueue.then(async () => {
+      const a = ads();
+      const had = bannerCreated;
+      bannerShown = false;
+      bannerCreated = false;
+      onBanner(0);
+      if (a && had) await a.removeBanner();
+    }).catch(() => {});
   }
 
   const lockedNow = (kind, id) => native() && isLocked(kind, id, getConfig(), premium, unlocked);
@@ -415,7 +445,14 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     // Tema, nível ou modo do Migué Completo ainda trancado nesta sessão.
     locked: lockedNow,
     // Temas que o "Todos os temas" pode sortear agora (null = todos).
-    allowedCats: (ids) => (ids.some((id) => lockedNow('cat', id)) ? ids.filter((id) => !lockedNow('cat', id)) : null),
+    // Se a configuração deixar a lista vazia, usa os temas grátis padrão (nunca "todos" por engano).
+    allowedCats: (ids) => {
+      if (!ids.some((id) => lockedNow('cat', id))) return null;
+      const open = ids.filter((id) => !lockedNow('cat', id));
+      return open.length ? open : ids.filter((id) => FREE_DEFAULT.cats.includes(id));
+    },
+    // Produto à venda agora (a tela guarda e manda de volta no buy).
+    productNow: currentProduct,
     // Preço da hora (o da promoção dentro da janela) e o preço cheio, para riscar na oferta.
     price: () => priceText(storePrices[currentProduct()], offer().promo ? offer().promoBrl : offer().fullBrl),
     fullPrice: () => priceText(storePrices[rc().product], offer().fullBrl),
