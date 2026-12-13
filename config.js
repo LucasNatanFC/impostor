@@ -31,6 +31,7 @@ export const MONETIZE = {
     test: {
       interstitial: 'ca-app-pub-3940256099942544/1033173712',
       rewarded: 'ca-app-pub-3940256099942544/5224354917',
+      banner: 'ca-app-pub-3940256099942544/9214589741', // banner adaptativo de teste
     },
     // Blocos reais do AdMob do Lucas (app Migué). Só entram com testing: false, no pacote da loja.
     // Enquanto testing for true, o app mostra só anúncio de teste: clicar no próprio anúncio real
@@ -38,11 +39,16 @@ export const MONETIZE = {
     live: {
       interstitial: 'ca-app-pub-2964696306979218/7301901677', // "Entre Partidas"
       rewarded: 'ca-app-pub-2964696306979218/7084465165', // "Liberar sala"
+      banner: '', // falta o Lucas criar o bloco de banner no AdMob. Vazio: sem banner no pacote da loja.
     },
   },
   revenuecat: {
     androidKey: 'goog_YCSRrFvHBTVHsQDBkRRqpleHSQU', // chave pública do app Android na RevenueCat. Vazia: sem compra.
-    product: 'impostor_completo', // produto não consumível na Play Console
+    product: 'impostor_completo', // produto não consumível na Play Console, preço cheio (R$ 19,90)
+    // Mesmo Migué Completo com preço de promoção (R$ 9,90), vendido só dentro da janela de promoção
+    // (app_config.offer.promo_until). A Play não faz promoção de produto no app pela RevenueCat,
+    // então são dois produtos que liberam o mesmo direito.
+    promoProduct: 'impostor_completo_promo',
     entitlement: 'Completo', //      direito que a compra libera na RevenueCat (com C maiúsculo, como foi criado)
   },
 };

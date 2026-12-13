@@ -102,10 +102,10 @@ export const busy = (G) => !!G.round && G.round.phase !== 'reveal';
 
 // ---------- rodada ----------
 
-function drawWord(G, rand) {
+function drawWord(G, rand, allowed) {
   const s = G.settings;
   if (s.similar) {
-    const pool = pairsFor(s.cat, s.level);
+    const pool = pairsFor(s.cat, s.level, allowed);
     let fresh = pool.filter((x) => !G.usedPairs.includes(pairKey(x.pair)));
     if (!fresh.length) {
       const inPool = new Set(pool.map((x) => pairKey(x.pair)));
@@ -117,7 +117,7 @@ function drawWord(G, rand) {
     const flip = rand(2);
     return { word: pick.pair[flip], impWord: pick.pair[1 - flip], cat: pick.cat };
   }
-  const pool = poolFor(s.cat, s.level);
+  const pool = poolFor(s.cat, s.level, allowed);
   let fresh = pool.filter((w) => !G.used.includes(w.word));
   if (!fresh.length) {
     const inPool = new Set(pool.map((w) => w.word));
@@ -137,12 +137,13 @@ function archiveRound(G) {
   G.history.push({ n, participants, impostors, votes, pointed, noVote, guessers, guesses, rulings, tips });
 }
 
-export function startRound(G, rand = randInt) {
+// `allowed`: temas que o "Todos os temas" pode sortear (modo grátis); null = todos.
+export function startRound(G, rand = randInt, allowed = null) {
   if (!canStart(G)) return null;
   archiveRound(G);
   const participants = G.players.map((p) => p.id);
   const nImp = Math.max(1, Math.min(G.settings.impostors, maxImpostors(participants.length)));
-  const { word, impWord, cat } = drawWord(G, rand);
+  const { word, impWord, cat } = drawWord(G, rand, allowed);
   G.round = {
     n: (G.round?.n ?? 0) + 1,
     participants,

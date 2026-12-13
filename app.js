@@ -16,7 +16,7 @@ import qrcode from './vendor/qrcode.js';
 import * as L from './local.js';
 import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp } from './native.js';
 import { createMetrics } from './metrics.js';
-import { createMonetize } from './monetize.js';
+import { createMonetize, freeTier } from './monetize.js';
 import { SUPABASE, APP_VERSION } from './config.js';
 
 const MIN_PLAYERS = 3;
@@ -112,7 +112,12 @@ const money = createMonetize({
   getConfig: () => S.config,
   track,
   age: () => store.get(AGE_KEY),
+  // Altura do banner (fica por cima da página, embaixo): a página e a barra de botões sobem esse tanto.
+  onBanner: (h) => document.documentElement.style.setProperty('--ad-banner', `${Math.round(h) || 0}px`),
 });
+
+// Temas que o "Todos os temas" pode sortear agora (no grátis, só os liberados). null = todos.
+const allowedCats = () => money.allowedCats(CATEGORIES.map((c) => c.id));
 
 const S = {
   config: metrics.config((cfg) => { S.config = cfg; }),
@@ -517,7 +522,8 @@ async function startRound() {
   const H = S.host;
   if (!H || H.players.length < minPlayers(H)) return;
   if (money.qrLocked(H.players.length) && !(await unlockQr(H.players.length))) return render();
-  await money.beforeRound('qr');
+  if (!freeCheck(H.settings, (k, v) => { H.settings[k] = v; saveHost(); schedulePublish(); })) return render();
+  if ((await money.beforeRound('qr')) && money.takeNudge()) await nudgeOffer();
   if (!S.host || S.host.players.length < minPlayers(S.host)) return render();
   track('round_start', roundProps('qr', H.players.length, H.settings));
   if (judgeOn(H)) return startChoosing();
@@ -530,7 +536,7 @@ async function startRound() {
   let cat;
   if (similarOn(H)) {
     // Palavra parecida: sorteia um par sem repetir e o lado de cada um.
-    const pool = pairsFor(H.settings.cat, H.settings.level);
+    const pool = pairsFor(H.settings.cat, H.settings.level, allowedCats());
     H.usedPairs ??= [];
     let fresh = pool.filter((x) => !H.usedPairs.includes(pairKey(x.pair)));
     if (!fresh.length) {
@@ -545,7 +551,7 @@ async function startRound() {
     cat = pick.cat;
   } else {
     // Palavra sem repetir até acabarem as do tema e do nível.
-    const pool = poolFor(H.settings.cat, H.settings.level);
+    const pool = poolFor(H.settings.cat, H.settings.level, allowedCats());
     let fresh = pool.filter((w) => !H.used.includes(w.word));
     if (!fresh.length) {
       const inPool = new Set(pool.map((w) => w.word));
@@ -1011,7 +1017,7 @@ function suggestWord() {
   let cat;
   if (imp) {
     // Palavra parecida: sugere um par inteiro.
-    const pool = pairsFor(src?.cat || ALL.id, src?.level);
+    const pool = pairsFor(src?.cat || ALL.id, src?.level, S.mode === 'host' ? allowedCats() : null);
     const pick = pool[randInt(pool.length)];
     const flip = randInt(2);
     word = pick.pair[flip];
@@ -1019,7 +1025,7 @@ function suggestWord() {
     imp.classList.remove('is-empty');
     cat = pick.cat;
   } else {
-    const pool = poolFor(src?.cat || ALL.id, src?.level);
+    const pool = poolFor(src?.cat || ALL.id, src?.level, S.mode === 'host' ? allowedCats() : null);
     const pick = pool[randInt(pool.length)];
     word = pick.word;
     cat = pick.cat;
@@ -1174,10 +1180,11 @@ function localStep(fn) {
 async function localStart() {
   const G = S.local;
   if (!L.canStart(G)) return;
-  await money.beforeRound('one_phone');
+  if (!freeCheck(G.settings, (k, v) => { L.setSetting(G, k, v); saveLocal(); })) return render();
+  if ((await money.beforeRound('one_phone')) && money.takeNudge()) await nudgeOffer();
   if (S.local !== G || !L.canStart(G)) return render();
   track('round_start', roundProps('one_phone', G.players.length, G.settings));
-  L.startRound(G);
+  L.startRound(G, undefined, allowedCats());
   S.localView = 'game';
   buzz(60);
   localStep(() => true);
@@ -1373,6 +1380,58 @@ function rosterSlip(players, myId, canKick) {
   return `<div class="paper"><ul class="slip slip--list" aria-label="Pessoas na roda">${items.join('')}</ul></div>`;
 }
 
+// ---------- trancas do Migué Completo (só no app) ----------
+
+const LOCK_SVG = '<svg class="lock" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 7V5a3 3 0 0 1 6 0v2h.5A1.5 1.5 0 0 1 13 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-5A1.5 1.5 0 0 1 4.5 7H5Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z"/></svg>';
+
+// Chip de tema ou dificuldade: trancado mostra o cadeado e, ao tocar, a oferta.
+function chip(kind, id, label, pressed, attr, extra = '') {
+  const locked = money.locked(kind, id);
+  const name = locked ? ` aria-label="${esc(label)}, do Migué Completo"` : '';
+  return `<button class="chip${extra ? ` ${extra}` : ''}${locked ? ' chip--locked' : ''}" type="button" ${attr}="${id}"${locked ? ' data-locked' : ''}${name} aria-pressed="${pressed}">${locked ? LOCK_SVG : ''}${label}</button>`;
+}
+const lockAttr = (kind, id) => (money.locked(kind, id) ? 'data-locked' : '');
+const lockNote = (kind, id) => (money.locked(kind, id) ? ` <span class="lock-tag">${LOCK_SVG}Completo</span>` : '');
+
+const LOCK_NAME = {
+  cat: (id) => `O tema ${CATEGORIES.find((c) => c.id === id)?.label || id}`,
+  level: (id) => `O nível ${LEVELS.find((l) => l.id === id)?.label || id}`,
+  mode: (id) => (id === 'judge' ? 'O modo juiz' : 'A palavra parecida'),
+};
+
+// Toque em algo trancado: oferta com compra ou vídeo que libera só isso até fechar o app.
+async function unlockFeature(kind, id) {
+  track('lock_tap', { kind, item: id });
+  const what = LOCK_NAME[kind](id);
+  const ret = await offerSheet({
+    title: `${what} é do Migué Completo`,
+    lead: 'Compre uma vez e libere tudo, ou assista um vídeo pra liberar só isso até fechar o app.',
+    watch: 'Assistir um vídeo e liberar',
+    from: `lock_${kind}`,
+  });
+  if (ret === 'buy') return buyComplete(`lock_${kind}`);
+  if (ret === 'restore') { await restoreComplete(); return !money.locked(kind, id); }
+  if (ret === 'watch') {
+    const res = await money.watchToUnlock(`${kind}:${id}`);
+    if (res === 'ok') { toast(`${what} está liberado até você fechar o app.`); return true; }
+    toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, então não liberou.' : 'Nenhum vídeo disponível agora. Tente de novo com internet.');
+  }
+  return false;
+}
+
+// Antes de começar: opção trancada que ficou salva (liberada por vídeo numa sessão anterior)
+// volta pra uma grátis, com aviso. Devolve false quando mudou algo, pra pessoa ver antes de começar.
+function freeCheck(st, set) {
+  const changed = [];
+  if (money.locked('cat', st.cat)) { set('cat', ALL.id); changed.push('o tema'); }
+  if (money.locked('level', levelOf(st.level))) { set('level', freeTier(S.config).levels.includes(DEFAULT_LEVEL) ? DEFAULT_LEVEL : freeTier(S.config).levels[0] || DEFAULT_LEVEL); changed.push('a dificuldade'); }
+  if (st.similar && money.locked('mode', 'similar')) { set('similar', false); changed.push('a palavra parecida'); }
+  if (st.judge && money.locked('mode', 'judge')) { set('judge', false); changed.push('o modo juiz'); }
+  if (!changed.length) return true;
+  toast(`Sem o Migué Completo, mudei ${changed.join(', ')}. Confira e comece de novo.`);
+  return false;
+}
+
 // Sala com QR no modo grátis: avisa o limite antes, e não só na hora de começar.
 function limitNote(n) {
   if (!money.qrLimited()) return '';
@@ -1442,13 +1501,13 @@ function viewLobby() {
       <div>
         <h2 class="section-title">Tema das palavras</h2>
         <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...CATEGORIES].map((c) => `<button class="chip" type="button" data-act="cat" data-cat="${c.id}" aria-pressed="${H.settings.cat === c.id}">${c.label}</button>`).join('')}
+          ${[ALL, ...CATEGORIES].map((c) => chip('cat', c.id, c.label, H.settings.cat === c.id, 'data-act="cat" data-cat')).join('')}
         </div>
       </div>
       <div>
         <h2 class="section-title">Dificuldade</h2>
         <div class="chips" role="group" aria-label="Dificuldade das palavras">
-          ${LEVELS.map((l) => `<button class="chip chip--level" type="button" data-act="level" data-level="${l.id}" aria-pressed="${level === l.id}">${l.label}</button>`).join('')}
+          ${LEVELS.map((l) => chip('level', l.id, l.label, level === l.id, 'data-act="level" data-level', 'chip--level')).join('')}
         </div>
         <p class="row-sub level-note" data-level-note>${LEVELS.find((l) => l.id === level).note}${judgeOn(H) ? ' No modo juiz, vale pras sugestões do juiz.' : ''}</p>
       </div>
@@ -1461,16 +1520,16 @@ function viewLobby() {
         </div>
       </div>
       <label class="row">
-        <span><span class="row-title">Impostor com palavra parecida</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
-        <input class="switch" type="checkbox" data-act="similar" ${similarOn(H) ? 'checked' : ''}>
+        <span><span class="row-title">Impostor com palavra parecida${lockNote('mode', 'similar')}</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
+        <input class="switch" type="checkbox" data-act="similar" ${lockAttr('mode', 'similar')} ${similarOn(H) ? 'checked' : ''}>
       </label>
       ${similarOn(H) ? '' : `<label class="row">
         <span><span class="row-title">Dica pro impostor</span><span class="row-sub">Ele fica sabendo o tema da palavra.</span></span>
         <input class="switch" type="checkbox" data-act="hint" ${H.settings.hint ? 'checked' : ''}>
       </label>`}
       <label class="row">
-        <span><span class="row-title">Juiz escolhe a palavra</span><span class="row-sub">A cada rodada, alguém é sorteado pra escrever a palavra e fica de fora. Precisa de 4 pessoas.</span></span>
-        <input class="switch" type="checkbox" data-act="judge" ${judgeOn(H) ? 'checked' : ''}>
+        <span><span class="row-title">Juiz escolhe a palavra${lockNote('mode', 'judge')}</span><span class="row-sub">A cada rodada, alguém é sorteado pra escrever a palavra e fica de fora. Precisa de 4 pessoas.</span></span>
+        <input class="switch" type="checkbox" data-act="judge" ${lockAttr('mode', 'judge')} ${judgeOn(H) ? 'checked' : ''}>
       </label>
       <div>
         <h2 class="section-title">Cronômetro</h2>
@@ -1985,13 +2044,13 @@ function viewLocalSetup() {
       <div>
         <h2 class="section-title">Tema das palavras</h2>
         <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...CATEGORIES].map((c) => `<button class="chip" type="button" data-act="cat" data-cat="${c.id}" aria-pressed="${s.cat === c.id}">${c.label}</button>`).join('')}
+          ${[ALL, ...CATEGORIES].map((c) => chip('cat', c.id, c.label, s.cat === c.id, 'data-act="cat" data-cat')).join('')}
         </div>
       </div>
       <div>
         <h2 class="section-title">Dificuldade</h2>
         <div class="chips" role="group" aria-label="Dificuldade das palavras">
-          ${LEVELS.map((l) => `<button class="chip chip--level" type="button" data-act="level" data-level="${l.id}" aria-pressed="${level === l.id}">${l.label}</button>`).join('')}
+          ${LEVELS.map((l) => chip('level', l.id, l.label, level === l.id, 'data-act="level" data-level', 'chip--level')).join('')}
         </div>
         <p class="row-sub level-note">${LEVELS.find((l) => l.id === level).note}</p>
       </div>
@@ -2004,8 +2063,8 @@ function viewLocalSetup() {
         </div>
       </div>
       <label class="row">
-        <span><span class="row-title">Impostor com palavra parecida</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
-        <input class="switch" type="checkbox" data-act="similar" ${s.similar ? 'checked' : ''}>
+        <span><span class="row-title">Impostor com palavra parecida${lockNote('mode', 'similar')}</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
+        <input class="switch" type="checkbox" data-act="similar" ${lockAttr('mode', 'similar')} ${s.similar ? 'checked' : ''}>
       </label>
       ${s.similar ? '' : `<label class="row">
         <span><span class="row-title">Dica pro impostor</span><span class="row-sub">Ele fica sabendo o tema da palavra.</span></span>
@@ -2321,6 +2380,14 @@ function render() {
     fitText();
   }
   renderBanner();
+  syncAdBanner();
+}
+
+// Banner do AdMob só nas telas de configuração (sala do QR e num celular só) e nunca com folha aberta:
+// fica por cima da página, embaixo, e cobriria os botões da folha.
+const AD_BANNER_VIEWS = new Set(['h-lobby', 'l-setup']);
+function syncAdBanner() {
+  money.banner(AD_BANNER_VIEWS.has(lastKey) && !dlg.open);
 }
 
 // Palavras grandes encolhem até a maior palavra caber na largura (em vez de quebrar no meio).
@@ -2376,6 +2443,7 @@ function sheet(html) {
       dlg.removeEventListener('click', onClick);
       dlg.removeEventListener('cancel', onCancel);
       if (dlg.open) dlg.close();
+      syncAdBanner();
       resolve(value);
     };
     const onClick = (e) => {
@@ -2390,6 +2458,7 @@ function sheet(html) {
     dlg.addEventListener('click', onClick);
     dlg.addEventListener('cancel', onCancel);
     dlg.showModal();
+    money.banner(false);
   });
 }
 
@@ -2450,15 +2519,16 @@ async function changeAge() {
 
 // Migué Completo fora do "Como jogar": tela inicial e menu da sala.
 async function showComplete() {
+  if (!money.isPremium()) track('offer_view', { from: 'menu', promo: money.offer().promo });
   const ret = await sheet(`
     <h2 class="sheet-title">Migué Completo</h2>
     ${completeBlock()}
     <button class="link link--paper" type="button" data-ret="close">Fechar</button>`);
-  if (ret === 'buy') buyComplete();
+  if (ret === 'buy') buyComplete('menu');
   else if (ret === 'restore') restoreComplete();
   else if (ret === 'adchoices') {
     if (!(await money.adChoices())) toast('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.');
-  }
+  } else if (ret === 'age') changeAge();
 }
 
 // ---------- Migué Completo (só no app) ----------
@@ -2468,18 +2538,63 @@ function completeBlock() {
   const choices = `${money.needsAdChoices() ? '<button class="link" type="button" data-ret="adchoices">Opções de anúncios</button>' : ''}
   <button class="link" type="button" data-ret="age">Mudar a faixa de idade</button>`;
   if (money.isPremium()) {
-    return `<p data-complete><strong>Migué Completo:</strong> ativo neste celular. Sem anúncios e sala com QR code sem limite. Obrigado!</p>`;
+    return `<p data-complete><strong>Migué Completo:</strong> ativo neste celular. Sem anúncios, com todos os temas, níveis e modos, e sala com QR code sem limite. Obrigado!</p>`;
   }
   // Enquanto a loja não estiver ligada (versão de teste), não oferece compra nem restaurar.
   if (!money.canBuy()) return choices;
-  return `<p data-complete><strong>Migué Completo:</strong> sem anúncios e sala com QR code pra quantas pessoas quiser. Pagamento único, sem assinatura.</p>
+  return `<div class="offer" data-complete>${offerBox()}</div>
   <button class="btn btn-paper" type="button" data-ret="buy">Comprar por ${esc(money.price())}</button>
   <button class="link" type="button" data-ret="restore">Restaurar compra</button>
   ${choices}`;
 }
 
-async function buyComplete() {
-  const res = await money.buy();
+// O que vem no Migué Completo, com o preço da hora. Na promoção, o preço cheio aparece riscado
+// e a data de fim aparece sempre (sem contagem regressiva).
+function offerBox() {
+  const o = money.offer();
+  const free = freeTier(S.config);
+  const max = money.qrMax();
+  const price = o.promo
+    ? `<p class="offer-price" data-offer-price><s data-offer-full><span class="sr-only">de </span>${esc(money.fullPrice())}</s> <strong><span class="sr-only">por </span>${esc(money.price())}</strong></p>
+       <p class="offer-until" data-offer-until>${esc(o.label)} até ${o.until}.</p>`
+    : `<p class="offer-price" data-offer-price><strong>${esc(money.price())}</strong></p>`;
+  return `<p class="offer-name">Migué Completo</p>
+    ${price}
+    <ul class="offer-perks">
+      <li>Sem anúncios</li>
+      <li>Todos os ${CATEGORIES.length} temas (no grátis são ${free.cats.length})</li>
+      <li>Níveis Difícil e Impossível</li>
+      <li>Palavra parecida e modo juiz</li>
+      <li>Sala com QR code pra mais de ${max} pessoas</li>
+    </ul>
+    <p class="muted">Pagamento único, sem assinatura. Vale pra sempre nesta conta da loja.</p>`;
+}
+
+// Folha de oferta: compra, vídeo (quando faz sentido), restaurar e "Agora não".
+function offerSheet({ title, lead = '', watch = '', from = '' }) {
+  track('offer_view', { from, promo: money.offer().promo });
+  const buy = money.canBuy();
+  return sheet(`
+    <h2 class="sheet-title">${esc(title)}</h2>
+    ${lead ? `<p>${esc(lead)}</p>` : ''}
+    ${buy ? `<div class="offer" data-offer>${offerBox()}</div>` : ''}
+    <div class="stack">
+      ${buy ? `<button class="btn btn-primary" type="button" data-ret="buy">Comprar por ${esc(money.price())}</button>` : ''}
+      ${watch ? `<button class="btn ${buy ? 'btn-paper' : 'btn-primary'}" type="button" data-ret="watch">${esc(watch)}</button>` : ''}
+      ${buy ? '<button class="link link--paper" type="button" data-ret="restore">Restaurar compra</button>' : ''}
+      <button class="link link--paper" type="button" data-ret="no">Agora não</button>
+    </div>`);
+}
+
+// Depois do 2º anúncio entre partidas da sessão, uma vez: lembra que dá pra tirar os anúncios.
+async function nudgeOffer() {
+  const ret = await offerSheet({ title: 'Cansou dos anúncios?', lead: 'Com o Migué Completo, a próxima rodada já vem sem anúncio. E ainda libera o resto do jogo.', from: 'nudge' });
+  if (ret === 'buy') await buyComplete('nudge');
+  else if (ret === 'restore') await restoreComplete();
+}
+
+async function buyComplete(from = 'menu') {
+  const res = await money.buy(from);
   if (res === 'ok') toast('Pronto! O Migué Completo está ativo neste celular.');
   else if (res === 'unavailable') toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
   render();
@@ -2494,25 +2609,23 @@ async function restoreComplete() {
   render();
 }
 
-// Sala com QR code acima do limite grátis: a pessoa escolhe vídeo, compra ou esperar.
+// Sala com QR code acima do limite grátis: a pessoa escolhe compra, vídeo ou esperar.
 async function unlockQr(n) {
-  const max = S.config?.qr_free_max_players ?? 5;
-  const ret = await sheet(`
-    <h2 class="sheet-title">Sala com ${n} pessoas</h2>
-    <p>No modo grátis, a sala com QR code vai até ${max} pessoas. Pra começar com ${n}:</p>
-    <div class="stack">
-      <button class="btn btn-primary" type="button" data-ret="watch">Assistir um vídeo e liberar</button>
-      ${money.canBuy() ? `<button class="btn btn-paper" type="button" data-ret="buy">Migué Completo por ${esc(money.price())}</button>` : ''}
-      <button class="link link--paper" type="button" data-ret="no">Agora não</button>
-    </div>
-    <p class="muted">O vídeo libera a sala até você fechar o app.${money.canBuy() ? ' O Migué Completo libera pra sempre e tira os anúncios.' : ''}</p>`);
+  const max = money.qrMax();
+  const ret = await offerSheet({
+    title: `Sala com ${n} pessoas`,
+    lead: `No grátis, a sala com QR code vai até ${max} pessoas. Pra começar com ${n}, compre o Migué Completo ou assista um vídeo que libera a sala até você fechar o app.`,
+    watch: 'Assistir um vídeo e liberar a sala',
+    from: 'qr_limit',
+  });
   if (ret === 'watch') {
     const res = await money.watchForQr();
     if (res === 'ok') { toast('Sala liberada até você fechar o app.'); return true; }
     toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, a sala continua no limite.' : 'Nenhum vídeo disponível agora. Tente de novo com internet.');
     return false;
   }
-  if (ret === 'buy') return buyComplete();
+  if (ret === 'buy') return buyComplete('qr_limit');
+  if (ret === 'restore') { await restoreComplete(); return !money.qrLocked(n); }
   toast('Pra começar sem liberar, toque em "tirar" em alguém da roda.');
   return false;
 }
@@ -2733,8 +2846,14 @@ app.addEventListener('click', async (e) => {
     case 'vote': await castVote(el.dataset.id); break;
     case 'round': S.hostView = 'round'; render(); break;
     case 'lobby': S.hostView = 'lobby'; render(); break;
-    case 'cat': setSetting('cat', el.dataset.cat); break;
-    case 'level': setSetting('level', levelOf(el.dataset.level)); break;
+    case 'cat':
+      if (el.hasAttribute('data-locked') && !(await unlockFeature('cat', el.dataset.cat))) { render(); break; }
+      setSetting('cat', el.dataset.cat);
+      break;
+    case 'level':
+      if (el.hasAttribute('data-locked') && !(await unlockFeature('level', levelOf(el.dataset.level)))) { render(); break; }
+      setSetting('level', levelOf(el.dataset.level));
+      break;
     case 'imp': {
       const cur = S.mode === 'local' ? Math.min(S.local.settings.impostors, L.maxImpFor(S.local)) : Math.min(S.host.settings.impostors, maxImpFor(S.host));
       setSetting('impostors', cur + Number(el.dataset.d));
@@ -2783,10 +2902,17 @@ app.addEventListener('click', async (e) => {
   }
 });
 
-app.addEventListener('change', (e) => {
-  if (e.target.dataset?.act === 'hint') setSetting('hint', e.target.checked);
-  if (e.target.dataset?.act === 'judge') setSetting('judge', e.target.checked);
-  if (e.target.dataset?.act === 'similar') setSetting('similar', e.target.checked);
+app.addEventListener('change', async (e) => {
+  const act = e.target.dataset?.act;
+  if (act === 'hint') setSetting('hint', e.target.checked);
+  if (act !== 'judge' && act !== 'similar') return;
+  // Modo trancado: o interruptor volta e aparece a oferta. Liberou: liga.
+  if (e.target.checked && e.target.hasAttribute('data-locked')) {
+    e.target.checked = false;
+    if (!(await unlockFeature('mode', act))) return render();
+    return setSetting(act, true);
+  }
+  setSetting(act, e.target.checked);
 });
 
 // No formulário do juiz, o "próximo" do teclado vai pro campo seguinte.

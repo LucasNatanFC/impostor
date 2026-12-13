@@ -4,8 +4,12 @@
 // Regras da v1 (skill de monetização):
 // - intersticial só no celular de quem conduz o jogo, entre partidas, nunca nas primeiras
 //   (app_config.ad_interstitial: skip_first_rounds e every_n_rounds);
-// - vídeo com prêmio só quando a pessoa escolhe, para liberar a sala QR completa nesta sessão;
-// - a compra tira os anúncios e libera o QR sem limite, para sempre neste aparelho/conta da loja.
+// - vídeo com prêmio só quando a pessoa escolhe, para liberar nesta sessão a sala QR completa
+//   ou um tema, nível ou modo do Migué Completo;
+// - banner só nas telas de configuração (sala e num celular só), nunca na carta, na votação ou no resultado;
+// - a compra tira os anúncios e libera tudo, para sempre neste aparelho/conta da loja.
+// Oferta (decisão do Lucas, 13/12/2026): "sem anúncios + brinde" a R$ 19,90, com promoção a R$ 9,90
+// só dentro de uma janela com data de fim (app_config.offer.promo_until). Fora dela, preço cheio.
 // Nada aqui pode travar o jogo: se o anúncio ou a loja falham, a partida segue.
 
 import { MONETIZE } from './config.js';
@@ -47,11 +51,63 @@ export function qrNeedsUnlock(players, cfg, premium = false, unlocked = false) {
   return players > max;
 }
 
-// Preço mostrado na tela: o da loja quando chega, senão o da configuração remota.
-export function priceText(storePrice, cfg) {
-  if (storePrice) return storePrice;
-  const v = cfg?.price_brl ?? 7.9;
-  return `R$ ${v.toFixed(2).replace('.', ',')}`;
+// Preço em reais escrito como na loja.
+export const brl = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
+
+// Preço mostrado na tela: o da loja quando chega, senão o valor em reais da configuração.
+export function priceText(storePrice, value) {
+  return storePrice || brl(value);
+}
+
+// Oferta do Migué Completo (app_config.offer, com estes valores se faltar):
+//   full_brl 19.9 (preço cheio), promo_brl 9.9, promo_until "AAAA-MM-DD" (último dia da promoção,
+//   no horário de Brasília), promo_label ("Promoção de lançamento").
+// Sem promo_until válido, ou com a data passada, vale o preço cheio. A promoção nunca é maior
+// que o preço cheio e sempre tem data de fim (CDC: "de/por" sem fim é propaganda enganosa).
+export const OFFER_DEFAULT = { full_brl: 19.9, promo_brl: 9.9, promo_until: null, promo_label: 'Promoção de lançamento' };
+const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+export function offerState(cfg, now = Date.now()) {
+  const o = { ...OFFER_DEFAULT, ...(cfg?.offer && typeof cfg.offer === 'object' ? cfg.offer : {}) };
+  const full = num(o.full_brl, OFFER_DEFAULT.full_brl);
+  const promoBrl = num(o.promo_brl, OFFER_DEFAULT.promo_brl);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(o.promo_until || ''));
+  // Fim do dia em Brasília (UTC-3) = 03:00 UTC do dia seguinte.
+  const end = m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1, 3) : NaN;
+  const promo = Number.isFinite(end) && now < end && promoBrl < full;
+  return {
+    promo,
+    fullBrl: full,
+    promoBrl,
+    until: promo ? `${m[3]}/${m[2]}` : null,
+    label: String(o.promo_label || OFFER_DEFAULT.promo_label).slice(0, 40),
+  };
+}
+
+// O que fica no grátis (app_config.free_tier, com estes valores se faltar). O resto é do Migué Completo.
+// "Todos os temas" nunca tranca: no grátis, ele sorteia só entre os temas liberados.
+export const FREE_DEFAULT = {
+  cats: ['comida', 'lugares', 'animais', 'objetos', 'festa'],
+  levels: ['facil', 'medio'],
+  locked_modes: ['similar', 'judge'],
+};
+const list = (v, d) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : d);
+export function freeTier(cfg) {
+  const f = cfg?.free_tier && typeof cfg.free_tier === 'object' ? cfg.free_tier : {};
+  return {
+    cats: list(f.cats, FREE_DEFAULT.cats),
+    levels: list(f.levels, FREE_DEFAULT.levels),
+    locked_modes: list(f.locked_modes, FREE_DEFAULT.locked_modes),
+  };
+}
+
+// kind: 'cat' (tema), 'level' (dificuldade) ou 'mode' ('similar', 'judge'). Sem compra e sem vídeo, tranca?
+export function isLocked(kind, id, cfg, premium = false, unlocked = new Set()) {
+  if (premium || unlocked.has(`${kind}:${id}`)) return false;
+  const f = freeTier(cfg);
+  if (kind === 'cat') return id !== 'tudo' && !f.cats.includes(id);
+  if (kind === 'level') return !f.levels.includes(id);
+  if (kind === 'mode') return f.locked_modes.includes(id);
+  return false;
 }
 
 const safeStorage = () => {
@@ -64,6 +120,7 @@ const buyCancelled = (e) => e?.userCancelled === true || e?.data?.userCancelled 
 const alreadyOwned = (e) => String(e?.code) === '6';
 
 // Eventos do plugin AdMob 9 (show* resolve quando o anúncio abre, não quando fecha).
+const BANNER_SIZE_EVENT = 'bannerAdSizeChanged';
 const EV = {
   interstitial: ['interstitialAdDismissed', 'interstitialAdFailedToShow'],
   reward: ['onRewardedVideoAdDismissed', 'onRewardedVideoAdFailedToShow'],
@@ -90,29 +147,45 @@ async function closeWatcher(a, names, ms) {
 }
 
 export function createMonetize({ plugins = () => ({}), native = () => false, getConfig = () => ({}),
-  track = () => {}, storage = safeStorage(), settings = MONETIZE, age = () => null } = {}) {
+  track = () => {}, storage = safeStorage(), settings = MONETIZE, age = () => null, onBanner = () => {} } = {}) {
   const ads = () => (native() ? plugins().AdMob || null : null);
   const store = () => (native() ? plugins().Purchases || null : null);
   const read = () => { try { return storage?.getItem(PREMIUM_KEY) === '1'; } catch { return false; } };
   const write = (on) => { try { on ? storage?.setItem(PREMIUM_KEY, '1') : storage?.removeItem(PREMIUM_KEY); } catch { /* sem armazenamento */ } };
 
   let premium = read();
-  let qrUnlocked = false; //  vídeo assistido: sala QR completa até fechar o app
+  const unlocked = new Set(); // vídeo assistido: 'qr' (sala completa) ou 'cat:festa', 'level:dificil', 'mode:judge'
   let roundsStarted = 0; //   rodadas começadas nesta sessão do app (QR e um celular juntos)
   let adsReady = false;
   let storeReady = false;
-  let storePrice = null;
+  const storePrices = {}; //   preço da loja por produto (priceString)
   let started = null;
   let privacyRequired = false; // formulário do Google pede o botão "Opções de anúncios"
   let adsPaused = false; //    faixa de idade ficou mais restrita depois do initialize: sem anúncio até reabrir
   let initAudience = null; //   faixa usada no initialize desta sessão
   let skipNextInterstitial = false; // a rodada liberada por vídeo não ganha intersticial em cima
+  let interstitialsShown = 0; //  nesta sessão
+  let nudged = false; //          oferta depois do 2º intersticial: uma vez por sessão
+  let bannerCreated = false; //   showBanner já chamado nesta sessão (depois só esconde e volta)
+  let bannerShown = false;
+  let bannerHeight = 0;
+  let bannerTracked = false;
+  let bannerQueue = Promise.resolve();
 
   const testing = () => settings.admob.testing !== false;
   const adIds = () => (testing() ? settings.admob.test : settings.admob.live);
   const audience = () => adAudience(age());
   // Pedido de anúncio: menor de idade ou idade desconhecida sempre sem personalização (npa).
   const adOpts = (adId) => ({ adId, isTesting: testing(), npa: audience().npa });
+  // Sem produto de promoção configurado, não existe promoção (a tela não pode prometer um preço que a loja não vende).
+  const offer = () => {
+    const o = offerState(getConfig());
+    return settings.revenuecat.promoProduct ? o : { ...o, promo: false, until: null };
+  };
+  const rc = () => settings.revenuecat;
+  const productIds = () => [rc().product, rc().promoProduct].filter(Boolean);
+  // Produto à venda agora: o de promoção só dentro da janela.
+  const currentProduct = () => (offer().promo && rc().promoProduct ? rc().promoProduct : rc().product);
 
   function setPremium(info) {
     const on = !!info?.entitlements?.active?.[settings.revenuecat.entitlement];
@@ -145,6 +218,12 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       });
       adsReady = true;
       initAudience = aud;
+      if (typeof a.addListener === 'function') {
+        a.addListener(BANNER_SIZE_EVENT, (size) => {
+          bannerHeight = Math.max(0, Number(size?.height) || 0);
+          if (bannerShown) onBanner(bannerHeight);
+        }).catch?.(() => {});
+      }
       a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
     } catch { /* sem anúncio desta vez */ }
   }
@@ -158,8 +237,8 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       storeReady = true;
       const { customerInfo } = await s.getCustomerInfo();
       setPremium(customerInfo);
-      const { products } = await s.getProducts({ productIdentifiers: [settings.revenuecat.product], type: 'NON_SUBSCRIPTION' });
-      storePrice = products?.[0]?.priceString || null;
+      const { products } = await s.getProducts({ productIdentifiers: productIds(), type: 'NON_SUBSCRIPTION' });
+      for (const p of products || []) if (p?.identifier && p.priceString) storePrices[p.identifier] = p.priceString;
     } catch { /* sem internet ou loja fora: usa o que estava guardado */ }
   }
 
@@ -180,6 +259,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     const w = await closeWatcher(a, EV.interstitial, CLOSE_TIMEOUT_MS.interstitial);
     try {
       await a.showInterstitial();
+      interstitialsShown += 1;
       track('ad_interstitial', { mode, round: roundsStarted });
       await w.closed;
       return true;
@@ -192,7 +272,8 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   }
 
   // Vídeo com prêmio: 'ok' (liberou), 'cancelled' (fechou antes) ou 'unavailable'.
-  async function watchForQr() {
+  // what: 'qr' (sala QR completa) ou 'cat:festa', 'level:dificil', 'mode:judge'. Vale até fechar o app.
+  async function watchToUnlock(what = 'qr') {
     const a = ads();
     if (!a) return 'unavailable';
     if (!adsReady) await startAds();
@@ -202,9 +283,10 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       await a.prepareRewardVideoAd(adOpts(adIds().rewarded));
       w = await closeWatcher(a, EV.reward, CLOSE_TIMEOUT_MS.reward);
       await a.showRewardVideoAd(); //  resolve quando ganha o prêmio, com o vídeo ainda aberto
-      qrUnlocked = true;
+      unlocked.add(what);
       skipNextInterstitial = true;
-      track('ad_rewarded', { reward: 'qr_session' });
+      const [kind, item] = what.split(':');
+      track('ad_rewarded', item ? { reward: `${kind}_session`, item } : { reward: 'qr_session' });
       await w.closed; //                espera fechar antes de começar a rodada
       return 'ok';
     } catch (e) {
@@ -215,16 +297,24 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   }
 
   // Compra única: 'ok', 'cancelled' ou 'unavailable' (loja ainda não configurada ou sem internet).
-  async function buy() {
+  // Compra o produto da hora: o de promoção dentro da janela, o cheio fora dela. Se o da promoção
+  // não existir na loja, não vende o cheio no lugar (a tela mostrou o preço da promoção).
+  async function buy(from = '') {
     const s = store();
     if (!s || !storeReady) await startStore();
     if (!store() || !storeReady) return 'unavailable';
+    const id = currentProduct();
     try {
-      const { products } = await store().getProducts({ productIdentifiers: [settings.revenuecat.product], type: 'NON_SUBSCRIPTION' });
-      if (!products?.length) return 'unavailable';
-      const { customerInfo } = await store().purchaseStoreProduct({ product: products[0] });
+      const { products } = await store().getProducts({ productIdentifiers: [id], type: 'NON_SUBSCRIPTION' });
+      const product = (products || []).find((p) => p?.identifier === id) || null;
+      if (!product) return 'unavailable';
+      if (product.priceString) storePrices[id] = product.priceString;
+      const { customerInfo } = await store().purchaseStoreProduct({ product });
       const ok = setPremium(customerInfo);
-      if (ok) track('purchase', { product: settings.revenuecat.product });
+      if (ok) {
+        track('purchase', { product: id, promo: id !== rc().product, ...(from ? { from } : {}) });
+        removeBanner();
+      }
       return ok ? 'ok' : 'unavailable';
     } catch (e) {
       if (alreadyOwned(e)) return (await restore()) === 'ok' ? 'ok' : 'unavailable';
@@ -238,7 +328,9 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     if (!store() || !storeReady) return 'unavailable';
     try {
       const { customerInfo } = await store().restorePurchases();
-      return setPremium(customerInfo) ? 'ok' : 'none';
+      if (!setPremium(customerInfo)) return 'none';
+      removeBanner();
+      return 'ok';
     } catch {
       return 'unavailable';
     }
@@ -261,16 +353,54 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     const stricter = (now.npa && !initAudience.npa)
       || (now.tagForUnderAgeOfConsent && !initAudience.tagForUnderAgeOfConsent)
       || (now.tagForChildDirectedTreatment && !initAudience.tagForChildDirectedTreatment);
-    if (stricter) { adsPaused = true; return true; }
+    if (stricter) { adsPaused = true; removeBanner(); return true; }
     a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
     return false;
   }
+
+  // Banner só nas telas de configuração. Mostra uma vez e depois só esconde e volta, sem pedir outro anúncio
+  // a cada troca de tela. Chamadas em fila, porque cada uma espera o plugin.
+  function banner(want) {
+    bannerQueue = bannerQueue.then(() => bannerStep(want)).catch(() => {});
+    return bannerQueue;
+  }
+  async function bannerStep(want) {
+    const a = ads();
+    const id = adIds().banner;
+    const can = !!a && adsReady && !adsPaused && !premium && !!id;
+    if (want && can && !bannerShown) {
+      if (bannerCreated) await a.resumeBanner();
+      else {
+        await a.showBanner({ ...adOpts(id), adSize: 'ADAPTIVE_BANNER', position: 'BOTTOM_CENTER', margin: 0 });
+        bannerCreated = true;
+      }
+      bannerShown = true;
+      onBanner(bannerHeight);
+      if (!bannerTracked) { bannerTracked = true; track('ad_banner', {}); }
+    } else if ((!want || !can) && bannerShown && a) {
+      bannerShown = false;
+      onBanner(0);
+      await a.hideBanner();
+    }
+  }
+  function removeBanner() {
+    const a = ads();
+    const had = bannerCreated;
+    bannerShown = false;
+    bannerCreated = false;
+    onBanner(0);
+    if (a && had) bannerQueue = bannerQueue.then(() => a.removeBanner()).catch(() => {});
+  }
+
+  const lockedNow = (kind, id) => native() && isLocked(kind, id, getConfig(), premium, unlocked);
 
   return {
     start,
     beforeRound,
     ageChanged,
-    watchForQr,
+    watchToUnlock,
+    watchForQr: () => watchToUnlock('qr'),
+    banner,
     buy,
     restore,
     adChoices,
@@ -278,10 +408,23 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     needsAdChoices: () => native() && !premium && privacyRequired,
     canBuy: () => native() && !!settings.revenuecat.androidKey,
     isPremium: () => premium,
-    qrLocked: (players) => native() && qrNeedsUnlock(players, getConfig(), premium, qrUnlocked),
+    qrLocked: (players) => native() && qrNeedsUnlock(players, getConfig(), premium, unlocked.has('qr')),
     // Sala QR com limite (grátis e sem vídeo assistido): mostra o aviso do limite na sala.
-    qrLimited: () => native() && !premium && !qrUnlocked,
+    qrLimited: () => native() && !premium && !unlocked.has('qr'),
     qrMax: () => getConfig()?.qr_free_max_players ?? 5,
-    price: () => priceText(storePrice, getConfig()),
+    // Tema, nível ou modo do Migué Completo ainda trancado nesta sessão.
+    locked: lockedNow,
+    // Temas que o "Todos os temas" pode sortear agora (null = todos).
+    allowedCats: (ids) => (ids.some((id) => lockedNow('cat', id)) ? ids.filter((id) => !lockedNow('cat', id)) : null),
+    // Preço da hora (o da promoção dentro da janela) e o preço cheio, para riscar na oferta.
+    price: () => priceText(storePrices[currentProduct()], offer().promo ? offer().promoBrl : offer().fullBrl),
+    fullPrice: () => priceText(storePrices[rc().product], offer().fullBrl),
+    offer,
+    // Depois do 2º intersticial da sessão, uma vez: hora de lembrar que dá pra tirar os anúncios.
+    takeNudge: () => {
+      if (nudged || premium || interstitialsShown < 2 || !native() || !rc().androidKey) return false;
+      nudged = true;
+      return true;
+    },
   };
 }
