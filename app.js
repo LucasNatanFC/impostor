@@ -1316,7 +1316,7 @@ function viewAge() {
   return `
   <section class="screen screen--msg screen--age">
     <div class="paper tilt-l"><div class="slip slip--msg">
-      <span class="slip-big">Qual a sua idade?</span>
+      <h1 class="slip-big" tabindex="-1" data-focus>Qual a sua idade?</h1>
       <span class="slip-small">É só pra mostrar anúncios certos pra sua idade. Fica só neste celular.</span>
     </div></div>
     <div class="actions">
@@ -1895,7 +1895,7 @@ function viewWait() {
   const midRound = (r?.phase === 'playing' || r?.phase === 'voting') && !r.participants.includes(S.me.id);
   const lead = midRound
     ? `${r.phase === 'voting' ? 'A rodada está na votação.' : 'A rodada já começou.'} Você entra na próxima.`
-    : v.limit
+    : Number.isInteger(v.limit) && v.limit > 0
       ? `Você está na roda. A sala grátis vai até ${v.limit} pessoas e agora tem ${v.players.length}. Esperando ${esc(v.host.name)} liberar a sala ou tirar alguém.`
       : `Você está na roda. Quando ${esc(v.host.name)} começar a rodada, sua palavra aparece aqui.`;
   return `
@@ -2235,10 +2235,16 @@ function localScreen() {
   return [`l-reveal-${r.n}`, viewLocalReveal(r)];
 }
 
+// Quem está digitando o nome não perde o que escreveu pro aviso de sala não achada.
+function typingName() {
+  const el = document.getElementById('nome');
+  return !!el && (document.activeElement === el || el.value !== (store.get(NAME_KEY) || ''));
+}
+
 function playerScreen() {
   const v = S.view;
   if (!S.me) return ['loading', viewMessage('Abrindo o convite…', '')];
-  if (!v && S.searchSlow) {
+  if (!v && S.searchSlow && !typingName()) {
     return S.conn === 'online'
       ? ['notfound', viewMessage('Não achei essa sala', 'Ela pode ter sido encerrada, ou o celular de quem criou está sem internet ou com o jogo fechado. Peça pra mostrar o QR code de novo.', { act: 'retry', label: 'Tentar de novo' }, { act: 'leave', label: 'Ir pro início' })]
       : ['notfound-off', viewMessage('Sem conexão', 'Não consegui chegar na sala. Confira a internet do seu celular e tente de novo.', { act: 'retry', label: 'Tentar de novo' }, { act: 'leave', label: 'Ir pro início' })];
@@ -2436,7 +2442,9 @@ async function changeAge() {
     </div>`);
   if (AGE_LABEL[ret]) {
     store.set(AGE_KEY, ret);
-    toast('Pronto, faixa de idade atualizada.');
+    toast(money.ageChanged()
+      ? 'Pronto, faixa de idade atualizada. Os anúncios voltam quando você abrir o jogo de novo.'
+      : 'Pronto, faixa de idade atualizada.');
   }
 }
 
@@ -2760,6 +2768,7 @@ app.addEventListener('click', async (e) => {
     case 'unlock': {
       el.disabled = true;
       if (S.host && money.qrLocked(S.host.players.length) && (await unlockQr(S.host.players.length))) await publishState();
+      if (el.isConnected) el.disabled = false;
       render();
       break;
     }
@@ -2768,6 +2777,7 @@ app.addEventListener('click', async (e) => {
       store.set(AGE_KEY, el.dataset.age);
       S.ageAsk = false;
       ageDone();
+      render();
       break;
     default: break;
   }
@@ -2963,7 +2973,8 @@ onBackButton(() => {
     dlg.dispatchEvent(new Event('cancel', { cancelable: true }));
     return;
   }
-  if (S.ageAsk) return;
+  if (S.ageAsk) return exitApp();
+  if (S.mode === 'player' && (S.view?.closed || S.view?.kicked?.includes(S.me?.id) || (!S.view && S.searchSlow))) return playerLeave(false);
   if (S.mode === 'home' && !S.invalid) return exitApp();
   if (S.mode === 'player' && !S.me?.joined) return playerLeave(false);
   if (S.mode === 'host' && S.hostView === 'round') {

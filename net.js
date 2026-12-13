@@ -122,6 +122,7 @@ export function connect({ url, will, subs = [], onConnect, onMessage, onStatus }
       return true;
     },
     nudge() {
+      if (!client && !stopped && !loading) { start(); return; }
       if (client && !client.connected && !client.reconnecting && !client.disconnecting) client.reconnect();
     },
     close() {
@@ -150,9 +151,15 @@ export function connect({ url, will, subs = [], onConnect, onMessage, onStatus }
     },
   };
 
-  onStatus?.('connecting');
-  loadMqtt().then((mqtt) => {
-    if (stopped) return;
+  // A biblioteca vem sob demanda. Se o download falhar (rede oscilando), tenta de novo com espera crescente.
+  let loading = false;
+  let retryMs = 2000;
+  function start() {
+    loading = true;
+    onStatus?.('connecting');
+    loadMqtt().then((mqtt) => {
+    loading = false;
+    if (stopped || client) return;
     client = mqtt.connect(url, {
       clientId: `imp_${randomId(12)}`,
       clean: true,
@@ -178,8 +185,14 @@ export function connect({ url, will, subs = [], onConnect, onMessage, onStatus }
     client.on('message', (topic, payload) => onMessage?.(topic, payload.toString()));
     for (const fn of waiting.splice(0)) client.once('connect', () => fn());
   }).catch(() => {
-    if (!stopped) onStatus?.('offline');
+    loading = false;
+    if (stopped) return;
+    onStatus?.('offline');
+    setTimeout(() => { if (!stopped && !client && !loading) start(); }, retryMs);
+    retryMs = Math.min(retryMs * 2, 15000);
   });
+  }
+  start();
 
   return api;
 }
@@ -187,6 +200,8 @@ export function connect({ url, will, subs = [], onConnect, onMessage, onStatus }
 // Tenta os brokers em ordem e fica com o primeiro que conectar.
 export function connectFirst(urls, opts, perTryMs = 6000) {
   return new Promise((resolve) => {
+    // O tempo de cada broker só conta depois que a biblioteca chegou (internet lenta no site).
+    loadMqtt().catch(() => {}).then(() => tryNext());
     let i = 0;
     const tryNext = () => {
       if (i >= urls.length) {
@@ -217,6 +232,5 @@ export function connectFirst(urls, opts, perTryMs = 6000) {
         resolve({ index, conn });
       });
     };
-    tryNext();
   });
 }

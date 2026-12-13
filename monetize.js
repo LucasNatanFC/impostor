@@ -104,6 +104,8 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   let storePrice = null;
   let started = null;
   let privacyRequired = false; // formulário do Google pede o botão "Opções de anúncios"
+  let adsPaused = false; //    faixa de idade ficou mais restrita depois do initialize: sem anúncio até reabrir
+  let initAudience = null; //   faixa usada no initialize desta sessão
   let skipNextInterstitial = false; // a rodada liberada por vídeo não ganha intersticial em cima
 
   const testing = () => settings.admob.testing !== false;
@@ -142,6 +144,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
         ...(aud.maxAdContentRating ? { maxAdContentRating: aud.maxAdContentRating } : {}),
       });
       adsReady = true;
+      initAudience = aud;
       a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
     } catch { /* sem anúncio desta vez */ }
   }
@@ -173,7 +176,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     roundsStarted += 1;
     if (skipNextInterstitial) { skipNextInterstitial = false; return false; }
     const a = ads();
-    if (!a || !adsReady || !shouldShowInterstitial(roundsStarted, getConfig(), premium)) return false;
+    if (!a || !adsReady || adsPaused || !shouldShowInterstitial(roundsStarted, getConfig(), premium)) return false;
     const w = await closeWatcher(a, EV.interstitial, CLOSE_TIMEOUT_MS.interstitial);
     try {
       await a.showInterstitial();
@@ -193,7 +196,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     const a = ads();
     if (!a) return 'unavailable';
     if (!adsReady) await startAds();
-    if (!adsReady) return 'unavailable';
+    if (!adsReady || adsPaused) return 'unavailable';
     let w = null;
     try {
       await a.prepareRewardVideoAd(adOpts(adIds().rewarded));
@@ -248,9 +251,25 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     try { await a.showPrivacyOptionsForm(); return true; } catch { return false; }
   }
 
+  // Faixa de idade trocada no meio da sessão. As marcas do initialize só valem pra sessão inteira:
+  // se a nova faixa pede mais cuidado, os anúncios param até o app abrir de novo.
+  // Se pede menos, o próximo intersticial já sai com o npa novo.
+  function ageChanged() {
+    const a = ads();
+    if (!a || !adsReady || !initAudience) return false;
+    const now = audience();
+    const stricter = (now.npa && !initAudience.npa)
+      || (now.tagForUnderAgeOfConsent && !initAudience.tagForUnderAgeOfConsent)
+      || (now.tagForChildDirectedTreatment && !initAudience.tagForChildDirectedTreatment);
+    if (stricter) { adsPaused = true; return true; }
+    a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
+    return false;
+  }
+
   return {
     start,
     beforeRound,
+    ageChanged,
     watchForQr,
     buy,
     restore,

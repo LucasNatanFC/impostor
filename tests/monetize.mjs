@@ -253,4 +253,28 @@ const SETTINGS = (key = 'goog_teste') => ({
   }
 }
 
+// Faixa trocada no meio da sessão: mais restrita pausa os anúncios até reabrir; menos restrita só prepara de novo.
+{
+  let age = '18mais';
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(''), age: () => age });
+  await m.start();
+  age = '13a17';
+  eq(m.ageChanged(), true, 'de adulto pra 13 a 17: anúncios pausam');
+  eq(await m.watchForQr(), 'unavailable', 'sem vídeo depois de ficar mais restrito');
+  let shown = false;
+  for (let i = 0; i < 10; i++) if (await m.beforeRound('qr')) shown = true;
+  eq(shown, false, 'sem intersticial depois de ficar mais restrito');
+
+  let age2 = '13a17';
+  const ad2 = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const preps = [];
+  const pi = ad2.prepareInterstitial; ad2.prepareInterstitial = async (o) => { preps.push(o); return pi(o); };
+  const m2 = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad2 }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(''), age: () => age2 });
+  await m2.start();
+  age2 = '18mais';
+  eq(m2.ageChanged(), false, 'de 13 a 17 pra adulto: anúncios seguem');
+  eq(preps.at(-1)?.npa, false, 'intersticial preparado de novo com a faixa nova');
+}
+
 console.log(`monetize: ${checks} checagens. Tudo certo.`);
