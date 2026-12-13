@@ -287,9 +287,11 @@ export const PAIRS = {
 };
 
 // Lista de { pair: [a, b], cat } pro tema e nível ("tudo" junta todos os temas).
-export function pairsFor(catId, level) {
+// `allowed` (lista de ids): no "Todos os temas", só sorteia desses (temas liberados no modo grátis).
+export function pairsFor(catId, level, allowed = null) {
   const lv = levelOf(level);
-  const cats = PAIRS[catId] ? [catId] : CATEGORIES.map((c) => c.id);
+  const all = CATEGORIES.map((c) => c.id).filter((id) => !allowed || allowed.includes(id));
+  const cats = PAIRS[catId] ? [catId] : all.length ? all : CATEGORIES.map((c) => c.id);
   const out = [];
   for (const cat of cats) for (const pair of PAIRS[cat]?.[lv] || []) out.push({ pair, cat });
   return out;

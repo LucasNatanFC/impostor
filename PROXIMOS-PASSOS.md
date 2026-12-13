@@ -48,7 +48,7 @@ Anúncios em app de celular normalmente usam o AdMob, que exige app nativo ou um
 
 ## Ideias que dá pra fazer depois, sem servidor
 
-- **Medir a contribuição pelas dicas faladas.** As dicas são faladas em voz alta, então hoje a "melhor dica" é votada pela roda. Dá pra testar dicas digitadas no app ou reconhecimento de voz, mas isso muda o jeito de jogar e o reconhecimento de voz em português varia muito de celular pra celular.
+- **Medir a contribuição pelas dicas faladas.** As dicas são faladas em voz alta. O voto na "melhor dica" saiu em 13/12/2026 porque nem todo mundo votava e o placar ficava injusto. Dá pra testar dicas digitadas no app ou reconhecimento de voz, mas isso muda o jeito de jogar e o reconhecimento de voz em português varia muito de celular pra celular.
 - **Cronômetro** pra rodada, pra votação e pro palpite do impostor.
 - **Lista de palavras do grupo**: quem cria a sala escreve as próprias palavras (piadas internas, nomes de lugares da turma).
 - **Jogar à distância**, cada um na sua casa: precisaria de dica digitada ou de uma chamada de voz junto.

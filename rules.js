@@ -13,7 +13,6 @@ export const POINTS = {
   correct: 1, //  cada impostor que a pessoa circulou certo (quem não é impostor)
   escaped: 2, //  impostor que a roda não acusou
   stole: 2, //    impostor pego que acertou a palavra
-  tip: 1, //      melhor dica da rodada, votada pela roda
 };
 
 // ---------- votação ----------
@@ -158,14 +157,6 @@ export function verdictText(r, o, myId, nameOf, phase = 'reveal') {
 
 // ---------- placar ----------
 
-// Quem levou a melhor dica: o(s) mais votado(s), com pelo menos 1 voto.
-export function tipWinners(r) {
-  const count = {};
-  for (const target of Object.values(r.tips || {})) if (target) count[target] = (count[target] || 0) + 1;
-  const max = Math.max(0, ...Object.values(count));
-  return max ? Object.keys(count).filter((id) => count[id] === max) : [];
-}
-
 // Pontos e estatísticas de uma rodada já revelada.
 export function scoreRound(r) {
   const pts = {};
@@ -194,7 +185,6 @@ export function scoreRound(r) {
     }
   }
   for (const id of o.right) add(id, POINTS.stole, 'stole');
-  for (const id of tipWinners(r)) add(id, POINTS.tip, 'tip');
   return { pts, st };
 }
 
@@ -219,7 +209,6 @@ export const AWARDS = [
   { key: 'detective', title: 'Detetive', desc: (n) => `acertou ${n} ${n === 1 ? 'impostor' : 'impostores'} no voto` },
   { key: 'escaped', title: 'Mestre do disfarce', desc: (n) => `escapou ${n} ${n === 1 ? 'vez' : 'vezes'} sendo impostor` },
   { key: 'stole', title: 'Ladrão de vitória', desc: (n) => `adivinhou a palavra ${n} ${n === 1 ? 'vez' : 'vezes'} depois de pego` },
-  { key: 'tip', title: 'Melhor dica', desc: (n) => `teve a melhor dica ${n} ${n === 1 ? 'vez' : 'vezes'}` },
   { key: 'blamed', title: 'Bode expiatório', desc: (n) => `levou ${n} ${n === 1 ? 'voto' : 'votos'} sem ser impostor` },
 ];
 

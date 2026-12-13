@@ -242,18 +242,12 @@ export async function setup() {
     await click(p, sel);
   }
 
-  async function tip(p, name) {
-    await clickLabeled(p, 'tip', name);
-    await p.page.waitForFunction((n) => [...document.querySelectorAll('[data-act=tip]')]
-      .find((b) => b.textContent.trim() === n)?.getAttribute('aria-pressed') === 'true', {}, name);
-  }
-
   const scoreOf = (p) => p.page.$$eval('[data-score] .score-row', (rows) => Object.fromEntries(rows.map((r) => [
     r.querySelector('.nm').textContent.replace(' (você)', '').trim(),
     parseInt(r.querySelector('.pts').textContent, 10),
   ])));
 
-  // Espera o placar ficar igual ao esperado (os votos na melhor dica chegam aos poucos).
+  // Espera o placar ficar igual ao esperado (o placar chega aos poucos).
   async function waitScore(p, expected) {
     const want = JSON.stringify(Object.entries(expected).sort());
     try {
@@ -286,6 +280,6 @@ export async function setup() {
   return {
     s, browser, check, phone, shot, click, text, waitText, createRoom, join, waitCard, cards, checkRound,
     snoop, listen, optionNames, vote, waitVoted, verdictOf, tallyOf, finish,
-    guess, wordHidden, verdictNow, waitVerdict, rule, tip, scoreOf, waitScore, clickLabeled,
+    guess, wordHidden, verdictNow, waitVerdict, rule, scoreOf, waitScore, clickLabeled,
   };
 }

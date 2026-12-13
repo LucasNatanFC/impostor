@@ -14,10 +14,10 @@ import {
 } from './rules.js';
 import qrcode from './vendor/qrcode.js';
 import * as L from './local.js';
-import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp } from './native.js';
+import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp, holdRoom } from './native.js';
 import { createMetrics } from './metrics.js';
-import { createMonetize } from './monetize.js';
-import { SUPABASE, APP_VERSION } from './config.js';
+import { createMonetize, freeTier, createGuestAdTracker } from './monetize.js';
+import { SUPABASE, APP_VERSION, PLAY_URL } from './config.js';
 
 const MIN_PLAYERS = 3;
 const ROOM_TTL = 12 * 60 * 60 * 1000; // a sala do anfitrião é retomada por até 12h
@@ -26,6 +26,11 @@ const NAME_KEY = 'impostor:nome';
 const AGE_KEY = 'migue:idade'; // faixa de idade da primeira abertura (só no app): 'menos13' | '13a17' | '18mais'
 const ROOM_SEARCH_MS = 12_000; // convite sem resposta da sala depois disso: explica e oferece saída
 const meKey = (room) => `impostor:jogador:${room}`;
+// Sala em que este aparelho está jogando como convidado: o app volta pra ela se fechar no meio.
+const ACTIVE_KEY = 'migue:sala-jogando';
+const ACTIVE_TTL = 3 * 60 * 60 * 1000; // sem notícia da sala há mais que isso: não volta sozinho
+const HOST_AWAY_GRACE = 15_000; // anfitrião sumiu há menos que isso: nem avisa (tela apagando, troca de rede)
+const HOST_AWAY_LONG = 90_000; //  depois disso, pede pra ele abrir o app de novo
 
 // Só para testes locais: abra com ?broker=ws://127.0.0.1:9001
 const testBroker = new URLSearchParams(location.search).get('broker');
@@ -112,10 +117,16 @@ const money = createMonetize({
   getConfig: () => S.config,
   track,
   age: () => store.get(AGE_KEY),
+  // Altura do banner (fica por cima da página, embaixo): a página e a barra de botões sobem esse tanto.
+  onBanner: (h) => document.documentElement.style.setProperty('--ad-banner', `${Math.round(h) || 0}px`),
 });
 
+// Temas que o "Todos os temas" pode sortear agora (no grátis, só os liberados). null = todos.
+const allowedCats = () => money.allowedCats(CATEGORIES.map((c) => c.id));
+
 const S = {
-  config: metrics.config((cfg) => { S.config = cfg; }),
+  // Configuração nova (preço, promoção, o que é grátis) redesenha a tela na hora.
+  config: metrics.config((cfg) => { S.config = cfg; render(); }),
   mode: 'home', //       'home' | 'host' | 'player'
   hostView: 'lobby', //  anfitrião: 'lobby' (QR e ajustes) | 'round'
   conn: 'offline', //    'connecting' | 'online' | 'offline'
@@ -125,6 +136,7 @@ const S = {
   view: null, //         último estado da sala recebido do anfitrião
   card: null, //         carta do jogador na rodada atual
   hostOnline: true,
+  hostAwaySince: 0, //  jogador: quando o anfitrião sumiu (0 = está na sala)
   invalid: false,
   local: null, //        num celular só: a partida (fica salva no aparelho)
   localView: 'setup', // num celular só: 'setup' (roda e opções) | 'game'
@@ -140,6 +152,8 @@ let session = null; //   id desta conexão do anfitrião
 const shared = new Map(); // anfitrião: id do jogador -> { pub, key }
 let hostKey = null; //   jogador: chave compartilhada com o anfitrião
 let hostPubSeen = null;
+const guestAds = createGuestAdTracker();
+const GUEST_AD_DELAY_MS = 6000; // o resultado fica na tela antes do anúncio
 let pendingCard = null;
 let lastHello = 0;
 const cid = randomId(6); // id desta aba (separa avisos de queda antigos dos novos)
@@ -190,6 +204,7 @@ async function hostConnect() {
   roomKey = await importRoomKey(H.key);
   session = randomId(6);
   const farewell = await seal(roomKey, { t: 'host', on: false, hs: session });
+  holdRoom(true);
   render();
   const tr = await openRoom({
     room: H.room,
@@ -236,6 +251,9 @@ async function publishState() {
     host: { id: H.id, name: H.name, pub: H.kp.pub },
     players: H.players.map((p) => ({ id: p.id, name: p.name, on: p.id === H.id || p.on, c: p.c })),
     kicked: H.kicked,
+    // Anfitrião no app sem o Completo: quem entra pelo app também vê anúncio.
+    // Com o Completo (ou anfitrião no navegador) a sala fica sem anúncio pra todos.
+    ...(money.available() && !money.isPremium() ? { ads: true } : {}),
     // Sala grátis passou do limite e ainda não foi liberada: os convidados veem que é isso que falta.
     ...(money.qrLocked(H.players.length) && (!r || r.phase === 'reveal') ? { limit: money.qrMax() } : {}),
     cat: H.settings.cat,
@@ -273,7 +291,6 @@ async function publishState() {
         ? {
           impostors: r.impostors, word: r.word, impWord: r.impWord || null, cat: r.cat, votes: r.votes || {},
           noVote: !!r.noVote, guessers: r.guessers || [], guesses: r.guesses || {}, rulings: r.rulings || {},
-          tacks: { ...(r.tseq || {}) },
         }
         : {}),
     },
@@ -302,12 +319,135 @@ function cardFor(id) {
   return { t: 'card', n: r.n, role: 'civil', word: r.word };
 }
 
+// Quem caiu e voltou com outra identidade assume o lugar antigo, se ele está sem conexão:
+// mesma carta, mesmos votos e mesmos pontos. Só vale pra quem está na rodada em andamento.
+function seatFor(seat) {
+  const H = S.host;
+  const r = H.round;
+  const old = H.players.find((x) => x.id === seat && x.id !== H.id);
+  if (!old || old.on || !r || r.phase === 'reveal' || !r.participants.includes(old.id)) return null;
+  return old;
+}
+
+// Troca o id antigo pelo novo só nos campos que guardam ids (nunca em nomes, palavras ou palpites).
+function swapId(x, from, to) {
+  if (Array.isArray(x)) return x.map((v) => swapId(v, from, to));
+  if (x && typeof x === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(x)) out[k === from ? to : k] = swapId(v, from, to);
+    return out;
+  }
+  return x === from ? to : x;
+}
+
+const ID_FIELDS = ['participants', 'impostors', 'judge', 'first', 'votes', 'vseq', 'noVote', 'guessers', 'guesses', 'guessed', 'rulings'];
+function swapRound(r, from, to) {
+  if (!r) return;
+  for (const k of ID_FIELDS) if (k in r) r[k] = swapId(r[k], from, to);
+}
+
+function takeSeat(m) {
+  const H = S.host;
+  const old = seatFor(m.seat);
+  if (!old || H.players.some((x) => x.id === m.id)) return null;
+  const from = old.id;
+  const to = m.id;
+  // Mexe no mesmo objeto da rodada (quem já tem uma referência a ele continua certo).
+  swapRound(H.round, from, to);
+  // O aparelho novo recomeça a contagem dos votos do zero: sem isso, o voto novo dele
+  // pareceria "antigo" e seria ignorado.
+  if (H.round.vseq) delete H.round.vseq[to];
+  for (const h of H.history || []) swapRound(h, from, to);
+  if (H.names && from in H.names) { H.names[to] = H.names[from]; delete H.names[from]; }
+  if (Array.isArray(H.judged)) H.judged = H.judged.map((x) => (x === from ? to : x));
+  shared.delete(from);
+  old.id = to;
+  toast(`${old.name} voltou pra rodada.`);
+  return old;
+}
+
+// Antes de alguém pegar o lugar de quem caiu, quem criou a sala confirma (quem tem o link
+// não consegue ver a carta de outra pessoa sem a roda saber).
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const seatAsks = new Map(); // id do lugar -> { id: novo id, ok: null | true | false, m: último hello }
+async function askSeat(m) {
+  if (!seatFor(m.seat)) return;
+  seatAsks.set(m.seat, { id: m.id, ok: null, m });
+  // Espera outra folha do anfitrião fechar (confirmações, menu): um pedido por vez.
+  while (dlg.open || [...seatAsks.values()].some((a) => a.showing)) {
+    await sleep(700);
+    if (!S.host || !seatFor(m.seat) || seatAsks.get(m.seat)?.id !== m.id) return void seatAsks.delete(m.seat);
+  }
+  const a = seatAsks.get(m.seat);
+  const old = seatFor(m.seat);
+  if (!a || !old) return void seatAsks.delete(m.seat);
+  a.showing = true;
+  buzz(40);
+  // Se quem caiu voltar pelo próprio celular enquanto a folha está aberta, ela fecha sozinha.
+  const watch = setInterval(() => { if (!S.host || !seatFor(m.seat)) closeSheet?.(null); }, 1000);
+  const ret = await sheet(`
+    <h2 class="sheet-title">${esc(old.name)} quer voltar pra rodada</h2>
+    <p>Pediu pra voltar por outro celular, com a mesma carta. Se não for ${esc(old.name)}, toque em Não: entra como pessoa nova na próxima rodada.</p>
+    <div class="stack">
+      <button class="btn btn-primary" type="button" data-ret="yes">Deixar voltar</button>
+      <button class="link link--paper" type="button" data-ret="no">Não</button>
+    </div>`);
+  clearInterval(watch);
+  a.showing = false;
+  if (seatAsks.get(m.seat) !== a) return;
+  if (!S.host || !seatFor(m.seat)) return void seatAsks.delete(m.seat);
+  if (ret === null) {
+    // Fechou sem responder (toque fora, voltar): pergunta de novo daqui a pouco.
+    seatAsks.delete(m.seat);
+    setTimeout(() => { if (S.host && seatFor(m.seat) && !seatAsks.has(m.seat)) hostHello(a.m); }, 15_000);
+    return;
+  }
+  a.ok = ret === 'yes';
+  await hostHello(a.m);
+}
+
 async function publishCard(id) {
   const H = S.host;
   if (!H?.round || H.round.phase === 'choosing' || id === H.id || !net) return;
   const p = H.players.find((x) => x.id === id);
   if (!p) return;
   net.send('card', await seal(await sharedFor(p), cardFor(id)), { to: id });
+}
+
+// Alguém entrou ou voltou pra sala (também chamado de novo depois que o anfitrião confirma a volta).
+async function hostHello(m) {
+  const H = S.host;
+  if (!H) return;
+  if (H.kicked.includes(m.id)) {
+    if (!m.rejoin) return schedulePublish();
+    H.kicked = H.kicked.filter((x) => x !== m.id);
+  }
+  const name = cleanName(m.name) || 'Jogador';
+  let p = H.players.find((x) => x.id === m.id);
+  // Voltando por outro caminho (outro navegador, app reinstalado): pega o lugar que ficou vago.
+  if (!p && typeof m.seat === 'string' && seatFor(m.seat)) {
+    const a = seatAsks.get(m.seat);
+    if (a?.id === m.id) a.m = m; // guarda o hello mais novo (se recarregou, a conexão é outra)
+    if (a?.id === m.id && a.ok === true) p = takeSeat(m);
+    else if (a?.id !== m.id || a.ok === null) {
+      if (a?.id !== m.id) askSeat(m); // espera a confirmação (o hello se repete enquanto isso)
+      return;
+    }
+    // Recusado: entra como pessoa nova.
+  }
+  const wasLocked = money.qrLocked(H.players.length);
+  if (p) Object.assign(p, { name, pub: m.pub, on: true, cid: m.cid });
+  else H.players.push((p = { id: m.id, name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
+  if (!wasLocked && money.qrLocked(H.players.length)) {
+    toast(`${name} entrou e a sala passou do limite grátis de ${money.qrMax()} pessoas.`);
+    buzz(40);
+  }
+  H.names ??= {};
+  H.names[m.id] = name;
+  saveHost();
+  if (H.round?.participants.includes(m.id)) await publishCard(m.id);
+  schedulePublish();
+  render();
 }
 
 async function hostOnMessage(kind, text) {
@@ -318,25 +458,7 @@ async function hostOnMessage(kind, text) {
   if (!H || typeof m?.id !== 'string' || m.id === H.id) return;
 
   if (m.t === 'hello' && typeof m.pub === 'string') {
-    if (H.kicked.includes(m.id)) {
-      if (!m.rejoin) return schedulePublish();
-      H.kicked = H.kicked.filter((x) => x !== m.id);
-    }
-    const name = cleanName(m.name) || 'Jogador';
-    let p = H.players.find((x) => x.id === m.id);
-    const wasLocked = money.qrLocked(H.players.length);
-    if (p) Object.assign(p, { name, pub: m.pub, on: true, cid: m.cid });
-    else H.players.push((p = { id: m.id, name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
-    if (!wasLocked && money.qrLocked(H.players.length)) {
-      toast(`${name} entrou e a sala passou do limite grátis de ${money.qrMax()} pessoas.`);
-      buzz(40);
-    }
-    H.names ??= {};
-    H.names[m.id] = name;
-    saveHost();
-    if (H.round?.participants.includes(m.id)) await publishCard(m.id);
-    schedulePublish();
-    render();
+    await hostHello(m);
   } else if (m.t === 'off') {
     const p = H.players.find((x) => x.id === m.id);
     // Ignora aviso de queda de uma aba antiga quando a pessoa já voltou por outra.
@@ -345,6 +467,16 @@ async function hostOnMessage(kind, text) {
       saveHost();
       schedulePublish();
       render();
+      // Quem cai no meio da rodada: depois de uns segundos sem voltar, o anfitrião fica sabendo
+      // e sabe como trazer a pessoa de volta (convite + tocar no nome).
+      const id = p.id;
+      setTimeout(() => {
+        const q = S.host?.players.find((x) => x.id === id);
+        const r = S.host?.round;
+        if (q && !q.on && r && r.phase !== 'reveal' && r.participants.includes(id)) {
+          toast(`${q.name} caiu da rodada. Pra voltar, é só abrir o convite de novo e tocar no nome.`);
+        }
+      }, 10_000);
     }
   } else if (m.t === 'bye') {
     removePlayer(m.id, false);
@@ -383,9 +515,9 @@ async function hostOnMessage(kind, text) {
   } else if (m.t === 'pass') {
     const r = H.round;
     if (r?.phase === 'choosing' && r.judge === m.id && m.n === r.n && m.draw === r.draw) await redrawJudge();
-  } else if ((m.t === 'guess' || m.t === 'rule' || m.t === 'tip') && typeof m.box === 'string') {
-    // Palpite do impostor, decisão do juiz ("valeu"/"não valeu") e voto na melhor dica:
-    // tudo cifrado só pra nós, como o voto.
+  } else if ((m.t === 'guess' || m.t === 'rule') && typeof m.box === 'string') {
+    // Palpite do impostor e decisão do juiz ("valeu"/"não valeu"): cifrados só pra nós, como o voto.
+    // (Versões antigas ainda mandam 'tip', o voto na melhor dica, que saiu do jogo: é ignorado.)
     const r = H.round;
     const p = H.players.find((x) => x.id === m.id);
     if (!r || !p) return;
@@ -394,7 +526,6 @@ async function hostOnMessage(kind, text) {
     if (v?.n !== r.n) return;
     if (m.t === 'guess') await takeGuess(m.id, v.text);
     else if (m.t === 'rule' && m.id === r.judge) await ruleGuess(v.target, v.ok);
-    else if (m.t === 'tip') takeTip(m.id, v.target ?? null, Number.isFinite(v.seq) ? v.seq : 0);
   }
 }
 
@@ -405,7 +536,6 @@ async function removePlayer(id, kick) {
   if (kick && !H.kicked.includes(id)) H.kicked.push(id);
   if (H.round?.votes) delete H.round.votes[id];
   if (H.round?.vseq) delete H.round.vseq[id];
-  if (H.round?.tips) delete H.round.tips[id];
   net?.send('card', '', { to: id });
   saveHost();
   // Saiu justo quem ia escolher a palavra: sorteia outro juiz.
@@ -516,8 +646,9 @@ async function finishChoosing(word, hint, impWord) {
 async function startRound() {
   const H = S.host;
   if (!H || H.players.length < minPlayers(H)) return;
+  if (!freeCheck(H.settings, (k, v) => { H.settings[k] = v; saveHost(); schedulePublish(); })) return render();
   if (money.qrLocked(H.players.length) && !(await unlockQr(H.players.length))) return render();
-  await money.beforeRound('qr');
+  if ((await money.beforeRound('qr')) && money.takeNudge()) await nudgeOffer();
   if (!S.host || S.host.players.length < minPlayers(S.host)) return render();
   track('round_start', roundProps('qr', H.players.length, H.settings));
   if (judgeOn(H)) return startChoosing();
@@ -530,7 +661,7 @@ async function startRound() {
   let cat;
   if (similarOn(H)) {
     // Palavra parecida: sorteia um par sem repetir e o lado de cada um.
-    const pool = pairsFor(H.settings.cat, H.settings.level);
+    const pool = pairsFor(H.settings.cat, H.settings.level, allowedCats());
     H.usedPairs ??= [];
     let fresh = pool.filter((x) => !H.usedPairs.includes(pairKey(x.pair)));
     if (!fresh.length) {
@@ -545,7 +676,7 @@ async function startRound() {
     cat = pick.cat;
   } else {
     // Palavra sem repetir até acabarem as do tema e do nível.
-    const pool = poolFor(H.settings.cat, H.settings.level);
+    const pool = poolFor(H.settings.cat, H.settings.level, allowedCats());
     let fresh = pool.filter((w) => !H.used.includes(w.word));
     if (!fresh.length) {
       const inPool = new Set(pool.map((w) => w.word));
@@ -599,7 +730,7 @@ async function revealRound() {
   if (r?.phase !== 'playing' && r?.phase !== 'voting') return;
   r.votes ??= {};
   r.noVote = r.phase === 'playing' || !Object.keys(r.votes).length;
-  Object.assign(r, { guesses: {}, rulings: {}, tips: {}, tseq: {} });
+  Object.assign(r, { guesses: {}, rulings: {} });
   r.guessers = guessersFor(r);
   r.phase = r.guessers.length ? 'guess' : 'reveal';
   saveHost();
@@ -655,21 +786,6 @@ async function ruleGuess(target, ok) {
   render();
 }
 
-// Voto na melhor dica da rodada (qualquer um da rodada, inclusive o juiz; não vale votar em si).
-function takeTip(voter, target, seq) {
-  const r = S.host?.round;
-  if (r?.phase !== 'reveal' || !r.participants.includes(voter)) return;
-  if (target !== null && (target === voter || target === r.judge || !inPlay(r).includes(target))) return;
-  r.tips ??= {};
-  r.tseq ??= {};
-  if (seq < (r.tseq[voter] ?? -1)) return;
-  if (target) r.tips[voter] = target;
-  else delete r.tips[voter];
-  r.tseq[voter] = seq;
-  saveHost();
-  schedulePublish();
-  render();
-}
 
 // ---------- placar ----------
 
@@ -679,8 +795,8 @@ function archiveRound() {
   const r = H.round;
   if (r?.phase !== 'reveal') return;
   H.history ??= [];
-  const { n, participants, judge, impostors, votes, noVote, guessers, guesses, rulings, tips } = r;
-  H.history.push({ n, participants, judge, impostors, votes, noVote, guessers, guesses, rulings, tips });
+  const { n, participants, judge, impostors, votes, noVote, guessers, guesses, rulings } = r;
+  H.history.push({ n, participants, judge, impostors, votes, noVote, guessers, guesses, rulings });
 }
 
 function scoreFor(H) {
@@ -773,6 +889,7 @@ async function playerOpen() {
   }
   S.me = me;
   saveMe();
+  guestAds.reset();
   roomKey = await importRoomKey(S.invite.key);
   net = await openRoom({
     room: S.invite.room,
@@ -795,21 +912,46 @@ async function playerOpen() {
   render();
 }
 
-async function playerJoin(name) {
+// seat: id de quem caiu da rodada e está voltando por outro caminho (assume o lugar dele).
+async function playerJoin(name, seat = null) {
   if (!S.me.joined) track('qr_join', { via: isNative() ? 'app' : 'web' });
   S.me.name = name;
   S.me.joined = true;
+  if (seat) S.me.seat = seat;
   saveMe();
   store.set(NAME_KEY, name);
+  rememberRoom(true);
   keepAwake();
+  holdRoom(true);
   await sendHello();
   render();
+}
+
+// Lugares vagos da rodada em andamento: quem está nela e caiu (sem conexão).
+function openSeats(v) {
+  const r = v?.round;
+  if (!r || r.phase === 'reveal' || !v.players) return [];
+  return v.players.filter((p) => !p.on && p.id !== v.host?.id && r.participants?.includes(p.id));
+}
+
+// Guarda (ou esquece) a sala em que o aparelho está jogando, pra voltar se o app fechar no meio.
+let roomSavedAt = 0;
+function rememberRoom(force = false) {
+  if (!S.invite || !S.me?.joined) return;
+  if (!force && Date.now() - roomSavedAt < 60_000) return;
+  roomSavedAt = Date.now();
+  const { room, key, broker } = S.invite;
+  store.set(ACTIVE_KEY, { room, key, broker, at: roomSavedAt });
+}
+function forgetRoom() {
+  roomSavedAt = 0;
+  store.del(ACTIVE_KEY);
 }
 
 async function sendHello(rejoin = false) {
   if (!net || !S.me) return;
   lastHello = Date.now();
-  const hello = { t: 'hello', id: S.me.id, name: S.me.name, pub: S.me.kp.pub, cid, rejoin };
+  const hello = { t: 'hello', id: S.me.id, name: S.me.name, pub: S.me.kp.pub, cid, rejoin, ...(S.me.seat ? { seat: S.me.seat } : {}) };
   net.send('inbox', await seal(roomKey, hello));
 }
 
@@ -818,7 +960,6 @@ async function sendHello(rejoin = false) {
 let lastVote = 0;
 let lastWord = 0;
 let lastGuess = 0;
-let lastTip = 0;
 let retryTimer = null;
 
 // Quem já votou, no formato novo ({id: versão}) ou antigo ([id]).
@@ -833,7 +974,11 @@ function votePending() {
 }
 
 // Meu voto atual nesta rodada (lista de nomes circulados).
-const myTargets = (r) => (S.me?.vote?.n === r.n ? asList(S.me.vote.targets ?? S.me.vote.target) : []);
+// Só vale voto em quem está na rodada: se alguém voltou por outro celular, o id antigo some
+// daqui (sem isso, a próxima mudança de voto levaria um id que não existe e seria recusada).
+const myTargets = (r) => (S.me?.vote?.n === r.n
+  ? asList(S.me.vote.targets ?? S.me.vote.target).filter((id) => !r.participants || r.participants.includes(id))
+  : []);
 
 // Circular/descircular um nome. Com 1 impostor, trocar de nome; com mais, até o limite.
 // Devolve null quando não muda nada (ex.: já circulou o máximo).
@@ -855,21 +1000,15 @@ function guessPending() {
   return !!g && r?.phase === 'guess' && r.n === g.n && !asList(r.guessed).includes(S.me.id);
 }
 
-function tipPending() {
-  const t = S.me?.tip;
-  const r = S.view?.round;
-  return !!t && r?.phase === 'reveal' && r.n === t.n && r.tacks?.[S.me.id] !== t.seq;
-}
 
 // O celular pode perder a conexão no meio do caminho: reenvia até o anfitrião confirmar.
 function scheduleRetry() {
   clearTimeout(retryTimer);
-  if (!votePending() && !wordPending() && !guessPending() && !tipPending()) return;
+  if (!votePending() && !wordPending() && !guessPending()) return;
   retryTimer = setTimeout(async () => {
     if (votePending()) await sendVote();
     if (wordPending()) await sendWord();
     if (guessPending()) await sendGuess();
-    if (tipPending()) await sendTip();
     scheduleRetry();
   }, 4000);
 }
@@ -893,7 +1032,7 @@ async function sendWord() {
   scheduleRetry();
 }
 
-// Mensagem cifrada só pro anfitrião (palpite, decisão do juiz, melhor dica).
+// Mensagem cifrada só pro anfitrião (palpite, decisão do juiz).
 async function sendSecret(t, payload) {
   if (!hostKey || !net) return;
   const box = await seal(hostKey, payload);
@@ -907,14 +1046,6 @@ async function sendGuess() {
   scheduleRetry();
 }
 
-async function sendTip() {
-  const t = S.me?.tip;
-  if (!t || S.view?.round?.n !== t.n) return;
-  lastTip = Date.now();
-  await sendSecret('tip', { n: t.n, target: t.target, seq: t.seq });
-  scheduleRetry();
-}
-
 // O impostor pego chuta a palavra (uma chance).
 async function submitGuess(text) {
   if (S.mode === 'host') return takeGuess(S.host.id, text);
@@ -924,24 +1055,6 @@ async function submitGuess(text) {
   saveMe();
   render();
   await sendGuess();
-}
-
-// Melhor dica: toca num nome pra votar; toca de novo pra desfazer.
-async function castTip(target) {
-  if (S.mode === 'host') {
-    const r = S.host?.round;
-    if (r?.phase !== 'reveal') return;
-    const next = r.tips?.[S.host.id] === target ? null : target;
-    takeTip(S.host.id, next, (r.tseq?.[S.host.id] ?? 0) + 1);
-    return;
-  }
-  const r = S.view?.round;
-  if (r?.phase !== 'reveal' || !r.participants.includes(S.me.id) || target === S.me.id) return;
-  const cur = S.me.tip?.n === r.n ? S.me.tip : null;
-  S.me.tip = { n: r.n, target: cur?.target === target ? null : target, seq: (cur?.seq ?? 0) + 1 };
-  saveMe();
-  render();
-  await sendTip();
 }
 
 // "Valeu" / "não valeu" pro palpite (anfitrião ou juiz).
@@ -1011,7 +1124,7 @@ function suggestWord() {
   let cat;
   if (imp) {
     // Palavra parecida: sugere um par inteiro.
-    const pool = pairsFor(src?.cat || ALL.id, src?.level);
+    const pool = pairsFor(src?.cat || ALL.id, src?.level, S.mode === 'host' ? allowedCats() : null);
     const pick = pool[randInt(pool.length)];
     const flip = randInt(2);
     word = pick.pair[flip];
@@ -1019,7 +1132,7 @@ function suggestWord() {
     imp.classList.remove('is-empty');
     cat = pick.cat;
   } else {
-    const pool = poolFor(src?.cat || ALL.id, src?.level);
+    const pool = poolFor(src?.cat || ALL.id, src?.level, S.mode === 'host' ? allowedCats() : null);
     const pick = pool[randInt(pool.length)];
     word = pick.word;
     cat = pick.cat;
@@ -1029,6 +1142,35 @@ function suggestWord() {
     input.classList.remove('is-empty');
   }
   if (theme) theme.value = labelFor(cat);
+}
+
+// Convidado que entrou pelo app: vê o intersticial na revelação de uma rodada que jogou,
+// depois de alguns segundos com o resultado na tela, no mesmo ritmo do anfitrião.
+// Só quando o anfitrião está no app sem o Completo (ads: true no estado).
+function playerAdCheck(st) {
+  const n = guestAds.onState(st, S.me?.joined ? S.me.id : null);
+  if (n === null || !isNative()) return;
+  setTimeout(() => {
+    const r = S.view?.round;
+    if (S.mode !== 'player' || !S.view || S.view.closed || r?.n !== n || r.phase !== 'reveal') return;
+    if (document.visibilityState !== 'visible' || dlg?.open) return;
+    money.beforeRound('qr_player', { guest: true }).catch(() => {});
+  }, GUEST_AD_DELAY_MS);
+}
+
+// Convite pra baixar o app, só pra convidado no navegador do Android (no iPhone ainda não há app).
+let inviteSeen = false;
+const canInstallApp = () => !isNative() && /Android/i.test(navigator.userAgent || '');
+function appInvite(from) {
+  if (!canInstallApp()) return '';
+  if (!inviteSeen) {
+    inviteSeen = true;
+    track('guest_invite_view', { from });
+  }
+  return `<div class="app-invite" data-app-invite>
+      <p class="muted">Curtiu? No app do Migué você cria a sua sala e chama a galera.</p>
+      <a class="btn btn-paper" href="${esc(PLAY_URL)}" target="_blank" rel="noopener" data-invite="${esc(from)}">Baixar o Migué</a>
+    </div>`;
 }
 
 async function playerOnMessage(kind, text) {
@@ -1047,26 +1189,41 @@ async function playerOnMessage(kind, text) {
       if (pendingCard) await openCard(pendingCard);
     }
     const r = st.round;
+    if (S.me.joined && (st.closed || st.kicked?.includes(S.me.id))) forgetRoom();
     if (S.me.joined && !st.closed && !st.kicked?.includes(S.me.id)) {
       const listed = st.players?.some((p) => p.id === S.me.id);
+      rememberRoom();
+      if (listed && S.me.seat) {
+        delete S.me.seat;
+        saveMe();
+      }
       // O anfitrião reconectou ou ainda não nos viu: avisa que estamos aqui.
       if ((!listed || st.hs !== prevSession) && Date.now() - lastHello > 1500) sendHello();
       // Votei (ou escrevi a palavra), mas o anfitrião não recebeu: manda de novo.
       if (votePending() && Date.now() - lastVote > 2000) sendVote();
       if (wordPending() && Date.now() - lastWord > 2000) sendWord();
       if (guessPending() && Date.now() - lastGuess > 2000) sendGuess();
-      if (tipPending() && Date.now() - lastTip > 2000) sendTip();
       if (prevPhase && r && prevPhase !== phaseKey(r) && r.participants.includes(S.me.id)) {
         // Vibra quando é a vez de agir: virou juiz, abriu a votação ou saiu o resultado.
         if (r.phase === 'choosing' ? r.judge === S.me.id : r.phase !== 'playing') buzz(40);
       }
     }
+    playerAdCheck(st);
     render();
   } else if (kind === 'host') {
     if (!text) return;
     try {
       const h = await unseal(roomKey, text);
-      if (h.on || !S.view || h.hs === S.view.hs) S.hostOnline = !!h.on;
+      if (h.on || !S.view || h.hs === S.view.hs) {
+        if (!h.on && S.hostOnline) {
+          S.hostAwaySince = Date.now();
+          // O aviso só aparece se ele demorar: tela apagando ou troca de rede passam sem susto.
+          setTimeout(renderBanner, HOST_AWAY_GRACE + 50);
+          setTimeout(renderBanner, HOST_AWAY_LONG + 50);
+        }
+        if (h.on) S.hostAwaySince = 0;
+        S.hostOnline = !!h.on;
+      }
     } catch { /* ignora */ }
     render();
   } else if (kind === 'card') {
@@ -1096,6 +1253,7 @@ async function openCard(text) {
 }
 
 async function playerLeave(tellHost = true) {
+  forgetRoom();
   if (S.me) {
     if (tellHost && S.me.joined && net?.connected) {
       net.send('inbox', await seal(roomKey, { t: 'bye', id: S.me.id }));
@@ -1110,6 +1268,7 @@ async function playerLeave(tellHost = true) {
 }
 
 function resetSession() {
+  holdRoom(false);
   net = null;
   roomKey = null;
   session = null;
@@ -1120,7 +1279,7 @@ function resetSession() {
   clearTimeout(retryTimer);
   Object.assign(S, {
     mode: 'home', hostView: 'lobby', conn: 'offline', host: null, invite: null,
-    me: null, view: null, card: null, hostOnline: true, invalid: false, searchSlow: false,
+    me: null, view: null, card: null, hostOnline: true, hostAwaySince: 0, invalid: false, searchSlow: false,
   });
 }
 
@@ -1174,10 +1333,11 @@ function localStep(fn) {
 async function localStart() {
   const G = S.local;
   if (!L.canStart(G)) return;
-  await money.beforeRound('one_phone');
+  if (!freeCheck(G.settings, (k, v) => { L.setSetting(G, k, v); saveLocal(); })) return render();
+  if ((await money.beforeRound('one_phone')) && money.takeNudge()) await nudgeOffer();
   if (S.local !== G || !L.canStart(G)) return render();
   track('round_start', roundProps('one_phone', G.players.length, G.settings));
-  L.startRound(G);
+  L.startRound(G, undefined, allowedCats());
   S.localView = 'game';
   buzz(60);
   localStep(() => true);
@@ -1279,8 +1439,11 @@ function viewHome() {
   return `
   <section class="screen screen--home">
     <div class="hero">
-      <h1 class="logo">Migué</h1>
-      <p class="logo-sub">o jogo do impostor</p>
+      <div class="brand">
+        <img class="brand-e" src="icons/e-nervoso.png" alt="" width="508" height="776" decoding="async">
+        <h1 class="logo">Migué</h1>
+        <p class="logo-sub">o jogo do impostor</p>
+      </div>
       <div class="deck" aria-hidden="true">
         <span class="deal" style="--i: 0">Pizza</span>
         <span class="deal" style="--i: 1">Pizza</span>
@@ -1330,6 +1493,7 @@ function viewAge() {
 function viewJoin() {
   const v = S.view;
   const names = (v?.players || []).map((p) => p.name);
+  const seats = openSeats(v);
   const slip = v?.host?.name
     ? `<span class="slip-big" data-fit>${esc(v.host.name)}</span><span class="slip-small">chamou você pra roda</span>`
     : `<span class="slip-small">Procurando a sala…</span>`;
@@ -1339,6 +1503,13 @@ function viewJoin() {
       <div class="paper tilt-r"><div class="slip slip--invite">${slip}</div></div>
       ${names.length ? `<p class="muted">Na roda: ${esc(joinNames(names))}</p>` : ''}
     </div>
+    ${seats.length ? `<section class="seats">
+      <h2 class="section-title">Caiu da rodada?</h2>
+      <p class="row-sub">Toque no seu nome pra voltar com a mesma carta.</p>
+      <div class="chips" role="group" aria-label="Voltar pra rodada" data-seats>
+        ${seats.map((p) => `<button class="chip${Number.isInteger(p.c) ? ' has-pc' : ''}" type="button" data-act="seat" data-id="${esc(p.id)}"${pcStyle(p.c)}>${esc(p.name)}</button>`).join('')}
+      </div>
+    </section>` : ''}
     <div class="stack">
       <form class="stack" data-form="join" novalidate>
         ${nameField()}
@@ -1371,6 +1542,61 @@ function rosterSlip(players, myId, canKick) {
     return `<li class="${p.on || me ? '' : 'is-off'}"${pcStyle(p.c)}><span class="dot" aria-hidden="true"></span><span class="nm">${esc(p.name)}</span>${tags}</li>`;
   });
   return `<div class="paper"><ul class="slip slip--list" aria-label="Pessoas na roda">${items.join('')}</ul></div>`;
+}
+
+// ---------- trancas do Migué Completo (só no app) ----------
+
+const LOCK_SVG = '<svg class="lock" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 7V5a3 3 0 0 1 6 0v2h.5A1.5 1.5 0 0 1 13 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-5A1.5 1.5 0 0 1 4.5 7H5Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z"/></svg>';
+
+// Chip de tema ou dificuldade: trancado mostra o cadeado e, ao tocar, a oferta.
+function chip(kind, id, label, pressed, attr, extra = '') {
+  const locked = money.locked(kind, id);
+  const name = locked ? ` aria-label="${esc(label)}, do Migué Completo"` : '';
+  return `<button class="chip${extra ? ` ${extra}` : ''}${locked ? ' chip--locked' : ''}" type="button" ${attr}="${id}"${locked ? ' data-locked' : ''}${name} aria-pressed="${pressed}">${locked ? LOCK_SVG : ''}${label}</button>`;
+}
+const lockAttr = (kind, id) => (money.locked(kind, id) ? 'data-locked' : '');
+const lockNote = (kind, id) => (money.locked(kind, id) ? ` <span class="lock-tag">${LOCK_SVG}Completo</span>` : '');
+
+// Nome do que está trancado e a concordância ("liberado" ou "liberada").
+const LOCK_NAME = {
+  cat: (id) => [`O tema ${CATEGORIES.find((c) => c.id === id)?.label || id}`, 'liberado'],
+  level: (id) => [`O nível ${LEVELS.find((l) => l.id === id)?.label || id}`, 'liberado'],
+  mode: (id) => (id === 'judge' ? ['O modo juiz', 'liberado'] : ['A palavra parecida', 'liberada']),
+};
+
+// Toque em algo trancado: oferta com compra ou vídeo que libera só isso até fechar o app.
+async function unlockFeature(kind, id) {
+  track('lock_tap', { kind, item: id });
+  const [what, done] = LOCK_NAME[kind](id);
+  const ret = await offerSheet({
+    title: `${what} é do Migué Completo`,
+    lead: money.canBuy()
+      ? 'Compre uma vez e libere tudo, ou assista um vídeo pra liberar só isso até fechar o app.'
+      : 'Assista um vídeo pra liberar só isso até fechar o app.',
+    watch: 'Assistir um vídeo e liberar',
+    from: `lock_${kind}`,
+  });
+  if (ret?.startsWith('buy')) return buyComplete(`lock_${kind}`, ret);
+  if (ret === 'restore') { await restoreComplete(); return !money.locked(kind, id); }
+  if (ret === 'watch') {
+    const res = await money.watchToUnlock(`${kind}:${id}`);
+    if (res === 'ok') { toast(`${what} está ${done} até você fechar o app.`); return true; }
+    toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, então não liberou.' : 'Nenhum vídeo disponível agora. Tente de novo com internet.');
+  }
+  return false;
+}
+
+// Antes de começar: opção trancada que ficou salva (liberada por vídeo numa sessão anterior)
+// volta pra uma grátis, com aviso. Devolve false quando mudou algo, pra pessoa ver antes de começar.
+function freeCheck(st, set) {
+  const changed = [];
+  if (money.locked('cat', st.cat)) { set('cat', ALL.id); changed.push('o tema'); }
+  if (money.locked('level', levelOf(st.level))) { set('level', freeTier(S.config).levels.includes(DEFAULT_LEVEL) ? DEFAULT_LEVEL : freeTier(S.config).levels[0] || DEFAULT_LEVEL); changed.push('a dificuldade'); }
+  if (st.similar && money.locked('mode', 'similar')) { set('similar', false); changed.push('a palavra parecida'); }
+  if (st.judge && money.locked('mode', 'judge')) { set('judge', false); changed.push('o modo juiz'); }
+  if (!changed.length) return true;
+  toast(`Sem o Migué Completo, mudei ${changed.join(', ')}. Confira e comece de novo.`);
+  return false;
 }
 
 // Sala com QR no modo grátis: avisa o limite antes, e não só na hora de começar.
@@ -1442,13 +1668,13 @@ function viewLobby() {
       <div>
         <h2 class="section-title">Tema das palavras</h2>
         <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...CATEGORIES].map((c) => `<button class="chip" type="button" data-act="cat" data-cat="${c.id}" aria-pressed="${H.settings.cat === c.id}">${c.label}</button>`).join('')}
+          ${[ALL, ...CATEGORIES].map((c) => chip('cat', c.id, c.label, H.settings.cat === c.id, 'data-act="cat" data-cat')).join('')}
         </div>
       </div>
       <div>
         <h2 class="section-title">Dificuldade</h2>
         <div class="chips" role="group" aria-label="Dificuldade das palavras">
-          ${LEVELS.map((l) => `<button class="chip chip--level" type="button" data-act="level" data-level="${l.id}" aria-pressed="${level === l.id}">${l.label}</button>`).join('')}
+          ${LEVELS.map((l) => chip('level', l.id, l.label, level === l.id, 'data-act="level" data-level', 'chip--level')).join('')}
         </div>
         <p class="row-sub level-note" data-level-note>${LEVELS.find((l) => l.id === level).note}${judgeOn(H) ? ' No modo juiz, vale pras sugestões do juiz.' : ''}</p>
       </div>
@@ -1461,16 +1687,16 @@ function viewLobby() {
         </div>
       </div>
       <label class="row">
-        <span><span class="row-title">Impostor com palavra parecida</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
-        <input class="switch" type="checkbox" data-act="similar" ${similarOn(H) ? 'checked' : ''}>
+        <span><span class="row-title">Impostor com palavra parecida${lockNote('mode', 'similar')}</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
+        <input class="switch" type="checkbox" data-act="similar" ${lockAttr('mode', 'similar')} ${similarOn(H) ? 'checked' : ''}>
       </label>
       ${similarOn(H) ? '' : `<label class="row">
         <span><span class="row-title">Dica pro impostor</span><span class="row-sub">Ele fica sabendo o tema da palavra.</span></span>
         <input class="switch" type="checkbox" data-act="hint" ${H.settings.hint ? 'checked' : ''}>
       </label>`}
       <label class="row">
-        <span><span class="row-title">Juiz escolhe a palavra</span><span class="row-sub">A cada rodada, alguém é sorteado pra escrever a palavra e fica de fora. Precisa de 4 pessoas.</span></span>
-        <input class="switch" type="checkbox" data-act="judge" ${judgeOn(H) ? 'checked' : ''}>
+        <span><span class="row-title">Juiz escolhe a palavra${lockNote('mode', 'judge')}</span><span class="row-sub">A cada rodada, alguém é sorteado pra escrever a palavra e fica de fora. Precisa de 4 pessoas.</span></span>
+        <input class="switch" type="checkbox" data-act="judge" ${lockAttr('mode', 'judge')} ${judgeOn(H) ? 'checked' : ''}>
       </label>
       <div>
         <h2 class="section-title">Cronômetro</h2>
@@ -1603,7 +1829,14 @@ function viewVote(isHost) {
          <span class="slip-small" data-judge-novote>Nesta rodada você não vota. Só acompanha.</span>
        </div></div>
        <p class="muted" data-progress>${progress}</p>`
-    : `<div class="paper"><div class="slip slip--vote">
+    : `<div class="stack-tight">
+         <p class="first" data-myvote>${mine.length
+           ? `Seu voto: ${esc(joinNames(mine.map((id) => nameIn(players, id))))}.`
+           : multi ? `Circule até ${limit} nomes.` : 'Toque em quem você acha que é o impostor.'}</p>
+         <p class="muted" data-progress>${!mine.length ? '' : !multi ? 'Dá pra mudar até a revelação. '
+           : full ? 'Pra trocar, toque num nome circulado. ' : `Dá pra circular mais ${limit - mine.length}. `}${progress}</p>
+       </div>
+       <div class="paper"><div class="slip slip--vote">
          <p class="vote-q" id="vote-q">${multi ? 'Quem são os impostores?' : 'Quem é o impostor?'}</p>
          <ul class="vote-list" role="${multi ? 'group' : 'radiogroup'}" aria-labelledby="vote-q">
            ${options.map((id) => {
@@ -1612,14 +1845,7 @@ function viewVote(isHost) {
              return `<li><button type="button" class="vote-opt${pcClass(players, id)}"${pcOf(players, id)} role="${multi ? 'checkbox' : 'radio'}" aria-checked="${on}"${off ? ' aria-disabled="true"' : ''} data-act="vote" data-id="${esc(id)}"><span class="nm">${esc(nameIn(players, id))}</span></button></li>`;
            }).join('')}
          </ul>
-       </div></div>
-       <div class="stack-tight">
-         <p class="first" data-myvote>${mine.length
-           ? `Seu voto: ${esc(joinNames(mine.map((id) => nameIn(players, id))))}.`
-           : multi ? `Circule até ${limit} nomes.` : 'Toque em quem você acha que é o impostor.'}</p>
-         <p class="muted" data-progress>${!mine.length ? '' : !multi ? 'Dá pra mudar até a revelação. '
-           : full ? 'Pra trocar, toque num nome circulado. ' : `Dá pra circular mais ${limit - mine.length}. `}${progress}</p>
-       </div>`;
+       </div></div>`;
 
   return `
   <section class="screen screen--vote" data-round="${r.n}">
@@ -1666,7 +1892,6 @@ const POINTS_HELP = `
     <li>Votou certo num impostor: +${POINTS.correct}</li>
     <li>Impostor que a roda não pegou: +${POINTS.escaped}</li>
     <li>Impostor pego que acerta a palavra: +${POINTS.stole}</li>
-    <li>Melhor dica da rodada, votada pela roda: +${POINTS.tip}</li>
   </ul>`;
 
 const roundOf = (isHost) => (isHost ? S.host.round : S.view.round);
@@ -1764,21 +1989,6 @@ function guessesBlock(r, o, players, myId, decider) {
     </section>`;
 }
 
-function tipsBlock(r, players, myId, isHost) {
-  if (!r.participants.includes(myId)) return '';
-  const options = inPlay(r).filter((id) => id !== myId && players.some((p) => p.id === id));
-  if (!options.length) return '';
-  const mine = isHost ? r.tips?.[myId] ?? null : S.me.tip?.n === r.n ? S.me.tip.target : null;
-  return `
-    <section>
-      <h2 class="section-title">Quem deu a melhor dica?</h2>
-      <div class="chips" role="group" aria-label="Melhor dica" data-tips>
-        ${options.map((id) => `<button class="chip${pcClass(players, id)}"${pcOf(players, id)} type="button" data-act="tip" data-id="${esc(id)}" aria-pressed="${mine === id}">${esc(nameIn(players, id))}</button>`).join('')}
-      </div>
-      <p class="row-sub note">Vale ${POINTS.tip} ponto no placar pro mais votado. Toque de novo pra desfazer.</p>
-    </section>`;
-}
-
 function viewReveal(isHost) {
   const r = roundOf(isHost);
   const players = playersOf(isHost);
@@ -1804,18 +2014,18 @@ function viewReveal(isHost) {
     </div></div>
     ${!v && wasMe ? `<p class="lead">${multi ? 'Você era um dos impostores.' : 'Você era o impostor.'} Enganou a roda?</p>` : ''}
     ${guessesBlock(r, o, players, myId, decider)}
-    ${tipsBlock(r, players, myId, isHost)}
+    ${o.rows.length ? tallySlip(r, o, players, myId) : ''}
     ${score ? `<section>
       <h2 class="section-title">Placar</h2>
       ${scoreSlip(score, myId, { delta: true })}
     </section>` : ''}
-    ${o.rows.length ? tallySlip(r, o, players, myId) : ''}
     ${isHost
       ? `<div class="actions">
            <button class="btn btn-primary" type="button" data-act="start" ${S.host.players.length < minPlayers(S.host) ? 'disabled' : ''}>Próxima rodada</button>
            <button class="btn btn-ghost" type="button" data-act="lobby">Sala e QR code</button>
          </div>`
-      : `<p class="muted foot">${r.participants.includes(myId) ? `Esperando ${esc(S.view.host.name)} começar a próxima rodada.` : `Você entra na próxima rodada, quando ${esc(S.view.host.name)} começar.`}</p>`}
+      : `<p class="muted foot">${r.participants.includes(myId) ? `Esperando ${esc(S.view.host.name)} começar a próxima rodada.` : `Você entra na próxima rodada, quando ${esc(S.view.host.name)} começar.`}</p>
+         ${guestAds.reveals() >= 2 ? appInvite('reveal') : ''}`}
   </section>`;
 }
 
@@ -1909,7 +2119,7 @@ function viewWait() {
   </section>`;
 }
 
-function viewMessage(title, body, primary, secondary) {
+function viewMessage(title, body, primary, secondary, extra = '') {
   return `
   <section class="screen screen--msg">
     <div class="paper tilt-l"><div class="slip slip--msg">
@@ -1920,6 +2130,7 @@ function viewMessage(title, body, primary, secondary) {
       ${primary ? `<button class="btn btn-primary" type="button" data-act="${primary.act}">${primary.label}</button>` : ''}
       ${secondary ? `<button class="btn btn-ghost" type="button" data-act="${secondary.act}">${secondary.label}</button>` : ''}
     </div>
+    ${extra}
   </section>`;
 }
 
@@ -1985,13 +2196,13 @@ function viewLocalSetup() {
       <div>
         <h2 class="section-title">Tema das palavras</h2>
         <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...CATEGORIES].map((c) => `<button class="chip" type="button" data-act="cat" data-cat="${c.id}" aria-pressed="${s.cat === c.id}">${c.label}</button>`).join('')}
+          ${[ALL, ...CATEGORIES].map((c) => chip('cat', c.id, c.label, s.cat === c.id, 'data-act="cat" data-cat')).join('')}
         </div>
       </div>
       <div>
         <h2 class="section-title">Dificuldade</h2>
         <div class="chips" role="group" aria-label="Dificuldade das palavras">
-          ${LEVELS.map((l) => `<button class="chip chip--level" type="button" data-act="level" data-level="${l.id}" aria-pressed="${level === l.id}">${l.label}</button>`).join('')}
+          ${LEVELS.map((l) => chip('level', l.id, l.label, level === l.id, 'data-act="level" data-level', 'chip--level')).join('')}
         </div>
         <p class="row-sub level-note">${LEVELS.find((l) => l.id === level).note}</p>
       </div>
@@ -2004,8 +2215,8 @@ function viewLocalSetup() {
         </div>
       </div>
       <label class="row">
-        <span><span class="row-title">Impostor com palavra parecida</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
-        <input class="switch" type="checkbox" data-act="similar" ${s.similar ? 'checked' : ''}>
+        <span><span class="row-title">Impostor com palavra parecida${lockNote('mode', 'similar')}</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
+        <input class="switch" type="checkbox" data-act="similar" ${lockAttr('mode', 'similar')} ${s.similar ? 'checked' : ''}>
       </label>
       ${s.similar ? '' : `<label class="row">
         <span><span class="row-title">Dica pro impostor</span><span class="row-sub">Ele fica sabendo o tema da palavra.</span></span>
@@ -2182,7 +2393,6 @@ function viewLocalReveal(r) {
   const o = outcome(r);
   const multi = r.impostors.length > 1;
   const score = L.scoreTable(G);
-  const tip = r.tips?.[L.ROOM_VOTER] ?? null;
   return `
   <section class="screen screen--reveal" data-round="${r.n}">
     <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
@@ -2194,18 +2404,11 @@ function viewLocalReveal(r) {
       ${r.similar && r.impWord ? `<span class="slip-small imp-word">${multi ? 'os impostores tinham' : 'o impostor tinha'} <span data-imp-word>${esc(r.impWord)}</span></span>` : ''}
     </div></div>
     ${guessesBlock(r, o, players, null, true)}
-    <section>
-      <h2 class="section-title">Quem deu a melhor dica?</h2>
-      <div class="chips" role="group" aria-label="Melhor dica" data-tips>
-        ${r.participants.map((id) => `<button class="chip${pcClass(players, id)}"${pcOf(players, id)} type="button" data-act="local-tip" data-id="${esc(id)}" aria-pressed="${tip === id}">${esc(nameIn(players, id))}</button>`).join('')}
-      </div>
-      <p class="row-sub note">A roda escolhe junta. Vale ${POINTS.tip} ponto no placar. Toque de novo pra desfazer.</p>
-    </section>
+    ${o.rows.length && !r.pointed ? tallySlip(r, o, players, null) : ''}
     ${score ? `<section>
       <h2 class="section-title">Placar</h2>
       ${scoreSlip(score, null, { delta: true })}
     </section>` : ''}
-    ${o.rows.length && !r.pointed ? tallySlip(r, o, players, null) : ''}
     <div class="actions">
       <button class="btn btn-primary" type="button" data-act="local-start" ${L.canStart(G) ? '' : 'disabled'}>Próxima rodada</button>
       <button class="btn btn-ghost" type="button" data-act="local-setup">Mudar roda e opções</button>
@@ -2252,10 +2455,14 @@ function playerScreen() {
   if (!S.me.joined) return ['join', viewJoin()];
   if (!v) return ['loading', viewMessage('Entrando na sala…', 'Conectando com o celular de quem criou a sala.')];
   if (v.closed) {
-    return ['closed', viewMessage('A sala foi encerrada', `${esc(v.host?.name || 'Quem criou a sala')} encerrou o jogo.`, { act: 'leave', label: 'Voltar ao início' })];
+    return ['closed', viewMessage('A sala foi encerrada', `${esc(v.host?.name || 'Quem criou a sala')} encerrou o jogo.`, { act: 'leave', label: 'Voltar ao início' }, null, appInvite('closed'))];
   }
   if (v.kicked?.includes(S.me.id)) {
     return ['kicked', viewMessage('Você saiu da roda', `${esc(v.host.name)} tirou você da sala.`, { act: 'rejoin', label: 'Entrar de novo' }, { act: 'leave', label: 'Voltar ao início' })];
+  }
+  if (S.me.seat && !v.players?.some((p) => p.id === S.me.id)) {
+    const host = esc(v.host?.name || 'Quem criou a sala');
+    return ['seat-wait', viewMessage(`Esperando ${host} confirmar`, `${host} confirma no celular que é você voltando pra rodada.`)];
   }
   const r = v.round;
   if (r?.phase === 'reveal') return [`reveal-${r.n}`, viewReveal(false)];
@@ -2321,7 +2528,21 @@ function render() {
     fitText();
   }
   renderBanner();
+  syncAdBanner();
 }
+
+// Banner do AdMob só nas telas de configuração (sala do QR e num celular só) e nunca com folha aberta:
+// fica por cima da página, embaixo, e cobriria os botões da folha.
+// Na sala do QR, só entre rodadas: o botão "Sala e QR code" abre a sala com a rodada ainda rolando.
+// Some também com o teclado aberto (o banner sobe junto e fica colado no campo de nome).
+function syncAdBanner() {
+  const between = (lastKey === 'h-lobby' && (!S.host?.round || S.host.round.phase === 'reveal'))
+    || (lastKey === 'l-setup' && !!S.local && !L.busy(S.local));
+  const typing = !!document.activeElement?.matches?.('input:not([type=checkbox]), textarea');
+  money.banner(between && !dlg.open && !typing);
+}
+app.addEventListener('focusin', syncAdBanner);
+app.addEventListener('focusout', () => setTimeout(syncAdBanner, 0));
 
 // Palavras grandes encolhem até a maior palavra caber na largura (em vez de quebrar no meio).
 function fitText() {
@@ -2349,8 +2570,17 @@ function renderBanner() {
     msg = S.conn === 'connecting' ? 'Conectando…' : 'Sem conexão. Tentando de novo…';
     alert = S.conn !== 'connecting';
   } else if (S.mode === 'player' && S.me?.joined && S.view && !S.view.closed && S.hostOnline === false) {
-    msg = `${S.view.host.name} está sem conexão. O jogo continua quando voltar.`;
-    alert = true;
+    const away = Date.now() - (S.hostAwaySince || 0);
+    const host = S.view.host.name;
+    if (away >= HOST_AWAY_LONG) {
+      msg = `O celular de ${host} está sem conexão há um tempo. Peça pra abrir o Migué de novo: a rodada continua de onde parou.`;
+      alert = true;
+    } else if (away >= HOST_AWAY_GRACE) {
+      const phase = S.view.round?.phase;
+      msg = phase === 'playing' || phase === 'voting' || phase === 'guess'
+        ? `O celular de ${host} está sem conexão (tela apagada ou internet fraca). Podem seguir com as dicas: votos e palpites chegam quando ele voltar.`
+        : `O celular de ${host} está sem conexão (tela apagada ou internet fraca). O jogo segue quando ele voltar.`;
+    }
   }
   bannerEl.hidden = !msg;
   bannerEl.textContent = msg;
@@ -2367,17 +2597,24 @@ function toast(msg) {
 
 // ---------- folhas (menus e confirmações) ----------
 
+// Só uma folha por vez: abrir outra fecha a anterior como "cancelada" (sem isso, um toque
+// na folha nova também respondia a antiga).
+let closeSheet = null;
 function sheet(html) {
+  closeSheet?.(null);
   return new Promise((resolve) => {
     dlg.innerHTML = `<div class="sheet-body">${html}</div>`;
     // Não escuta o evento "close": ele chega atrasado e fecharia a próxima folha
     // aberta em seguida (ex.: menu -> confirmação).
     const finish = (value) => {
+      if (closeSheet === finish) closeSheet = null;
       dlg.removeEventListener('click', onClick);
       dlg.removeEventListener('cancel', onCancel);
       if (dlg.open) dlg.close();
+      syncAdBanner();
       resolve(value);
     };
+    closeSheet = finish;
     const onClick = (e) => {
       const b = e.target.closest('[data-ret]');
       if (b) finish(b.dataset.ret);
@@ -2390,6 +2627,7 @@ function sheet(html) {
     dlg.addEventListener('click', onClick);
     dlg.addEventListener('cancel', onCancel);
     dlg.showModal();
+    money.banner(false);
   });
 }
 
@@ -2404,7 +2642,7 @@ const RULES = `
     <li>O impostor pego ainda pode roubar a vitória: ele chuta a palavra no celular antes de ela aparecer pra todo mundo.</li>
   </ol>
   <p><strong>Palavra parecida:</strong> com essa opção ligada, o impostor recebe uma palavra parecida com a da roda (ônibus em vez de carro) e não sabe que é o impostor.</p>
-  <p><strong>Placar:</strong> voto certo num impostor vale ${POINTS.correct}, impostor que escapa vale ${POINTS.escaped}, impostor pego que acerta a palavra vale ${POINTS.stole}, e a melhor dica de cada rodada, votada pela roda, vale ${POINTS.tip}.</p>
+  <p><strong>Placar:</strong> voto certo num impostor vale ${POINTS.correct}, impostor que escapa vale ${POINTS.escaped} e impostor pego que acerta a palavra vale ${POINTS.stole}.</p>
   <p><strong>Num celular só:</strong> sem internet e sem QR code. Escreva os nomes da roda e passe o celular: cada um segura o papel pra ver a própria carta. Na hora de votar, o celular passa de novo pra cada um votar escondido, ou todo mundo aponta junto pra quem acha que é o impostor.</p>
   <p><strong>Com juiz:</strong> a cada rodada alguém é sorteado pra escrever a palavra e fica de fora. O juiz não recebe palavra e não vota, mas sabe quem é o impostor. Todo mundo é juiz uma vez antes de alguém repetir.</p>
 `;
@@ -2414,15 +2652,16 @@ const privacyUrl = () => new URL('privacidade.html', siteBase().replace(/[?#].*$
 
 async function showRules() {
   const on = metrics.isOn();
+  if (money.available() && !money.isPremium() && money.canBuy()) track('offer_view', { from: 'rules', promo: money.offer().promo });
   const ret = await sheet(`${RULES}
-  <p><strong>Privacidade:</strong> o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras. <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">Política de privacidade</a></p>
+  <p><strong>Privacidade:</strong> o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras. <a class="tap-link" href="${esc(privacyUrl())}" target="_blank" rel="noopener">Política de privacidade</a></p>
   <button class="link" type="button" data-ret="stats">${on ? 'Não enviar estatísticas de uso' : 'Voltar a enviar estatísticas de uso'}</button>
   ${completeBlock()}
   <button class="btn btn-primary" type="button" data-ret="ok">Entendi</button>`);
   if (ret === 'stats') {
     metrics.setEnabled(!on);
     toast(on ? 'Pronto, o jogo não envia mais estatísticas de uso.' : 'Pronto, as estatísticas de uso voltaram.');
-  } else if (ret === 'buy') buyComplete();
+  } else if (ret?.startsWith('buy')) buyComplete('rules', ret);
   else if (ret === 'restore') restoreComplete();
   else if (ret === 'adchoices') {
     if (!(await money.adChoices())) toast('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.');
@@ -2450,15 +2689,16 @@ async function changeAge() {
 
 // Migué Completo fora do "Como jogar": tela inicial e menu da sala.
 async function showComplete() {
+  if (!money.isPremium() && money.canBuy()) track('offer_view', { from: 'menu', promo: money.offer().promo });
   const ret = await sheet(`
     <h2 class="sheet-title">Migué Completo</h2>
     ${completeBlock()}
     <button class="link link--paper" type="button" data-ret="close">Fechar</button>`);
-  if (ret === 'buy') buyComplete();
+  if (ret?.startsWith('buy')) buyComplete('menu', ret);
   else if (ret === 'restore') restoreComplete();
   else if (ret === 'adchoices') {
     if (!(await money.adChoices())) toast('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.');
-  }
+  } else if (ret === 'age') changeAge();
 }
 
 // ---------- Migué Completo (só no app) ----------
@@ -2468,19 +2708,73 @@ function completeBlock() {
   const choices = `${money.needsAdChoices() ? '<button class="link" type="button" data-ret="adchoices">Opções de anúncios</button>' : ''}
   <button class="link" type="button" data-ret="age">Mudar a faixa de idade</button>`;
   if (money.isPremium()) {
-    return `<p data-complete><strong>Migué Completo:</strong> ativo neste celular. Sem anúncios e sala com QR code sem limite. Obrigado!</p>`;
+    return `<p data-complete><strong>Migué Completo:</strong> ativo neste celular. Sem anúncios, com todos os temas, níveis e modos, e sala com QR code sem limite. Obrigado!</p>`;
   }
   // Enquanto a loja não estiver ligada (versão de teste), não oferece compra nem restaurar.
   if (!money.canBuy()) return choices;
-  return `<p data-complete><strong>Migué Completo:</strong> sem anúncios e sala com QR code pra quantas pessoas quiser. Pagamento único, sem assinatura.</p>
-  <button class="btn btn-paper" type="button" data-ret="buy">Comprar por ${esc(money.price())}</button>
+  return `<div class="offer" data-complete>${offerBox()}</div>
+  <button class="btn btn-paper" type="button" data-ret="buy:${esc(money.productNow())}">Comprar por ${esc(money.price())}</button>
   <button class="link" type="button" data-ret="restore">Restaurar compra</button>
   ${choices}`;
 }
 
-async function buyComplete() {
-  const res = await money.buy();
+// O que vem no Migué Completo, com o preço da hora. Na promoção, o preço cheio aparece riscado
+// e a data de fim aparece sempre (sem contagem regressiva).
+function offerBox() {
+  const o = money.offer();
+  const free = freeTier(S.config);
+  const max = money.qrMax();
+  // Lançamento: o preço cheio ainda não foi cobrado, então não risca (CDC: "de" tem que ser preço real).
+  // Promoções depois do lançamento: cheio riscado. Nos dois, a data de fim, sem contagem regressiva.
+  let price = `<p class="offer-price" data-offer-price><strong>${esc(money.price())}</strong></p>`;
+  if (o.promo && o.kind === 'sale') {
+    price = `<p class="offer-price" data-offer-price><s data-offer-full><span class="sr-only">de </span>${esc(money.fullPrice())}</s> <strong><span class="sr-only">por </span>${esc(money.price())}</strong></p>
+       <p class="offer-until" data-offer-until>${esc(o.label)} até ${o.until}.</p>`;
+  } else if (o.promo) {
+    price = `<p class="offer-price" data-offer-price><strong>${esc(money.price())}</strong></p>
+       <p class="offer-until" data-offer-until>${esc(o.label)} até ${o.until}. Depois, ${esc(money.fullPrice())}.</p>`;
+  }
+  return `<p class="offer-name">Migué Completo</p>
+    ${price}
+    <ul class="offer-perks">
+      <li>Sem anúncios, também pra quem entra na sua sala pelo app</li>
+      <li>Todos os ${CATEGORIES.length} temas (no grátis são ${free.cats.length})</li>
+      <li>Níveis Difícil e Impossível</li>
+      <li>Palavra parecida e modo juiz</li>
+      <li>Sala com QR code pra mais de ${max} pessoas</li>
+    </ul>
+    <p class="muted">Pagamento único, sem assinatura. Vale pra sempre nesta conta da loja.</p>`;
+}
+
+// Folha de oferta: compra, vídeo (quando faz sentido), restaurar e "Agora não".
+// O botão de compra leva o produto mostrado (buy:<id>): se a promoção acabar antes do toque, não cobra outro preço.
+function offerSheet({ title, lead = '', watch = '', from = '' }) {
+  const buy = money.canBuy();
+  if (buy) track('offer_view', { from, promo: money.offer().promo });
+  return sheet(`
+    <h2 class="sheet-title">${esc(title)}</h2>
+    ${lead ? `<p>${esc(lead)}</p>` : ''}
+    ${buy ? `<div class="offer" data-offer>${offerBox()}</div>` : ''}
+    <div class="stack">
+      ${buy ? `<button class="btn btn-primary" type="button" data-ret="buy:${esc(money.productNow())}">Comprar por ${esc(money.price())}</button>` : ''}
+      ${watch ? `<button class="btn ${buy ? 'btn-paper' : 'btn-primary'}" type="button" data-ret="watch">${esc(watch)}</button>` : ''}
+      ${buy ? '<button class="link link--paper" type="button" data-ret="restore">Restaurar compra</button>' : ''}
+      <button class="link link--paper" type="button" data-ret="no">Agora não</button>
+    </div>`);
+}
+
+// Depois do 2º anúncio entre partidas da sessão, uma vez: lembra que dá pra tirar os anúncios.
+async function nudgeOffer() {
+  const ret = await offerSheet({ title: 'Cansou dos anúncios?', lead: 'Com o Migué Completo, a próxima rodada já vem sem anúncio. E ainda libera o resto do jogo.', from: 'nudge' });
+  if (ret?.startsWith('buy')) await buyComplete('nudge', ret);
+  else if (ret === 'restore') await restoreComplete();
+}
+
+async function buyComplete(from = 'menu', ret = '') {
+  const shown = ret.startsWith('buy:') ? ret.slice(4) : null;
+  const res = await money.buy(from, shown);
   if (res === 'ok') toast('Pronto! O Migué Completo está ativo neste celular.');
+  else if (res === 'changed') toast(`O preço mudou agora: o Migué Completo está por ${money.price()}. Confira e toque de novo.`);
   else if (res === 'unavailable') toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
   render();
   return res === 'ok';
@@ -2494,25 +2788,23 @@ async function restoreComplete() {
   render();
 }
 
-// Sala com QR code acima do limite grátis: a pessoa escolhe vídeo, compra ou esperar.
+// Sala com QR code acima do limite grátis: a pessoa escolhe compra, vídeo ou esperar.
 async function unlockQr(n) {
-  const max = S.config?.qr_free_max_players ?? 5;
-  const ret = await sheet(`
-    <h2 class="sheet-title">Sala com ${n} pessoas</h2>
-    <p>No modo grátis, a sala com QR code vai até ${max} pessoas. Pra começar com ${n}:</p>
-    <div class="stack">
-      <button class="btn btn-primary" type="button" data-ret="watch">Assistir um vídeo e liberar</button>
-      ${money.canBuy() ? `<button class="btn btn-paper" type="button" data-ret="buy">Migué Completo por ${esc(money.price())}</button>` : ''}
-      <button class="link link--paper" type="button" data-ret="no">Agora não</button>
-    </div>
-    <p class="muted">O vídeo libera a sala até você fechar o app.${money.canBuy() ? ' O Migué Completo libera pra sempre e tira os anúncios.' : ''}</p>`);
+  const max = money.qrMax();
+  const ret = await offerSheet({
+    title: `Sala com ${n} pessoas`,
+    lead: `No grátis, a sala com QR code vai até ${max} pessoas. Pra começar com ${n}, compre o Migué Completo ou assista um vídeo que libera a sala até você fechar o app.`,
+    watch: 'Assistir um vídeo e liberar a sala',
+    from: 'qr_limit',
+  });
   if (ret === 'watch') {
     const res = await money.watchForQr();
     if (res === 'ok') { toast('Sala liberada até você fechar o app.'); return true; }
     toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, a sala continua no limite.' : 'Nenhum vídeo disponível agora. Tente de novo com internet.');
     return false;
   }
-  if (ret === 'buy') return buyComplete();
+  if (ret?.startsWith('buy')) return buyComplete('qr_limit', ret);
+  if (ret === 'restore') { await restoreComplete(); return !money.qrLocked(n); }
   toast('Pra começar sem liberar, toque em "tirar" em alguém da roda.');
   return false;
 }
@@ -2708,11 +3000,18 @@ app.addEventListener('submit', async (e) => {
     keepAwake();
     await hostCreate(name);
   } else if (form.dataset.form === 'join') {
-    await playerJoin(name);
+    // Mesmo nome de quem caiu da rodada: é a pessoa voltando, assume o lugar dela.
+    const same = openSeats(S.view).filter((p) => normalize(p.name) === normalize(name));
+    await playerJoin(same.length === 1 ? same[0].name : name, same.length === 1 ? same[0].id : null);
   }
 });
 
 app.addEventListener('input', (e) => e.target.classList?.remove('is-empty'));
+
+app.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-invite]');
+  if (a) track('guest_invite_tap', { from: a.dataset.invite });
+});
 
 app.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]');
@@ -2729,12 +3028,17 @@ app.addEventListener('click', async (e) => {
       if (S.mode === 'local') localStep(() => L.rule(S.local.round, el.dataset.id, el.dataset.ok === '1'));
       else await castRuling(el.dataset.id, el.dataset.ok === '1');
       break;
-    case 'tip': await castTip(el.dataset.id); break;
     case 'vote': await castVote(el.dataset.id); break;
     case 'round': S.hostView = 'round'; render(); break;
     case 'lobby': S.hostView = 'lobby'; render(); break;
-    case 'cat': setSetting('cat', el.dataset.cat); break;
-    case 'level': setSetting('level', levelOf(el.dataset.level)); break;
+    case 'cat':
+      if (el.hasAttribute('data-locked') && !(await unlockFeature('cat', el.dataset.cat))) { render(); break; }
+      setSetting('cat', el.dataset.cat);
+      break;
+    case 'level':
+      if (el.hasAttribute('data-locked') && !(await unlockFeature('level', levelOf(el.dataset.level)))) { render(); break; }
+      setSetting('level', levelOf(el.dataset.level));
+      break;
     case 'imp': {
       const cur = S.mode === 'local' ? Math.min(S.local.settings.impostors, L.maxImpFor(S.local)) : Math.min(S.host.settings.impostors, maxImpFor(S.host));
       setSetting('impostors', cur + Number(el.dataset.d));
@@ -2757,13 +3061,17 @@ app.addEventListener('click', async (e) => {
     case 'local-pick': localPick(el.dataset.id); break;
     case 'local-confirm': el.disabled = true; localConfirmVote(); break;
     case 'local-show-word': localStep(() => L.showWord(S.local.round)); buzz(60); break;
-    case 'local-tip': localStep(() => L.bestTip(S.local.round, el.dataset.id)); break;
     case 'kick': confirmKick(el.dataset.id); break;
     case 'suggest': suggestWord(); break;
     case 'judge-redraw': el.disabled = true; await redrawJudge(); break;
     case 'judge-pass': el.disabled = true; await passJudge(); break;
     case 'rejoin': await sendHello(true); break;
     case 'leave': await playerLeave(); break;
+    case 'seat': {
+      const seat = openSeats(S.view).find((p) => p.id === el.dataset.id);
+      if (seat) { el.disabled = true; await playerJoin(seat.name, seat.id); }
+      break;
+    }
     case 'retry': location.reload(); break;
     case 'unlock': {
       el.disabled = true;
@@ -2783,10 +3091,17 @@ app.addEventListener('click', async (e) => {
   }
 });
 
-app.addEventListener('change', (e) => {
-  if (e.target.dataset?.act === 'hint') setSetting('hint', e.target.checked);
-  if (e.target.dataset?.act === 'judge') setSetting('judge', e.target.checked);
-  if (e.target.dataset?.act === 'similar') setSetting('similar', e.target.checked);
+app.addEventListener('change', async (e) => {
+  const act = e.target.dataset?.act;
+  if (act === 'hint') setSetting('hint', e.target.checked);
+  if (act !== 'judge' && act !== 'similar') return;
+  // Modo trancado: o interruptor volta e aparece a oferta. Liberou: liga.
+  if (e.target.checked && e.target.hasAttribute('data-locked')) {
+    e.target.checked = false;
+    if (!(await unlockFeature('mode', act))) return render();
+    return setSetting(act, true);
+  }
+  setSetting(act, e.target.checked);
 });
 
 // No formulário do juiz, o "próximo" do teclado vai pro campo seguinte.
@@ -2867,6 +3182,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') { metrics.flush({ keepalive: true }); return; }
   net?.nudge();
   if (S.mode !== 'home') keepAwake();
+  // Tela acesa de novo no anfitrião: avisa a roda que voltou e manda o estado atual.
+  if (S.mode === 'host' && net?.connected) hostOnConnect(net).catch(() => {});
 });
 window.addEventListener('online', () => net?.nudge());
 
@@ -2930,9 +3247,31 @@ async function boot() {
     S.invite = invite;
     render();
     await playerOpen();
-    if (S.me.joined) keepAwake();
+    if (S.me.joined) {
+      keepAwake();
+      holdRoom(true);
+      rememberRoom(true);
+    }
     return;
   }
+  // O app fechou no meio de uma sala em que este aparelho era convidado: volta pra ela.
+  const active = !alive && !invite && store.get(ACTIVE_KEY);
+  if (active?.room && Date.now() - (active.at || 0) < ACTIVE_TTL) {
+    const b = typeof active.broker === 'number' ? active.broker : encodeURIComponent(active.broker ?? '');
+    history.replaceState(null, '', `${location.pathname}${location.search}#r=${active.room}&k=${active.key}&b=${b}`);
+    const back = parseInvite();
+    if (back && back !== 'invalid' && store.get(meKey(back.room))?.joined) {
+      S.mode = 'player';
+      S.invite = back;
+      render();
+      await playerOpen();
+      keepAwake();
+      holdRoom(true);
+      return;
+    }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  if (active) forgetRoom();
   if (!alive && !invite) {
     // Partida num celular só que ficou no meio (a tela recarregou): volta pra ela.
     const local = store.get(LOCAL_KEY);

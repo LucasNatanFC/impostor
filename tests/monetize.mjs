@@ -1,7 +1,7 @@
 // Anúncios e compra única (monetize.js) com plugins falsos do AdMob e da RevenueCat, sem rede.
 //   node tests/monetize.mjs
 import assert from 'node:assert/strict';
-import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText, adAudience } from '../monetize.js';
+import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText, adAudience, offerState, isLocked, freeTier, createGuestAdTracker } from '../monetize.js';
 
 let checks = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); checks += 1; };
@@ -21,8 +21,41 @@ ok(!qrNeedsUnlock(5, CFG), '5 pessoas cabem no grátis');
 ok(qrNeedsUnlock(6, CFG), '6 pessoas pedem liberação');
 ok(!qrNeedsUnlock(6, CFG, true), 'comprou: sem limite');
 ok(!qrNeedsUnlock(6, CFG, false, true), 'vídeo assistido: sem limite na sessão');
-eq(priceText(null, CFG), 'R$ 7,90', 'preço da configuração');
-eq(priceText('R$ 8,99', CFG), 'R$ 8,99', 'preço da loja vence');
+eq(priceText(null, 19.9), 'R$ 19,90', 'preço da configuração');
+eq(priceText('R$ 18,99', 19.9), 'R$ 18,99', 'preço da loja vence');
+
+// Oferta: R$ 19,90 cheio; R$ 9,90 só dentro da janela, até o fim do dia em Brasília.
+{
+  const at = (iso) => Date.parse(iso);
+  const promo = { offer: { promo_until: '2027-01-12' } };
+  eq(offerState({}).promo, false, 'sem data: preço cheio');
+  eq(offerState({}).fullBrl, 19.9, 'cheio padrão R$ 19,90');
+  eq(offerState(CFG).fullBrl, 19.9, 'o price_brl antigo (7,90) não vale mais');
+  const p = offerState(promo, at('2027-01-12T23:59:00-03:00'));
+  ok(p.promo && p.promoBrl === 9.9 && p.until === '12/01', 'último dia da promoção, à noite em Brasília');
+  ok(!offerState(promo, at('2027-01-13T00:00:00-03:00')).promo, 'dia seguinte: acabou');
+  ok(!offerState({ offer: { promo_until: 'amanhã' } }).promo, 'data inválida: sem promoção');
+  ok(!offerState({ offer: { promo_until: '2027-01-12', promo_brl: 25 } }, at('2027-01-01T12:00:00Z')).promo, 'promoção maior que o cheio é ignorada');
+  eq(offerState({ offer: { promo_until: '2027-02-20', promo_label: 'Promoção de Carnaval' } }, at('2027-02-10T12:00:00Z')).label, 'Promoção de Carnaval', 'nome da promoção vem da configuração');
+  eq(offerState(promo, at('2027-01-01T12:00:00Z')).kind, 'launch', 'padrão é lançamento (sem riscar o cheio)');
+  eq(offerState({ offer: { promo_until: '2027-02-20', promo_kind: 'sale' } }, at('2027-02-10T12:00:00Z')).kind, 'sale', 'promoção depois do lançamento');
+  ok(!offerState({ offer: { promo_until: '2027-02-30' } }, at('2027-02-10T12:00:00Z')).promo, 'data que não existe: sem promoção');
+  ok(!offerState({ offer: { promo_until: '2099-01-01' } }, at('2027-01-01T12:00:00Z')).promo, 'janela longa demais (erro de digitação): sem promoção');
+  eq(offerState(promo, at('2026-12-20T12:00:00Z')).until, '12/01/2027', 'virada de ano mostra o ano');
+}
+
+// Trancas do grátis: 5 temas, Fácil e Médio; palavra parecida e juiz no Completo.
+{
+  ok(!isLocked('cat', 'comida', {}) && !isLocked('cat', 'festa', {}), 'temas grátis');
+  ok(isLocked('cat', 'transporte', {}) && isLocked('cat', 'ideias', {}), 'temas do Completo');
+  ok(!isLocked('cat', 'tudo', {}), '"Todos os temas" nunca tranca');
+  ok(!isLocked('level', 'medio', {}) && isLocked('level', 'dificil', {}) && isLocked('level', 'impossivel', {}), 'níveis');
+  ok(isLocked('mode', 'similar', {}) && isLocked('mode', 'judge', {}), 'modos do Completo');
+  ok(!isLocked('cat', 'transporte', {}, true), 'quem comprou não vê tranca');
+  ok(!isLocked('cat', 'transporte', {}, false, new Set(['cat:transporte'])), 'vídeo libera o tema na sessão');
+  ok(!isLocked('cat', 'transporte', { free_tier: { cats: ['transporte'] } }), 'lista grátis vem da configuração');
+  eq(freeTier({ free_tier: { cats: 'x' } }).cats.length, 5, 'configuração estranha cai no padrão');
+}
 
 // Armazenamento falso.
 const mem = () => {
@@ -58,7 +91,7 @@ function fakeAdMob({ consent = { status: 'REQUIRED', isConsentFormAvailable: tru
   };
 }
 
-function fakePurchases({ owned = false, cancel = false } = {}) {
+function fakePurchases({ owned = false, cancel = false, noPromo = false } = {}) {
   const log = [];
   const info = (on) => ({ entitlements: { active: on ? { completo: { isActive: true } } : {} } });
   let has = owned;
@@ -66,11 +99,16 @@ function fakePurchases({ owned = false, cancel = false } = {}) {
     log,
     configure: async (o) => { log.push(`configure:${o.apiKey}`); },
     getCustomerInfo: async () => ({ customerInfo: info(has) }),
-    getProducts: async (o) => { log.push(`products:${o.productIdentifiers.join(',')}:${o.type}`); return { products: [{ identifier: 'impostor_completo', priceString: 'R$ 7,90' }] }; },
-    purchaseStoreProduct: async () => {
+    getProducts: async (o) => {
+      log.push(`products:${o.productIdentifiers.join(',')}:${o.type}`);
+      const all = [{ identifier: 'impostor_completo', priceString: 'R$ 19,90' }, ...(noPromo ? [] : [{ identifier: 'impostor_completo_promo', priceString: 'R$ 9,90' }])];
+      return { products: all.filter((p) => o.productIdentifiers.includes(p.identifier)) };
+    },
+    purchaseStoreProduct: async ({ product }) => {
       if (cancel) { const e = new Error('Purchase was cancelled.'); e.code = '1'; throw e; }
+      log.push(`buy:${product.identifier}`);
       has = true;
-      return { customerInfo: info(true), productIdentifier: 'impostor_completo' };
+      return { customerInfo: info(true), productIdentifier: product.identifier };
     },
     restorePurchases: async () => ({ customerInfo: info(has) }),
   };
@@ -87,7 +125,7 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 
 const SETTINGS = (key = 'goog_teste') => ({
   admob: { testing: true, test: { interstitial: 'teste-int', rewarded: 'teste-rew' }, live: { interstitial: '', rewarded: '' } },
-  revenuecat: { androidKey: key, product: 'impostor_completo', entitlement: 'completo' },
+  revenuecat: { androidKey: key, product: 'impostor_completo', promoProduct: 'impostor_completo_promo', entitlement: 'completo' },
 });
 
 // No navegador nada acontece.
@@ -109,8 +147,11 @@ const SETTINGS = (key = 'goog_teste') => ({
   await m.start();
   eq(ad.log.slice(0, 4), ['consentInfo', 'consentForm', 'init:true', 'prep:true'], 'consentimento antes do AdMob, em modo teste');
   ok(rc.log[0] === 'configure:goog_teste', 'RevenueCat configurada com a chave');
-  ok(rc.log.includes('products:impostor_completo:NON_SUBSCRIPTION'), 'busca o produto não consumível');
-  eq(m.price(), 'R$ 7,90', 'preço vem da loja');
+  ok(rc.log.includes('products:impostor_completo,impostor_completo_promo:NON_SUBSCRIPTION'), 'busca os dois produtos não consumíveis');
+  eq(m.price(), 'R$ 19,90', 'sem promoção: preço cheio da loja');
+  ok(m.locked('cat', 'transporte') && !m.locked('cat', 'comida'), 'app: tema do Completo trancado');
+  eq(m.allowedCats(['comida', 'transporte', 'festa']), ['comida', 'festa'], '"Todos os temas" no grátis só sorteia os liberados');
+  eq(m.allowedCats(['transporte', 'ideias', 'comida']), ['comida'], 'nunca devolve lista vazia');
   const shown = [];
   for (let n = 1; n <= 7; n += 1) if (await m.beforeRound(n % 2 ? 'qr' : 'one_phone')) shown.push(n);
   eq(shown, [3, 5, 7], 'anúncio só antes da 3ª, 5ª e 7ª rodadas');
@@ -121,12 +162,114 @@ const SETTINGS = (key = 'goog_teste') => ({
   eq(await m.watchForQr(), 'ok', 'vídeo assistido');
   ok(!m.qrLocked(12), 'depois do vídeo a sala abre na sessão');
 
+  // Vídeo libera um tema só nesta sessão.
+  eq(await m.watchToUnlock('cat:transporte'), 'ok', 'vídeo pelo tema');
+  ok(!m.locked('cat', 'transporte') && m.locked('cat', 'ideias'), 'libera só o tema escolhido');
+  ok(events.some(([e, p]) => e === 'ad_rewarded' && p.reward === 'cat_session' && p.item === 'transporte'), 'evento do vídeo com o tema');
+
   // Compra: libera, tira anúncios e fica guardada.
   ok(m.canBuy(), 'com chave dá pra comprar');
-  eq(await m.buy(), 'ok', 'compra feita');
+  eq(await m.buy('menu'), 'ok', 'compra feita');
+  ok(rc.log.includes('buy:impostor_completo'), 'fora da promoção compra o produto cheio');
   ok(m.isPremium(), 'compra ativa');
+  ok(!m.locked('level', 'impossivel') && m.allowedCats(['comida', 'ideias']) === null, 'compra destranca tudo');
+  ok(events.some(([e, p]) => e === 'purchase' && p.promo === false && p.from === 'menu'), 'evento de compra com preço cheio e origem');
   ok(!(await m.beforeRound('qr')), 'sem anúncio depois da compra');
   ok(events.some(([e]) => e === 'purchase'), 'evento de compra');
+}
+
+// Promoção: mostra R$ 9,90 com o cheio riscado e compra o produto da promoção.
+{
+  const rc = fakePurchases();
+  const far = new Date(Date.now() + 10 * 86400e3).toISOString().slice(0, 10);
+  const cfg = { ...CFG, offer: { promo_until: far } };
+  const m = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc }), getConfig: () => cfg, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  ok(m.offer().promo, 'promoção ativa');
+  eq([m.price(), m.fullPrice()], ['R$ 9,90', 'R$ 19,90'], 'preço da promoção e cheio, da loja');
+  eq(await m.buy(), 'ok', 'compra na promoção');
+  ok(rc.log.includes('buy:impostor_completo_promo'), 'compra o produto da promoção');
+
+  // Produto da promoção ainda não existe na loja: a tela volta pro cheio e vende o cheio.
+  const rc2 = fakePurchases({ noPromo: true });
+  const m2 = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc2 }), getConfig: () => cfg, storage: mem(), settings: SETTINGS() });
+  await m2.start();
+  ok(!m2.offer().promo && m2.price() === 'R$ 19,90', 'loja sem o produto da promoção: sem promoção na tela');
+  eq(await m2.buy('menu', m2.productNow()), 'ok', 'vende o cheio');
+  ok(rc2.log.includes('buy:impostor_completo'), 'comprou o produto cheio');
+
+  // A janela virou entre abrir a oferta e tocar em comprar: não cobra outro preço.
+  const m4 = createMonetize({ native: () => true, plugins: () => ({ Purchases: fakePurchases() }), getConfig: () => cfg, storage: mem(), settings: SETTINGS() });
+  await m4.start();
+  eq(await m4.buy('menu', 'impostor_completo'), 'changed', 'preço mudou: avisa em vez de cobrar');
+
+  // Já comprou um dos dois (reinstalou): restaura em vez de cobrar o outro.
+  const rc5 = fakePurchases();
+  const m5 = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc5 }), getConfig: () => cfg, storage: mem(), settings: SETTINGS() });
+  await m5.start();
+  rc5.restorePurchases = async () => ({ customerInfo: { entitlements: { active: { completo: { isActive: true } } } } });
+  eq(await m5.buy(), 'ok', 'compra anterior achada');
+  ok(!rc5.log.some((x) => x.startsWith('buy:')), 'sem cobrança nova');
+
+  // Sem produto de promoção configurado no app: não existe promoção.
+  const s3 = SETTINGS(); s3.revenuecat.promoProduct = '';
+  const m3 = createMonetize({ native: () => true, plugins: () => ({ Purchases: fakePurchases() }), getConfig: () => cfg, storage: mem(), settings: s3 });
+  await m3.start();
+  ok(!m3.offer().promo && m3.price() === 'R$ 19,90', 'sem produto de promoção, preço cheio');
+}
+
+// Banner: só quando pedido, esconde e volta sem pedir outro anúncio; some com a compra e para menor que ficou mais restrito.
+{
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  ad.showBanner = async (o) => { ad.log.push(`banner:${o.adId}:${o.position}:npa=${o.npa}`); };
+  ad.hideBanner = async () => { ad.log.push('hideBanner'); };
+  ad.resumeBanner = async () => { ad.log.push('resumeBanner'); };
+  ad.removeBanner = async () => { ad.log.push('removeBanner'); };
+  const heights = [];
+  const events = [];
+  const st = SETTINGS(); st.admob.test.banner = 'teste-ban';
+  const lis = new Map();
+  ad.addListener = async (n, f) => { lis.set(n, f); return { remove: async () => {} }; };
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad, Purchases: fakePurchases() }), getConfig: () => CFG, storage: mem(), settings: st,
+    age: () => '13a17', onBanner: (h) => heights.push(h), track: (e) => events.push(e) });
+  await m.start();
+  await m.banner(true);
+  await m.banner(true);
+  await m.banner(false);
+  await m.banner(true);
+  eq(ad.log.filter((x) => /anner/.test(x)), ['banner:teste-ban:BOTTOM_CENTER:npa=true', 'hideBanner', 'resumeBanner'], 'mostra uma vez, esconde e volta; menor recebe não personalizado');
+  eq(events.filter((e) => e === 'ad_banner').length, 0, 'sem impressão, sem evento');
+  lis.get('bannerAdImpression')(); lis.get('bannerAdImpression')();
+  eq(events.filter((e) => e === 'ad_banner').length, 1, 'evento do banner na impressão, uma vez por sessão');
+  lis.get('bannerAdSizeChanged')({ width: 360, height: 60 });
+  eq(heights.at(-1), 60, 'altura do banner vai pra página');
+  await m.buy();
+  await m.banner(true);
+  ok(ad.log.at(-1) === 'removeBanner' && heights.at(-1) === 0, 'comprou: banner removido e não volta');
+
+  // Sem bloco de banner (pacote da loja até o Lucas criar o bloco): nunca mostra.
+  const ad2 = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  ad2.showBanner = async () => { ad2.log.push('showBanner'); };
+  const st2 = SETTINGS(); st2.admob.test.banner = '';
+  const m2 = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad2 }), getConfig: () => CFG, storage: mem(), settings: st2 });
+  await m2.start();
+  await m2.banner(true);
+  ok(!ad2.log.includes('showBanner'), 'sem ID de banner, sem banner');
+
+  // No navegador: nada.
+  const web = createMonetize({ native: () => false, plugins: () => ({ AdMob: ad2 }), getConfig: () => CFG, storage: mem(), settings: st });
+  await web.banner(true);
+  ok(!web.locked('cat', 'ideias'), 'site: nada trancado');
+}
+
+// Lembrete da compra: uma vez, depois do 2º intersticial da sessão.
+{
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad, Purchases: fakePurchases() }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  const nudges = [];
+  for (let n = 1; n <= 8; n += 1) { await m.beforeRound('qr'); nudges.push(m.takeNudge()); }
+  eq(nudges.map((x, i) => (x ? i + 1 : 0)).filter(Boolean), [5], 'lembra antes da 5ª rodada (2º anúncio), só uma vez');
 }
 
 // Quem já comprou: restaurar acha, e o consentimento de anúncio nem aparece.
@@ -275,6 +418,41 @@ const SETTINGS = (key = 'goog_teste') => ({
   age2 = '18mais';
   eq(m2.ageChanged(), false, 'de 13 a 17 pra adulto: anúncios seguem');
   eq(preps.at(-1)?.npa, false, 'intersticial preparado de novo com a faixa nova');
+}
+
+// Convidado no app: anúncio só na revelação de uma rodada jogada ao vivo, com ads: true.
+{
+  const st = (n, phase, extra = {}) => ({ round: { n, phase, participants: ['eu', 'b'] }, ads: true, ...extra });
+  const g = createGuestAdTracker();
+  eq(g.onState(st(1, 'playing'), 'eu'), null, 'rodada jogando: nada');
+  eq(g.onState(st(1, 'voting'), 'eu'), null, 'votação: nada');
+  eq(g.onState(st(1, 'reveal'), 'eu'), 1, 'revelação de rodada vista ao vivo: agenda');
+  eq(g.onState(st(1, 'reveal'), 'eu'), null, 'uma chance só por rodada');
+  eq(g.onState(st(2, 'reveal'), 'eu'), null, 'revelação sem ter visto a rodada (reconexão): nada');
+  eq(g.onState(st(3, 'choosing'), 'eu'), null, 'juiz escolhendo: nada');
+  eq(g.onState(st(3, 'reveal', { ads: undefined }), 'eu'), null, 'anfitrião com o Completo, no navegador ou versão antiga: nada');
+  eq(g.onState(st(4, 'playing'), 'eu'), null, 'rodada 4 começa');
+  eq(g.onState(st(4, 'reveal', { closed: true }), 'eu'), null, 'sala encerrada: nada');
+  eq(g.onState(st(5, 'playing'), 'eu'), null, 'rodada 5 começa');
+  eq(g.onState(st(5, 'reveal', { kicked: ['eu'] }), 'eu'), null, 'tirado da sala: nada');
+  eq(g.onState({ round: { n: 6, phase: 'playing', participants: ['b'] }, ads: true }, 'eu'), null, 'fora da rodada');
+  eq(g.onState({ round: { n: 6, phase: 'reveal', participants: ['b'] }, ads: true }, 'eu'), null, 'revelação de rodada que não jogou: nada');
+  eq(g.onState(st(7, 'playing'), null), null, 'sem ter entrado: nada');
+  ok(g.reveals() >= 3, 'conta as revelações que o convidado jogou (convite pra baixar)');
+  g.reset();
+  eq(g.reveals(), 0, 'sala nova zera a contagem');
+  eq(g.onState(st(8, 'reveal'), 'eu'), null, 'depois de entrar de novo, revelação sem ver a rodada: nada');
+}
+
+// Convidado não gasta o pulo do vídeo nem conta pro lembrete de compra do anfitrião.
+{
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad, Purchases: fakePurchases() }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  let shown = 0;
+  for (let n = 1; n <= 8; n += 1) if (await m.beforeRound('qr_player', { guest: true })) shown += 1;
+  ok(shown >= 2, 'convidado vê o intersticial no mesmo ritmo');
+  eq(m.takeNudge(), false, 'anúncios vistos como convidado não puxam o lembrete de compra');
 }
 
 console.log(`monetize: ${checks} checagens. Tudo certo.`);

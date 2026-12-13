@@ -58,4 +58,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Segura o processador por até 10 min quando a tela apaga no meio da sala (SalaAcordadaPlugin). Não pede nada ao usuário. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 </manifest>

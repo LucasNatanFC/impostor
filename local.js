@@ -12,7 +12,6 @@ export const LOCAL_MIN = 3;
 export const LOCAL_MAX = 20;
 export const TIMERS = [0, 60, 120, 180, 300]; // segundos; 0 = sem cronômetro
 export const VOTE_MODES = ['phone', 'point']; // votar no celular | apontar o dedo
-export const ROOM_VOTER = 'roda'; //            quem "vota" na melhor dica quando a roda decide junta
 
 export const maxImpostors = (n) => (n >= 9 ? 3 : n >= 6 ? 2 : 1);
 const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 20);
@@ -102,10 +101,10 @@ export const busy = (G) => !!G.round && G.round.phase !== 'reveal';
 
 // ---------- rodada ----------
 
-function drawWord(G, rand) {
+function drawWord(G, rand, allowed) {
   const s = G.settings;
   if (s.similar) {
-    const pool = pairsFor(s.cat, s.level);
+    const pool = pairsFor(s.cat, s.level, allowed);
     let fresh = pool.filter((x) => !G.usedPairs.includes(pairKey(x.pair)));
     if (!fresh.length) {
       const inPool = new Set(pool.map((x) => pairKey(x.pair)));
@@ -117,7 +116,7 @@ function drawWord(G, rand) {
     const flip = rand(2);
     return { word: pick.pair[flip], impWord: pick.pair[1 - flip], cat: pick.cat };
   }
-  const pool = poolFor(s.cat, s.level);
+  const pool = poolFor(s.cat, s.level, allowed);
   let fresh = pool.filter((w) => !G.used.includes(w.word));
   if (!fresh.length) {
     const inPool = new Set(pool.map((w) => w.word));
@@ -133,16 +132,17 @@ function drawWord(G, rand) {
 function archiveRound(G) {
   const r = G.round;
   if (r?.phase !== 'reveal') return;
-  const { n, participants, impostors, votes, pointed, noVote, guessers, guesses, rulings, tips } = r;
-  G.history.push({ n, participants, impostors, votes, pointed, noVote, guessers, guesses, rulings, tips });
+  const { n, participants, impostors, votes, pointed, noVote, guessers, guesses, rulings } = r;
+  G.history.push({ n, participants, impostors, votes, pointed, noVote, guessers, guesses, rulings });
 }
 
-export function startRound(G, rand = randInt) {
+// `allowed`: temas que o "Todos os temas" pode sortear (modo grátis); null = todos.
+export function startRound(G, rand = randInt, allowed = null) {
   if (!canStart(G)) return null;
   archiveRound(G);
   const participants = G.players.map((p) => p.id);
   const nImp = Math.max(1, Math.min(G.settings.impostors, maxImpostors(participants.length)));
-  const { word, impWord, cat } = drawWord(G, rand);
+  const { word, impWord, cat } = drawWord(G, rand, allowed);
   G.round = {
     n: (G.round?.n ?? 0) + 1,
     participants,
@@ -245,7 +245,7 @@ export function skipVoting(r) {
 
 function endVoting(r) {
   r.votes ??= {};
-  Object.assign(r, { guesses: {}, rulings: {}, tips: {}, at: 0 });
+  Object.assign(r, { guesses: {}, rulings: {}, at: 0 });
   r.guessers = guessersFor(r);
   r.phase = r.guessers.length ? 'guess' : 'reveal';
 }
@@ -275,14 +275,6 @@ export function rule(r, id, ok) {
   return true;
 }
 
-// Melhor dica da rodada, escolhida pela roda junta. Tocar de novo desfaz.
-export function bestTip(r, target) {
-  if (r?.phase !== 'reveal') return false;
-  if (target && !r.participants.includes(target)) return false;
-  r.tips = target && r.tips?.[ROOM_VOTER] !== target ? { [ROOM_VOTER]: target } : {};
-  return true;
-}
-
 // ---------- placar ----------
 
 export function scoreTable(G) {
@@ -292,8 +284,6 @@ export function scoreTable(G) {
   const all = [...done, ...cur];
   if (!all.length) return null;
   const { total, stats, last } = scoreboard(all);
-  delete total[ROOM_VOTER];
-  delete stats[ROOM_VOTER];
   const delta = cur.length ? last : {};
   const nameOf = (id) => G.names[id] ?? G.players.find((p) => p.id === id)?.name ?? 'alguém';
   const here = new Set(G.players.map((p) => p.id));
