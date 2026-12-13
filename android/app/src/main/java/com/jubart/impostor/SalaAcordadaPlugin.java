@@ -22,7 +22,7 @@ public class SalaAcordadaPlugin extends Plugin {
     // Tempo máximo por vez que a tela apaga: cobre a rodada de dicas sem gastar bateria à toa.
     private static final long MAX_MS = 10 * 60 * 1000L;
 
-    private boolean salaAberta = false;
+    private volatile boolean salaAberta = false;
     private PowerManager.WakeLock trava;
 
     @PluginMethod
@@ -39,7 +39,7 @@ public class SalaAcordadaPlugin extends Plugin {
     }
 
     @Override
-    protected void handleOnStop() {
+    protected synchronized void handleOnStop() {
         if (!salaAberta) return;
         try {
             if (trava == null) {
@@ -64,7 +64,7 @@ public class SalaAcordadaPlugin extends Plugin {
         soltar();
     }
 
-    private void soltar() {
+    private synchronized void soltar() {
         try {
             if (trava != null && trava.isHeld()) trava.release();
         } catch (RuntimeException e) {

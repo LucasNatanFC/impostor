@@ -45,7 +45,7 @@ Desde 13/12/2026 os post-its saem da própria Tríade neon (versões claras do v
 
 No papel: caneta azul `--ink #1f2b6e` (texto), lápis `--ink-2 #4c4557` (texto menor), caneta vermelha `--red #a31c15` (o impostor), marca-texto `--hl #7cff4f` (o verde da marca, com texto `--hl-ink #0e1020`).
 
-**Cor de cada jogador:** quem entra na sala ganha uma de 8 cores (`--p0` a `--p7`), a primeira que estiver livre. A bolinha aparece antes do nome na roda, na votação, na contagem, nos palpites, na melhor dica e no placar, pra achar a pessoa rápido. A cor nunca é a única informação: o nome está sempre escrito ao lado.
+**Cor de cada jogador:** quem entra na sala ganha uma de 8 cores (`--p0` a `--p7`), a primeira que estiver livre. A bolinha aparece antes do nome na roda, na votação, na contagem, nos palpites e no placar, pra achar a pessoa rápido. A cor nunca é a única informação: o nome está sempre escrito ao lado.
 
 ## Ícone e imagem do convite
 

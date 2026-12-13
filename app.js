@@ -309,22 +309,71 @@ function cardFor(id) {
 }
 
 // Quem caiu e voltou com outra identidade assume o lugar antigo, se ele está sem conexão:
-// mesma carta, mesmos votos e mesmos pontos. Devolve o jogador (já com o id novo) ou null.
+// mesma carta, mesmos votos e mesmos pontos. Só vale pra quem está na rodada em andamento.
+function seatFor(seat) {
+  const H = S.host;
+  const r = H.round;
+  const old = H.players.find((x) => x.id === seat && x.id !== H.id);
+  if (!old || old.on || !r || r.phase === 'reveal' || !r.participants.includes(old.id)) return null;
+  return old;
+}
+
+// Troca o id antigo pelo novo só nos campos que guardam ids (nunca em nomes, palavras ou palpites).
+function swapId(x, from, to) {
+  if (Array.isArray(x)) return x.map((v) => swapId(v, from, to));
+  if (x && typeof x === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(x)) out[k === from ? to : k] = swapId(v, from, to);
+    return out;
+  }
+  return x === from ? to : x;
+}
+
+const ID_FIELDS = ['participants', 'impostors', 'judge', 'first', 'votes', 'vseq', 'noVote', 'guessers', 'guesses', 'guessed', 'rulings'];
+function swapRound(r, from, to) {
+  if (!r) return;
+  for (const k of ID_FIELDS) if (k in r) r[k] = swapId(r[k], from, to);
+}
+
 function takeSeat(m) {
   const H = S.host;
-  const old = H.players.find((x) => x.id === m.seat && x.id !== H.id);
-  if (!old || old.on || H.players.some((x) => x.id === m.id)) return null;
-  const from = JSON.stringify(old.id);
-  const to = JSON.stringify(m.id);
-  const swap = (x) => (x == null ? x : JSON.parse(JSON.stringify(x).split(from).join(to)));
-  H.round = swap(H.round);
-  H.history = swap(H.history);
-  H.names = swap(H.names);
-  H.judged = swap(H.judged);
-  shared.delete(old.id);
-  old.id = m.id;
+  const old = seatFor(m.seat);
+  if (!old || H.players.some((x) => x.id === m.id)) return null;
+  const from = old.id;
+  const to = m.id;
+  // Mexe no mesmo objeto da rodada (quem já tem uma referência a ele continua certo).
+  swapRound(H.round, from, to);
+  // O aparelho novo recomeça a contagem dos votos do zero: sem isso, o voto novo dele
+  // pareceria "antigo" e seria ignorado.
+  if (H.round.vseq) delete H.round.vseq[to];
+  for (const h of H.history || []) swapRound(h, from, to);
+  if (H.names && from in H.names) { H.names[to] = H.names[from]; delete H.names[from]; }
+  if (Array.isArray(H.judged)) H.judged = H.judged.map((x) => (x === from ? to : x));
+  shared.delete(from);
+  old.id = to;
   toast(`${old.name} voltou pra rodada.`);
   return old;
+}
+
+// Antes de alguém pegar o lugar de quem caiu, quem criou a sala confirma (quem tem o link
+// não consegue ver a carta de outra pessoa sem a roda saber).
+const seatAsks = new Map(); // id do lugar -> { id: novo id, ok: null | true | false }
+async function askSeat(m) {
+  const old = seatFor(m.seat);
+  if (!old) return;
+  seatAsks.set(m.seat, { id: m.id, ok: null });
+  buzz(40);
+  const ret = await sheet(`
+    <h2 class="sheet-title">${esc(old.name)} quer voltar pra rodada</h2>
+    <p>Pediu pra voltar por outro celular, com a mesma carta. Se não for ${esc(old.name)}, toque em Não: entra como pessoa nova na próxima rodada.</p>
+    <div class="stack">
+      <button class="btn btn-primary" type="button" data-ret="yes">Deixar voltar</button>
+      <button class="link link--paper" type="button" data-ret="no">Não</button>
+    </div>`);
+  const a = seatAsks.get(m.seat);
+  if (!a || a.id !== m.id) return;
+  a.ok = ret === 'yes';
+  await hostHello(m);
 }
 
 async function publishCard(id) {
@@ -335,6 +384,41 @@ async function publishCard(id) {
   net.send('card', await seal(await sharedFor(p), cardFor(id)), { to: id });
 }
 
+// Alguém entrou ou voltou pra sala (também chamado de novo depois que o anfitrião confirma a volta).
+async function hostHello(m) {
+  const H = S.host;
+  if (!H) return;
+  if (H.kicked.includes(m.id)) {
+    if (!m.rejoin) return schedulePublish();
+    H.kicked = H.kicked.filter((x) => x !== m.id);
+  }
+  const name = cleanName(m.name) || 'Jogador';
+  let p = H.players.find((x) => x.id === m.id);
+  // Voltando por outro caminho (outro navegador, app reinstalado): pega o lugar que ficou vago.
+  if (!p && typeof m.seat === 'string' && seatFor(m.seat)) {
+    const a = seatAsks.get(m.seat);
+    if (a?.id === m.id && a.ok === true) p = takeSeat(m);
+    else if (a?.id !== m.id || a.ok === null) {
+      if (a?.id !== m.id) askSeat(m); // espera a confirmação (o hello se repete enquanto isso)
+      return;
+    }
+    // Recusado: entra como pessoa nova.
+  }
+  const wasLocked = money.qrLocked(H.players.length);
+  if (p) Object.assign(p, { name, pub: m.pub, on: true, cid: m.cid });
+  else H.players.push((p = { id: m.id, name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
+  if (!wasLocked && money.qrLocked(H.players.length)) {
+    toast(`${name} entrou e a sala passou do limite grátis de ${money.qrMax()} pessoas.`);
+    buzz(40);
+  }
+  H.names ??= {};
+  H.names[m.id] = name;
+  saveHost();
+  if (H.round?.participants.includes(m.id)) await publishCard(m.id);
+  schedulePublish();
+  render();
+}
+
 async function hostOnMessage(kind, text) {
   if (kind !== 'inbox' || !text) return;
   let m;
@@ -343,27 +427,7 @@ async function hostOnMessage(kind, text) {
   if (!H || typeof m?.id !== 'string' || m.id === H.id) return;
 
   if (m.t === 'hello' && typeof m.pub === 'string') {
-    if (H.kicked.includes(m.id)) {
-      if (!m.rejoin) return schedulePublish();
-      H.kicked = H.kicked.filter((x) => x !== m.id);
-    }
-    const name = cleanName(m.name) || 'Jogador';
-    let p = H.players.find((x) => x.id === m.id);
-    // Voltando por outro caminho (outro navegador, app reinstalado): pega o lugar que ficou vago.
-    if (!p && typeof m.seat === 'string') p = takeSeat(m);
-    const wasLocked = money.qrLocked(H.players.length);
-    if (p) Object.assign(p, { name, pub: m.pub, on: true, cid: m.cid });
-    else H.players.push((p = { id: m.id, name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
-    if (!wasLocked && money.qrLocked(H.players.length)) {
-      toast(`${name} entrou e a sala passou do limite grátis de ${money.qrMax()} pessoas.`);
-      buzz(40);
-    }
-    H.names ??= {};
-    H.names[m.id] = name;
-    saveHost();
-    if (H.round?.participants.includes(m.id)) await publishCard(m.id);
-    schedulePublish();
-    render();
+    await hostHello(m);
   } else if (m.t === 'off') {
     const p = H.players.find((x) => x.id === m.id);
     // Ignora aviso de queda de uma aba antiga quando a pessoa já voltou por outra.
@@ -956,7 +1020,6 @@ async function submitGuess(text) {
   await sendGuess();
 }
 
-// Melhor dica: toca num nome pra votar; toca de novo pra desfazer.
 // "Valeu" / "não valeu" pro palpite (anfitrião ou juiz).
 async function castRuling(target, ok) {
   if (S.mode === 'host') return ruleGuess(target, ok);
@@ -2272,6 +2335,10 @@ function playerScreen() {
   if (v.kicked?.includes(S.me.id)) {
     return ['kicked', viewMessage('Você saiu da roda', `${esc(v.host.name)} tirou você da sala.`, { act: 'rejoin', label: 'Entrar de novo' }, { act: 'leave', label: 'Voltar ao início' })];
   }
+  if (S.me.seat && !v.players?.some((p) => p.id === S.me.id)) {
+    const host = esc(v.host?.name || 'Quem criou a sala');
+    return ['seat-wait', viewMessage(`Esperando ${host} confirmar`, `${host} confirma no celular que é você voltando pra rodada.`)];
+  }
   const r = v.round;
   if (r?.phase === 'reveal') return [`reveal-${r.n}`, viewReveal(false)];
   if (r?.phase === 'guess') return [`guess-${r.n}`, viewGuess(false)];
@@ -2372,8 +2439,8 @@ function renderBanner() {
     } else if (away >= HOST_AWAY_GRACE) {
       const phase = S.view.round?.phase;
       msg = phase === 'choosing' || phase === 'playing' || phase === 'voting' || phase === 'guess'
-        ? `O celular de ${host} apagou a tela. Podem seguir com as dicas: votos e palpites chegam quando a tela acender.`
-        : `O celular de ${host} apagou a tela. A próxima rodada começa quando a tela acender.`;
+        ? `O celular de ${host} está sem conexão (tela apagada ou internet fraca). Podem seguir com as dicas: votos e palpites chegam quando ele voltar.`
+        : `O celular de ${host} está sem conexão (tela apagada ou internet fraca). A próxima rodada começa quando ele voltar.`;
     }
   }
   bannerEl.hidden = !msg;

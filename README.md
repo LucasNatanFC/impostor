@@ -12,7 +12,7 @@ Quem cria a sala mostra um QR code no próprio celular. Os outros apontam a câm
 4. Depois de uma ou duas voltas, quem criou a sala toca em **Abrir votação** e cada um vota no próprio celular, circulando o nome de quem acha que é o impostor. Com 2 ou mais impostores, dá pra circular até esse número de nomes. Dá pra mudar o voto até a revelação, e ninguém vê em quem o outro votou.
 5. Em **Revelar resultado**, todos os celulares mostram quem a roda acusou e quem era o impostor. Os mais votados, um por impostor, são os acusados: com 2 impostores, a roda pode pegar os dois, só um ou nenhum. Empate na linha de corte não acusa ninguém e é ponto pro impostor.
 6. Se a roda pegou o impostor, ele ainda pode roubar a vitória: **a palavra continua escondida** e ele chuta no próprio celular. O app aceita sozinho diferença de acento, maiúscula e plural. Quando o chute não bate exato ("busão" no lugar de "ônibus"), quem criou a sala (ou o juiz) marca **Valeu** ou **Não valeu**, já com a palavra na tela de todo mundo.
-7. Depois de todo mundo chutar, a palavra aparece. Cada um ainda pode votar em **quem deu a melhor dica** da rodada, e o placar é atualizado.
+7. Depois de todo mundo chutar, a palavra aparece, junto com quem votou em quem, e o placar é atualizado.
 
 Se a turma preferir votar apontando o dedo, dá pra pular a votação e tocar em **Revelar sem votar**. Nesse caso, todos os impostores podem chutar, e quem criou a sala pode tocar em **Mostrar a palavra agora** pra pular o palpite.
 
@@ -33,9 +33,8 @@ O placar vale pela sala e aparece na revelação, na sala e no menu (**Placar e 
 - votou certo num impostor: +1 (por impostor);
 - impostor que a roda não pegou: +2;
 - impostor pego que acerta a palavra: +2;
-- melhor dica da rodada, votada pela roda: +1.
 
-No menu também aparecem os prêmios da noite: Detetive (mais acertos no voto), Mestre do disfarce (escapou mais vezes), Ladrão de vitória (adivinhou a palavra depois de pego), Melhor dica e Bode expiatório (inocente que mais levou voto). Quem criou a sala pode zerar o placar.
+No menu também aparecem os prêmios da noite: Detetive (mais acertos no voto), Mestre do disfarce (escapou mais vezes), Ladrão de vitória (adivinhou a palavra depois de pego) e Bode expiatório (inocente que mais levou voto). Quem criou a sala pode zerar o placar.
 
 ### Modo juiz
 
@@ -50,7 +49,7 @@ Sem internet e sem QR code: na tela inicial, toque em **Jogar num celular só**.
 1. O celular passa de mão em mão. A tela mostra **Passe o celular para Fulano** e só abre a carta quando a pessoa toca em **Sou Fulano**. Ela segura o papel pra ver, solta pra esconder e passa adiante.
 2. Com todo mundo com a sua carta, o app diz quem começa. Se escolheram um cronômetro, ele vibra quando o tempo acaba.
 3. Na votação dá pra **votar no celular, escondido** (o celular passa de novo e cada um circula um nome) ou **apontar o dedo** (todo mundo aponta junto e alguém marca quem foi acusado; ninguém marcado é empate).
-4. O impostor pego recebe o celular pra chutar a palavra. Depois vem a revelação, o **Valeu** ou **Não valeu** decidido pela roda, a melhor dica escolhida pela roda e o placar.
+4. O impostor pego recebe o celular pra chutar a palavra. Depois vem a revelação, o **Valeu** ou **Não valeu** decidido pela roda e o placar.
 
 As regras e os pontos são os mesmos do modo com QR code. O modo juiz fica só no modo com QR code por enquanto. A partida fica salva no celular: se a tela recarregar no meio, volta de onde parou.
 
@@ -95,7 +94,7 @@ npm run cap:ios       # o mesmo pro Xcode
 ## Como funciona por dentro
 
 - **Site estático, sem servidor próprio.** Os celulares conversam em tempo real por um broker MQTT público, via WebSocket seguro: EMQX como principal, HiveMQ e Mosquitto de reserva. Quem cria a sala usa o primeiro que responder, e o convite leva essa escolha pra todo mundo.
-- **Criptografia de ponta a ponta.** A chave da sala viaja só no QR code, na parte do link depois do `#`, que o navegador nunca envia pra servidor nenhum. Cada carta é cifrada só pro seu dono (ECDH P-256 + AES-GCM), e os votos, a palavra do juiz, o palpite do impostor e o voto na melhor dica voltam pro anfitrião do mesmo jeito: nem o broker nem outro jogador com a chave da sala consegue ver a palavra, o papel ou o voto de ninguém antes da revelação. Durante o palpite, nem a mensagem da sala carrega a palavra.
+- **Criptografia de ponta a ponta.** A chave da sala viaja só no QR code, na parte do link depois do `#`, que o navegador nunca envia pra servidor nenhum. Cada carta é cifrada só pro seu dono (ECDH P-256 + AES-GCM), e os votos, a palavra do juiz e o palpite do impostor voltam pro anfitrião do mesmo jeito: nem o broker nem outro jogador com a chave da sala consegue ver a palavra, o papel ou o voto de ninguém antes da revelação. Durante o palpite, nem a mensagem da sala carrega a palavra.
 - **Aguenta queda de conexão.** Se alguém recarrega a página, troca de app ou perde o sinal, volta pra mesma rodada com a mesma carta. A sala de quem criou fica salva no aparelho por 12 horas, e a tela fica acesa durante o jogo.
 
 | Arquivo | O que é |
@@ -139,7 +138,7 @@ npm run dev   # app em http://127.0.0.1:8080/?broker=ws://127.0.0.1:9001 (broker
 npm test      # simula o anfitrião e mais 4 ou 5 jogadores e confere o jogo inteiro
 ```
 
-O teste confere: entrada pelo convite, um impostor por rodada (e dois com 6 pessoas), mesma palavra pra todo o resto, quem começa, palavra nova a cada rodada, votação (roda acerta, roda erra, empate, mudar o voto, não votar em si mesmo, recarregar no meio, circular até 2 nomes com 2 impostores, pegar os dois ou só um), palpite do impostor com a palavra escondida (chute certo, errado, sem acento, "valeu" e "não valeu", dois impostores chutando sem ver o chute do outro), melhor dica e placar, tirar alguém e deixar voltar, quem chega atrasado não vota, sair, encerrar a sala e se dá pra espiar cartas ou votos pelo broker (não dá). O do modo juiz confere o sorteio e o rodízio do juiz, a palavra e o tema escritos por ele, a sugestão, passar a vez, sortear outro juiz, o anfitrião como juiz, tirar o juiz no meio da escolha, a votação sem o juiz, o juiz decidindo se o palpite vale e o sigilo da palavra dele. O da palavra parecida confere que o impostor recebe a outra palavra do par sem saber, o juiz escrevendo as duas e a revelação com as duas. O das regras confere as contas do placar, os prêmios e os mais de 600 pares.
+O teste confere: entrada pelo convite, um impostor por rodada (e dois com 6 pessoas), mesma palavra pra todo o resto, quem começa, palavra nova a cada rodada, votação (roda acerta, roda erra, empate, mudar o voto, não votar em si mesmo, recarregar no meio, circular até 2 nomes com 2 impostores, pegar os dois ou só um), palpite do impostor com a palavra escondida (chute certo, errado, sem acento, "valeu" e "não valeu", dois impostores chutando sem ver o chute do outro), placar, tirar alguém e deixar voltar, quem chega atrasado não vota, sair, encerrar a sala e se dá pra espiar cartas ou votos pelo broker (não dá). O do modo juiz confere o sorteio e o rodízio do juiz, a palavra e o tema escritos por ele, a sugestão, passar a vez, sortear outro juiz, o anfitrião como juiz, tirar o juiz no meio da escolha, a votação sem o juiz, o juiz decidindo se o palpite vale e o sigilo da palavra dele. O da palavra parecida confere que o impostor recebe a outra palavra do par sem saber, o juiz escrevendo as duas e a revelação com as duas. O das regras confere as contas do placar, os prêmios e os mais de 600 pares.
 
 ## Personalizar
 

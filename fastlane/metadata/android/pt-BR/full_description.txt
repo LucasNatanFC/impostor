@@ -18,7 +18,7 @@ FEITO EM PORTUGUÊS
 • Cronômetro opcional pras dicas.
 
 PLACAR E PRÊMIOS
-Acertou o voto, ganha ponto. Impostor que escapa ganha mais. Pego, ele ainda pode roubar a vitória se adivinhar a palavra. No fim da noite saem os prêmios: Detetive, Mestre do disfarce, Ladrão de vitória, Melhor dica e Bode expiatório.
+Acertou o voto, ganha ponto. Impostor que escapa ganha mais. Pego, ele ainda pode roubar a vitória se adivinhar a palavra. No fim da noite saem os prêmios: Detetive, Mestre do disfarce, Ladrão de vitória e Bode expiatório.
 
 COMO JOGAR
 1. Cada um vê a sua carta.

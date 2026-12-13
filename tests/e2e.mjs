@@ -144,6 +144,12 @@ try {
   check((await text(bia2, '[data-seats] [data-act=seat]')) === 'Bia', 'quem entra pelo convite vê quem caiu da rodada');
   await shot(bia2, '07b-caiu-da-rodada');
   await click(bia2, '[data-seats] [data-act=seat]');
+  // Quem criou a sala confirma que é a Bia voltando (ninguém pega o lugar de outro sem a roda saber).
+  await host.page.waitForSelector('#dlg[open] [data-ret=yes]', { timeout: 15000 });
+  check((await text(host, '#dlg[open] .sheet-title')).includes('Bia quer voltar'), 'quem criou a sala confirma a volta da Bia');
+  await bia2.page.waitForFunction(() => document.body.innerText.includes('Esperando Lucas confirmar'), { timeout: 10000 });
+  check(true, 'enquanto isso, a Bia vê que está esperando a confirmação');
+  await click(host, '#dlg[open] [data-ret=yes]');
   const biaSeat = await waitCard(bia2, 2);
   check(biaSeat.word === c2.Bia.word && biaSeat.impostor === c2.Bia.impostor, 'tocando no nome, volta na mesma rodada com a mesma carta');
   await bia.ctx.close();
