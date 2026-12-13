@@ -108,6 +108,17 @@ class FakeClient {
   isConnected() {
     return this.online;
   }
+  // Batimento: o servidor responde, a não ser que a conexão tenha morrido calada (zombie).
+  sendHeartbeat() {
+    this.beats = (this.beats || 0) + 1;
+    if (this.pendingHeartbeatRef) {
+      this.pendingHeartbeatRef = null;
+      this.loseNetwork();
+      later(() => this.connect());
+      return;
+    }
+    if (this.zombie) this.pendingHeartbeatRef = String(this.beats);
+  }
   connect() {
     this.online = true;
     for (const c of this.chans) if (c.statusCb && !c.joined) later(() => c.join());
@@ -209,6 +220,17 @@ try {
   p2.tr.nudge();
   check(await until(() => p2.tr.connected && p2.ready === 2), 'p2 volta sozinho e avisa que está pronto de novo');
   check(await until(() => p2.count('state', 'S2') > stateBefore), 'na volta, p2 recebe o estado de novo');
+  console.log('\nTela apagada e acesa de novo');
+  const syncsBefore = p1.count('state', 'S2');
+  p1.tr.nudge();
+  check(await until(() => p1.count('state', 'S2') > syncsBefore), 'ao acender a tela, o jogador pede o estado de novo');
+  p1Client.zombie = true;
+  const readyBefore = p1.ready;
+  p1.tr.nudge();
+  check(p1Client.pendingHeartbeatRef, 'conexão que parece viva é testada na hora');
+  check(await until(() => p1.ready > readyBefore, 6000), 'sem resposta do servidor em 3 s, reconecta e entra de novo');
+  p1Client.zombie = false;
+  for (let i = host.got.length - 1; i >= 0; i--) if (host.got[i].text === 'off-p1') host.got.splice(i, 1);
   await p1.tr.end();
   await sleep(50);
   check(!host.has('inbox', 'off-p1'), 'saída com calma não entrega a despedida');

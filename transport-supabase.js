@@ -40,6 +40,7 @@ export function openSupabaseRoom({ room, role, me, farewell, onReady, onMessage,
 
   let joined = false;
   let ended = false;
+  let probe = null;
   const quiet = new Set(); //   quem avisou que saiu com calma
   const last = new Map(); //    anfitrião: última mensagem de cada tipo ('state', 'host', 'card:<id>')
   let markReady;
@@ -105,12 +106,27 @@ export function openSupabaseRoom({ room, role, me, farewell, onReady, onMessage,
       if (isHost && kind !== 'inbox') last.set(kind === 'card' ? `card:${to}` : kind, text);
       return rawSend('m', kind === 'card' ? { k: kind, to, x: text } : { k: kind, x: text });
     },
+    // Voltou pra frente (tela acendeu) ou a internet voltou.
     nudge() {
-      if (!ended && !client.isConnected()) client.connect();
+      if (ended) return;
+      if (!client.isConnected()) {
+        client.connect();
+        return;
+      }
+      // Com a tela apagada a conexão pode ter morrido sem o app perceber: testa agora,
+      // e se o servidor não responder em 3 s, reconecta (o canal entra de novo sozinho).
+      clearTimeout(probe);
+      if (!client.pendingHeartbeatRef) client.sendHeartbeat?.();
+      probe = setTimeout(() => {
+        if (!ended && client.pendingHeartbeatRef) client.sendHeartbeat?.();
+      }, 3000);
+      // Jogador: pede de novo o que estaria guardado (estado, carta), caso algo tenha passado.
+      if (!isHost) rawSend('sync', { me });
     },
     // Fecha na hora, sem avisar: os outros recebem a despedida.
     close() {
       ended = true;
+      clearTimeout(probe);
       joined = false;
       client.disconnect();
     },
@@ -119,6 +135,7 @@ export function openSupabaseRoom({ room, role, me, farewell, onReady, onMessage,
       if (ended) return;
       if (joined) rawSend('quiet', { key: myKey });
       ended = true;
+      clearTimeout(probe);
       joined = false;
       await Promise.race([channel.unsubscribe().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
       client.disconnect();

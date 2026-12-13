@@ -9,6 +9,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Plugin do próprio app (sem pacote de fora): segura a sala viva quando a tela apaga.
+        registerPlugin(SalaAcordadaPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // A tela fica acesa enquanto o jogo está aberto: a roda passa minutos sem tocar no celular.

@@ -36,7 +36,7 @@ try {
   await ana.page.type('#nome', 'Ana');
   await click(ana, 'form[data-form=join] button[type=submit]');
   await ana.page.waitForSelector('.screen--wait');
-  const bia = await phone('Bia');
+  let bia = await phone('Bia');
   const caio = await phone('Caio');
   await join(bia, invite);
   await join(caio, invite);
@@ -128,6 +128,27 @@ try {
   await host.page.reload();
   await host.page.waitForSelector('.screen--round[data-round="2"] .face');
   check(true, 'anfitrião recarrega e volta pra rodada');
+
+  console.log('\n7b. Caiu no meio da rodada e voltou');
+  // O app fechou e a pessoa abriu de novo sem o link: volta pra mesma sala e carta.
+  await bia.page.goto('about:blank');
+  await sleep(600);
+  await bia.page.goto(s.appUrl);
+  const biaBack = await waitCard(bia, 2);
+  check(biaBack.word === c2.Bia.word && biaBack.impostor === c2.Bia.impostor, 'abriu o jogo sem o link e voltou pra rodada com a mesma carta');
+  // Voltou por outro caminho (outro navegador, app em vez do site): assume o lugar vago.
+  await bia.page.goto('about:blank');
+  const bia2 = await phone('Bia');
+  await bia2.page.goto(invite);
+  await bia2.page.waitForSelector('[data-seats] [data-act=seat]', { timeout: 15000 });
+  check((await text(bia2, '[data-seats] [data-act=seat]')) === 'Bia', 'quem entra pelo convite vê quem caiu da rodada');
+  await shot(bia2, '07b-caiu-da-rodada');
+  await click(bia2, '[data-seats] [data-act=seat]');
+  const biaSeat = await waitCard(bia2, 2);
+  check(biaSeat.word === c2.Bia.word && biaSeat.impostor === c2.Bia.impostor, 'tocando no nome, volta na mesma rodada com a mesma carta');
+  await bia.ctx.close();
+  bia = bia2;
+  all[2] = bia2;
 
   console.log('\n8. Votação: a roda acerta');
   const k = hash.get('k');

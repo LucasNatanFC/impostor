@@ -100,3 +100,13 @@ export function onBackButton(cb) {
 export function exitApp() {
   plugin('App')?.exitApp?.();
 }
+
+// No app: enquanto há uma sala aberta, segura o processador acordado por alguns minutos
+// quando a tela apaga (plugin do próprio app, SalaAcordadaPlugin.java). No site não faz nada.
+export function holdRoom(on) {
+  const p = plugin('SalaAcordada');
+  if (!p) return;
+  try {
+    (on ? p.ligar() : p.desligar())?.catch?.(() => {});
+  } catch { /* app antigo sem o plugin */ }
+}

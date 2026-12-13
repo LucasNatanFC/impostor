@@ -14,7 +14,7 @@ import {
 } from './rules.js';
 import qrcode from './vendor/qrcode.js';
 import * as L from './local.js';
-import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp } from './native.js';
+import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp, holdRoom } from './native.js';
 import { createMetrics } from './metrics.js';
 import { createMonetize } from './monetize.js';
 import { SUPABASE, APP_VERSION } from './config.js';
@@ -26,6 +26,11 @@ const NAME_KEY = 'impostor:nome';
 const AGE_KEY = 'migue:idade'; // faixa de idade da primeira abertura (só no app): 'menos13' | '13a17' | '18mais'
 const ROOM_SEARCH_MS = 12_000; // convite sem resposta da sala depois disso: explica e oferece saída
 const meKey = (room) => `impostor:jogador:${room}`;
+// Sala em que este aparelho está jogando como convidado: o app volta pra ela se fechar no meio.
+const ACTIVE_KEY = 'migue:sala-jogando';
+const ACTIVE_TTL = 3 * 60 * 60 * 1000; // sem notícia da sala há mais que isso: não volta sozinho
+const HOST_AWAY_GRACE = 15_000; // anfitrião sumiu há menos que isso: nem avisa (tela apagando, troca de rede)
+const HOST_AWAY_LONG = 90_000; //  depois disso, pede pra ele abrir o app de novo
 
 // Só para testes locais: abra com ?broker=ws://127.0.0.1:9001
 const testBroker = new URLSearchParams(location.search).get('broker');
@@ -125,6 +130,7 @@ const S = {
   view: null, //         último estado da sala recebido do anfitrião
   card: null, //         carta do jogador na rodada atual
   hostOnline: true,
+  hostAwaySince: 0, //  jogador: quando o anfitrião sumiu (0 = está na sala)
   invalid: false,
   local: null, //        num celular só: a partida (fica salva no aparelho)
   localView: 'setup', // num celular só: 'setup' (roda e opções) | 'game'
@@ -190,6 +196,7 @@ async function hostConnect() {
   roomKey = await importRoomKey(H.key);
   session = randomId(6);
   const farewell = await seal(roomKey, { t: 'host', on: false, hs: session });
+  holdRoom(true);
   render();
   const tr = await openRoom({
     room: H.room,
@@ -301,6 +308,25 @@ function cardFor(id) {
   return { t: 'card', n: r.n, role: 'civil', word: r.word };
 }
 
+// Quem caiu e voltou com outra identidade assume o lugar antigo, se ele está sem conexão:
+// mesma carta, mesmos votos e mesmos pontos. Devolve o jogador (já com o id novo) ou null.
+function takeSeat(m) {
+  const H = S.host;
+  const old = H.players.find((x) => x.id === m.seat && x.id !== H.id);
+  if (!old || old.on || H.players.some((x) => x.id === m.id)) return null;
+  const from = JSON.stringify(old.id);
+  const to = JSON.stringify(m.id);
+  const swap = (x) => (x == null ? x : JSON.parse(JSON.stringify(x).split(from).join(to)));
+  H.round = swap(H.round);
+  H.history = swap(H.history);
+  H.names = swap(H.names);
+  H.judged = swap(H.judged);
+  shared.delete(old.id);
+  old.id = m.id;
+  toast(`${old.name} voltou pra rodada.`);
+  return old;
+}
+
 async function publishCard(id) {
   const H = S.host;
   if (!H?.round || H.round.phase === 'choosing' || id === H.id || !net) return;
@@ -323,6 +349,8 @@ async function hostOnMessage(kind, text) {
     }
     const name = cleanName(m.name) || 'Jogador';
     let p = H.players.find((x) => x.id === m.id);
+    // Voltando por outro caminho (outro navegador, app reinstalado): pega o lugar que ficou vago.
+    if (!p && typeof m.seat === 'string') p = takeSeat(m);
     const wasLocked = money.qrLocked(H.players.length);
     if (p) Object.assign(p, { name, pub: m.pub, on: true, cid: m.cid });
     else H.players.push((p = { id: m.id, name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
@@ -777,21 +805,46 @@ async function playerOpen() {
   render();
 }
 
-async function playerJoin(name) {
+// seat: id de quem caiu da rodada e está voltando por outro caminho (assume o lugar dele).
+async function playerJoin(name, seat = null) {
   if (!S.me.joined) track('qr_join', { via: isNative() ? 'app' : 'web' });
   S.me.name = name;
   S.me.joined = true;
+  if (seat) S.me.seat = seat;
   saveMe();
   store.set(NAME_KEY, name);
+  rememberRoom(true);
   keepAwake();
+  holdRoom(true);
   await sendHello();
   render();
+}
+
+// Lugares vagos da rodada em andamento: quem está nela e caiu (sem conexão).
+function openSeats(v) {
+  const r = v?.round;
+  if (!r || r.phase === 'reveal' || !v.players) return [];
+  return v.players.filter((p) => !p.on && p.id !== v.host?.id && r.participants?.includes(p.id));
+}
+
+// Guarda (ou esquece) a sala em que o aparelho está jogando, pra voltar se o app fechar no meio.
+let roomSavedAt = 0;
+function rememberRoom(force = false) {
+  if (!S.invite || !S.me?.joined) return;
+  if (!force && Date.now() - roomSavedAt < 60_000) return;
+  roomSavedAt = Date.now();
+  const { room, key, broker } = S.invite;
+  store.set(ACTIVE_KEY, { room, key, broker, at: roomSavedAt });
+}
+function forgetRoom() {
+  roomSavedAt = 0;
+  store.del(ACTIVE_KEY);
 }
 
 async function sendHello(rejoin = false) {
   if (!net || !S.me) return;
   lastHello = Date.now();
-  const hello = { t: 'hello', id: S.me.id, name: S.me.name, pub: S.me.kp.pub, cid, rejoin };
+  const hello = { t: 'hello', id: S.me.id, name: S.me.name, pub: S.me.kp.pub, cid, rejoin, ...(S.me.seat ? { seat: S.me.seat } : {}) };
   net.send('inbox', await seal(roomKey, hello));
 }
 
@@ -997,8 +1050,14 @@ async function playerOnMessage(kind, text) {
       if (pendingCard) await openCard(pendingCard);
     }
     const r = st.round;
+    if (S.me.joined && (st.closed || st.kicked?.includes(S.me.id))) forgetRoom();
     if (S.me.joined && !st.closed && !st.kicked?.includes(S.me.id)) {
       const listed = st.players?.some((p) => p.id === S.me.id);
+      rememberRoom();
+      if (listed && S.me.seat) {
+        delete S.me.seat;
+        saveMe();
+      }
       // O anfitrião reconectou ou ainda não nos viu: avisa que estamos aqui.
       if ((!listed || st.hs !== prevSession) && Date.now() - lastHello > 1500) sendHello();
       // Votei (ou escrevi a palavra), mas o anfitrião não recebeu: manda de novo.
@@ -1015,7 +1074,16 @@ async function playerOnMessage(kind, text) {
     if (!text) return;
     try {
       const h = await unseal(roomKey, text);
-      if (h.on || !S.view || h.hs === S.view.hs) S.hostOnline = !!h.on;
+      if (h.on || !S.view || h.hs === S.view.hs) {
+        if (!h.on && S.hostOnline) {
+          S.hostAwaySince = Date.now();
+          // O aviso só aparece se ele demorar: tela apagando ou troca de rede passam sem susto.
+          setTimeout(renderBanner, HOST_AWAY_GRACE + 50);
+          setTimeout(renderBanner, HOST_AWAY_LONG + 50);
+        }
+        if (h.on) S.hostAwaySince = 0;
+        S.hostOnline = !!h.on;
+      }
     } catch { /* ignora */ }
     render();
   } else if (kind === 'card') {
@@ -1045,6 +1113,7 @@ async function openCard(text) {
 }
 
 async function playerLeave(tellHost = true) {
+  forgetRoom();
   if (S.me) {
     if (tellHost && S.me.joined && net?.connected) {
       net.send('inbox', await seal(roomKey, { t: 'bye', id: S.me.id }));
@@ -1059,6 +1128,7 @@ async function playerLeave(tellHost = true) {
 }
 
 function resetSession() {
+  holdRoom(false);
   net = null;
   roomKey = null;
   session = null;
@@ -1069,7 +1139,7 @@ function resetSession() {
   clearTimeout(retryTimer);
   Object.assign(S, {
     mode: 'home', hostView: 'lobby', conn: 'offline', host: null, invite: null,
-    me: null, view: null, card: null, hostOnline: true, invalid: false, searchSlow: false,
+    me: null, view: null, card: null, hostOnline: true, hostAwaySince: 0, invalid: false, searchSlow: false,
   });
 }
 
@@ -1279,6 +1349,7 @@ function viewAge() {
 function viewJoin() {
   const v = S.view;
   const names = (v?.players || []).map((p) => p.name);
+  const seats = openSeats(v);
   const slip = v?.host?.name
     ? `<span class="slip-big" data-fit>${esc(v.host.name)}</span><span class="slip-small">chamou você pra roda</span>`
     : `<span class="slip-small">Procurando a sala…</span>`;
@@ -1288,6 +1359,13 @@ function viewJoin() {
       <div class="paper tilt-r"><div class="slip slip--invite">${slip}</div></div>
       ${names.length ? `<p class="muted">Na roda: ${esc(joinNames(names))}</p>` : ''}
     </div>
+    ${seats.length ? `<section class="seats">
+      <h2 class="section-title">Caiu da rodada?</h2>
+      <p class="row-sub">Toque no seu nome pra voltar com a mesma carta.</p>
+      <div class="chips" role="group" aria-label="Voltar pra rodada" data-seats>
+        ${seats.map((p) => `<button class="chip${Number.isInteger(p.c) ? ' has-pc' : ''}" type="button" data-act="seat" data-id="${esc(p.id)}"${pcStyle(p.c)}>${esc(p.name)}</button>`).join('')}
+      </div>
+    </section>` : ''}
     <div class="stack">
       <form class="stack" data-form="join" novalidate>
         ${nameField()}
@@ -2273,8 +2351,14 @@ function renderBanner() {
     msg = S.conn === 'connecting' ? 'Conectando…' : 'Sem conexão. Tentando de novo…';
     alert = S.conn !== 'connecting';
   } else if (S.mode === 'player' && S.me?.joined && S.view && !S.view.closed && S.hostOnline === false) {
-    msg = `${S.view.host.name} está sem conexão. O jogo continua quando voltar.`;
-    alert = true;
+    const away = Date.now() - (S.hostAwaySince || 0);
+    const host = S.view.host.name;
+    if (away >= HOST_AWAY_LONG) {
+      msg = `${host} saiu do Migué. Peça pra abrir o app de novo: a rodada continua de onde parou.`;
+      alert = true;
+    } else if (away >= HOST_AWAY_GRACE) {
+      msg = `O celular de ${host} apagou a tela. Podem seguir com as dicas: votos e palpites chegam quando a tela acender.`;
+    }
   }
   bannerEl.hidden = !msg;
   bannerEl.textContent = msg;
@@ -2632,7 +2716,9 @@ app.addEventListener('submit', async (e) => {
     keepAwake();
     await hostCreate(name);
   } else if (form.dataset.form === 'join') {
-    await playerJoin(name);
+    // Mesmo nome de quem caiu da rodada: é a pessoa voltando, assume o lugar dela.
+    const same = openSeats(S.view).filter((p) => normalize(p.name) === normalize(name));
+    await playerJoin(same.length === 1 ? same[0].name : name, same.length === 1 ? same[0].id : null);
   }
 });
 
@@ -2686,6 +2772,11 @@ app.addEventListener('click', async (e) => {
     case 'judge-pass': el.disabled = true; await passJudge(); break;
     case 'rejoin': await sendHello(true); break;
     case 'leave': await playerLeave(); break;
+    case 'seat': {
+      const seat = openSeats(S.view).find((p) => p.id === el.dataset.id);
+      if (seat) { el.disabled = true; await playerJoin(seat.name, seat.id); }
+      break;
+    }
     case 'retry': location.reload(); break;
     case 'unlock': {
       el.disabled = true;
@@ -2789,6 +2880,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') { metrics.flush({ keepalive: true }); return; }
   net?.nudge();
   if (S.mode !== 'home') keepAwake();
+  // Tela acesa de novo no anfitrião: avisa a roda que voltou e manda o estado atual.
+  if (S.mode === 'host' && net?.connected) hostOnConnect(net).catch(() => {});
 });
 window.addEventListener('online', () => net?.nudge());
 
@@ -2852,9 +2945,31 @@ async function boot() {
     S.invite = invite;
     render();
     await playerOpen();
-    if (S.me.joined) keepAwake();
+    if (S.me.joined) {
+      keepAwake();
+      holdRoom(true);
+      rememberRoom(true);
+    }
     return;
   }
+  // O app fechou no meio de uma sala em que este aparelho era convidado: volta pra ela.
+  const active = !alive && !invite && store.get(ACTIVE_KEY);
+  if (active?.room && Date.now() - (active.at || 0) < ACTIVE_TTL) {
+    const b = typeof active.broker === 'number' ? active.broker : encodeURIComponent(active.broker ?? '');
+    history.replaceState(null, '', `${location.pathname}${location.search}#r=${active.room}&k=${active.key}&b=${b}`);
+    const back = parseInvite();
+    if (back && back !== 'invalid' && store.get(meKey(back.room))?.joined) {
+      S.mode = 'player';
+      S.invite = back;
+      render();
+      await playerOpen();
+      keepAwake();
+      holdRoom(true);
+      return;
+    }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  if (active) forgetRoom();
   if (!alive && !invite) {
     // Partida num celular só que ficou no meio (a tela recarregou): volta pra ela.
     const local = store.get(LOCAL_KEY);
