@@ -25,7 +25,7 @@ const ratio = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 
-const NOTES = ['n-amarelo', 'n-menta', 'n-rosa', 'n-ceu', 'n-pessego', 'n-lilas', 'n-branco', 'n-campo'];
+const NOTES = ['n-creme', 'n-verde', 'n-azul', 'n-rosa', 'n-branco', 'n-campo'];
 // [texto, fundo, mínimo, descrição]
 const checks = [
   ['fg', 'bg', 7, 'texto principal na mesa'],
@@ -41,9 +41,9 @@ const checks = [
   ['hl-ink', 'hl', 4.5, 'marca-texto nos papéis'],
   ...NOTES.map((n) => ['ink', n, 7, `caneta azul no post-it ${n.slice(2)}`]),
   ...NOTES.map((n) => ['ink-2', n, 4.5, `lápis no post-it ${n.slice(2)}`]),
-  ...['n-amarelo', 'n-lilas', 'n-pessego', 'n-campo'].map((n) => ['red', n, 4.5, `caneta vermelha (texto pequeno) no post-it ${n.slice(2)}`]),
-  ...['n-rosa', 'n-menta'].map((n) => ['red', n, 3, `caneta vermelha (grande) no post-it ${n.slice(2)}`]),
-  ['green', 'n-lilas', 4.5, '"acertou" no post-it lilás'],
+  ...['n-creme', 'n-azul', 'n-verde', 'n-campo'].map((n) => ['red', n, 4.5, `caneta vermelha (texto pequeno) no post-it ${n.slice(2)}`]),
+  ['red', 'n-rosa', 3, 'caneta vermelha (grande) no post-it rosa'],
+  ['green', 'n-azul', 4.5, '"acertou" no post-it azul'],
 ];
 
 let fails = 0;

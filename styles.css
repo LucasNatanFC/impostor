@@ -45,15 +45,14 @@
   --sheet-shadow: 0 -14px 36px rgba(0, 0, 0, 0.5);
   --backdrop: rgba(6, 7, 16, 0.7);
 
-  /* post-its: os mesmos nos dois modos */
-  --n-amarelo: #ffe07a;
-  --n-menta: #a3e9c4;
-  --n-rosa: #ffb7cf;
-  --n-ceu: #a9d3ff;
-  --n-pessego: #ffc8a0;
-  --n-lilas: #d4c4ff;
-  --n-branco: #fffdf7;
-  --n-campo: #fff4cc; /*     campo de escrever */
+  /* post-its na paleta da marca: o creme do É e versões claras do verde, do azul e do rosa.
+     Claras o bastante pra caneta azul-escura ler bem; o rosa é só do impostor. */
+  --n-creme: #fff1da; /*     o papel do É: carta, convite, recados */
+  --n-verde: #c2ff9f; /*     verde-néon clareado: votar e votos */
+  --n-azul: #bcd0ff; /*      azul clareado: placar, listas, juiz */
+  --n-rosa: #ffa8c4; /*      rosa clareado: o impostor e a revelação */
+  --n-branco: #ffffff; /*    o QR code precisa de branco */
+  --n-campo: #fff7ea; /*     campo de escrever */
   --ink: #1f2b6e; /*         caneta azul */
   --ink-2: #4c4557; /*       lápis */
   --red: #a31c15; /*         caneta vermelha: o impostor */
@@ -72,6 +71,8 @@
   --p7: #b0479c;
 
   --mao: 'Shantell', 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive;
+  /* títulos e botões na letra da marca, mais comportada que a de caneta pra ler rápido */
+  --marca-var: 'INFM' 45, 'BNCE' 15;
   --ui: 'Atkinson', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --linha: 2.25rem; /*       altura de cada linha nas listas */
   --gutter: 1.25rem;
@@ -177,7 +178,8 @@ button {
 
 .title {
   margin: 0;
-  font: 700 1.3125rem/1.2 var(--ui);
+  font: 700 1.4375rem/1.2 var(--mao);
+  font-variation-settings: var(--marca-var);
   overflow-wrap: anywhere;
 }
 
@@ -210,7 +212,8 @@ button {
 
 .first {
   margin: 0;
-  font: 700 1.3125rem/1.3 var(--ui);
+  font: 700 1.4375rem/1.3 var(--mao);
+  font-variation-settings: var(--marca-var);
 }
 
 .muted {
@@ -227,7 +230,8 @@ button {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  font: 700 1.0625rem/1.2 var(--ui);
+  font: 700 1.125rem/1.2 var(--mao);
+  font-variation-settings: var(--marca-var);
   color: var(--fg-2);
 }
 
@@ -259,7 +263,7 @@ button {
 }
 
 .slip {
-  --nota: var(--n-amarelo);
+  --nota: var(--n-creme);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -281,21 +285,15 @@ button {
 }
 
 /* cada parte do jogo tem a sua cor de post-it */
-.slip--vote {
-  --nota: var(--n-menta);
+.slip--vote,
+.slip--list.slip--tally {
+  --nota: var(--n-verde);
 }
 
-.slip--list {
-  --nota: var(--n-lilas);
-}
-
+.slip--list,
 .slip--score,
 .slip--judge {
-  --nota: var(--n-ceu);
-}
-
-.slip--tally {
-  --nota: var(--n-pessego);
+  --nota: var(--n-azul);
 }
 
 .slip--reveal {
@@ -306,7 +304,7 @@ button {
 .slip--mini,
 .slip--msg,
 .slip--invite {
-  --nota: var(--n-amarelo);
+  --nota: var(--n-creme);
 }
 
 .slip--qr {
@@ -348,8 +346,34 @@ button {
   align-items: center;
   gap: 1.25rem;
   margin-block: auto;
-  padding-block: 1.5rem 2.25rem;
+  padding-block: 0.75rem 2.25rem;
   text-align: center;
+}
+
+/* A marca: o É de Migué (o personagem), o nome e "o jogo do impostor" em verde. */
+.brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.brand-e {
+  display: block;
+  width: auto;
+  height: 7.5rem;
+  margin-bottom: 0.15rem;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45));
+  transform-origin: 50% 90%;
+  animation: e-chega 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+
+@keyframes e-chega {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) rotate(-6deg) scale(0.9);
+  }
 }
 
 .logo {
@@ -361,12 +385,12 @@ button {
   color: var(--fg);
 }
 
-/* "o jogo do impostor" embaixo do nome Migué */
+/* "o jogo do impostor" embaixo do nome Migué, no verde da marca */
 .logo-sub {
-  margin: -0.35rem 0 0;
-  font: 600 1.15rem/1.2 var(--mao);
+  margin: 0.3rem 0 0;
+  font: 700 1.2rem/1.2 var(--mao);
   font-variation-settings: 'INFM' 100, 'BNCE' 40;
-  color: var(--fg);
+  color: var(--cta);
 }
 
 .logo-q {
@@ -394,7 +418,7 @@ button {
   display: grid;
   place-items: center;
   border-radius: 2px 2px 14px 2px / 2px 2px 9px 2px;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.07) 0 0.6rem, transparent 0.6rem), var(--n-amarelo);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.07) 0 0.6rem, transparent 0.6rem), var(--nota, var(--n-creme));
   padding-top: 0.5rem;
   color: var(--ink);
   font: 700 1.0625rem/1 var(--mao);
@@ -405,10 +429,10 @@ button {
   animation-delay: calc(var(--i) * 90ms + 150ms);
 }
 
-.deal:nth-child(1) { --x: -6.6rem; --r: -13deg; --y: 0.6rem; }
-.deal:nth-child(2) { --x: -2.2rem; --r: -4deg; }
+.deal:nth-child(1) { --x: -6.6rem; --r: -13deg; --y: 0.6rem; --nota: var(--n-verde); }
+.deal:nth-child(2) { --x: -2.2rem; --r: -4deg; --nota: var(--n-azul); }
 .deal:nth-child(3) { --x: 2.2rem; --r: 5deg; --y: -0.55rem; }
-.deal:nth-child(4) { --x: 6.6rem; --r: 14deg; --y: 0.7rem; }
+.deal:nth-child(4) { --x: 6.6rem; --r: 14deg; --y: 0.7rem; --nota: var(--n-creme); }
 
 .deal--odd {
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.07) 0 0.6rem, transparent 0.6rem), var(--n-rosa);
@@ -427,8 +451,9 @@ button {
 
 .tagline {
   margin: 0;
-  max-width: 16em;
-  font: 700 1.5rem/1.25 var(--ui);
+  max-width: 15em;
+  font: 700 1.5rem/1.25 var(--mao);
+  font-variation-settings: var(--marca-var);
   text-wrap: balance;
 }
 
@@ -464,6 +489,8 @@ button {
   color: var(--ink-2);
   opacity: 0.75;
   font-weight: 400;
+  /* menor que o texto digitado, pra dica caber inteira em celular de 360px */
+  font-size: 1.125rem;
 }
 
 .field input:focus-visible {
@@ -486,7 +513,8 @@ button {
   padding: 0.875rem 1.25rem;
   border: 0;
   border-radius: 14px;
-  font: 700 1.0625rem/1.2 var(--ui);
+  font: 700 1.1875rem/1.2 var(--mao);
+  font-variation-settings: var(--marca-var);
   text-align: center;
   transition: transform 0.08s ease, box-shadow 0.08s ease;
 }
@@ -1006,16 +1034,18 @@ button {
 
 .slip--mini {
   min-height: 4.75rem;
-  padding-top: 1.05rem;
-  padding-bottom: 0.9rem;
+  /* o texto começa abaixo da faixa de cola do post-it, mesmo com 2 linhas */
+  padding-top: 1.55rem;
+  padding-bottom: 1rem;
 }
 
 .slip--mini .face {
-  inset: 1.05rem 1.35rem 0.9rem;
+  inset: 1.55rem 1.35rem 1rem;
 }
 
 .slip--mini .cover-main {
-  font-size: 1.25rem;
+  font-size: 1.1875rem;
+  line-height: 1.2;
 }
 
 .slip--mini .word {
@@ -1074,6 +1104,21 @@ button {
 
 .slip--tally .nm {
   flex: 1;
+}
+
+/* Votos e placar: nome comprido quebra em duas linhas em vez de virar "Namorada Do G…" */
+.slip--tally .tally-row,
+.slip--score .score-row {
+  height: auto;
+  min-height: var(--linha);
+}
+
+.slip--tally .tally-row .nm,
+.slip--score .score-row .nm {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  line-height: 1.1;
 }
 
 .slip--tally .is-imp {
@@ -1294,7 +1339,7 @@ button {
   top: 0;
   z-index: 10;
   padding: calc(env(safe-area-inset-top) + 0.5rem) 1rem 0.5rem;
-  background: var(--n-amarelo);
+  background: var(--n-creme);
   color: var(--hl-ink);
   font-weight: 700;
   font-size: 0.9375rem;
@@ -1317,7 +1362,7 @@ button {
   max-width: calc(100% - 2.5rem);
   padding: 0.75rem 1.1rem;
   border-radius: 4px 4px 14px 4px / 4px 4px 9px 4px;
-  background: var(--n-amarelo);
+  background: var(--n-creme);
   color: var(--ink);
   font-weight: 700;
   text-align: center;
@@ -1461,7 +1506,8 @@ button {
 
 .mode-title {
   margin: 0;
-  font: 700 1.3125rem/1.2 var(--ui);
+  font: 700 1.4375rem/1.2 var(--mao);
+  font-variation-settings: var(--marca-var);
 }
 
 .mode-sub {
@@ -1491,6 +1537,14 @@ button {
 
   .deck {
     zoom: 0.62;
+  }
+
+  .brand-e {
+    height: 5rem;
+  }
+
+  .logo {
+    font-size: 2.75rem;
   }
 
   .tagline {
@@ -1523,4 +1577,13 @@ button {
   .mode--qr {
     box-shadow: inset 0 0 0 3px var(--cta);
   }
+}
+
+/* "Caiu da rodada?": quem caiu toca no próprio nome; separado do campo de nome logo abaixo */
+.seats {
+  margin-bottom: 1.5rem;
+}
+
+.seats .row-sub {
+  margin: 0 0 0.6rem;
 }

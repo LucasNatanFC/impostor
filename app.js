@@ -1298,8 +1298,11 @@ function viewHome() {
   return `
   <section class="screen screen--home">
     <div class="hero">
-      <h1 class="logo">Migué</h1>
-      <p class="logo-sub">o jogo do impostor</p>
+      <div class="brand">
+        <img class="brand-e" src="icons/e-nervoso.png" alt="" width="508" height="776" decoding="async">
+        <h1 class="logo">Migué</h1>
+        <p class="logo-sub">o jogo do impostor</p>
+      </div>
       <div class="deck" aria-hidden="true">
         <span class="deal" style="--i: 0">Pizza</span>
         <span class="deal" style="--i: 1">Pizza</span>
@@ -1815,11 +1818,11 @@ function viewReveal(isHost) {
     </div></div>
     ${!v && wasMe ? `<p class="lead">${multi ? 'Você era um dos impostores.' : 'Você era o impostor.'} Enganou a roda?</p>` : ''}
     ${guessesBlock(r, o, players, myId, decider)}
+    ${o.rows.length ? tallySlip(r, o, players, myId) : ''}
     ${score ? `<section>
       <h2 class="section-title">Placar</h2>
       ${scoreSlip(score, myId, { delta: true })}
     </section>` : ''}
-    ${o.rows.length ? tallySlip(r, o, players, myId) : ''}
     ${isHost
       ? `<div class="actions">
            <button class="btn btn-primary" type="button" data-act="start" ${S.host.players.length < minPlayers(S.host) ? 'disabled' : ''}>Próxima rodada</button>
@@ -2203,11 +2206,11 @@ function viewLocalReveal(r) {
       ${r.similar && r.impWord ? `<span class="slip-small imp-word">${multi ? 'os impostores tinham' : 'o impostor tinha'} <span data-imp-word>${esc(r.impWord)}</span></span>` : ''}
     </div></div>
     ${guessesBlock(r, o, players, null, true)}
+    ${o.rows.length && !r.pointed ? tallySlip(r, o, players, null) : ''}
     ${score ? `<section>
       <h2 class="section-title">Placar</h2>
       ${scoreSlip(score, null, { delta: true })}
     </section>` : ''}
-    ${o.rows.length && !r.pointed ? tallySlip(r, o, players, null) : ''}
     <div class="actions">
       <button class="btn btn-primary" type="button" data-act="local-start" ${L.canStart(G) ? '' : 'disabled'}>Próxima rodada</button>
       <button class="btn btn-ghost" type="button" data-act="local-setup">Mudar roda e opções</button>
@@ -2357,7 +2360,10 @@ function renderBanner() {
       msg = `${host} saiu do Migué. Peça pra abrir o app de novo: a rodada continua de onde parou.`;
       alert = true;
     } else if (away >= HOST_AWAY_GRACE) {
-      msg = `O celular de ${host} apagou a tela. Podem seguir com as dicas: votos e palpites chegam quando a tela acender.`;
+      const phase = S.view.round?.phase;
+      msg = phase === 'choosing' || phase === 'playing' || phase === 'voting' || phase === 'guess'
+        ? `O celular de ${host} apagou a tela. Podem seguir com as dicas: votos e palpites chegam quando a tela acender.`
+        : `O celular de ${host} apagou a tela. A próxima rodada começa quando a tela acender.`;
     }
   }
   bannerEl.hidden = !msg;

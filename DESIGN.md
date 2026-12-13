@@ -10,7 +10,8 @@ Os concorrentes costumam ir de fundo preto com vermelho neon ("suspense") ou de 
 - **Cores fortes só em áreas pequenas.** Num fundo escuro, cores muito saturadas "vibram" e cansam a vista. Por isso os post-its usam tons pastel e a cor viva fica nos detalhes (botão principal, bolinha do jogador, "?" do logo).
 - **Verde-néon pra ação e pro resultado, rosa pro impostor na mesa.** O verde é puxado pro amarelo (matiz 105°), longe do verde de WhatsApp, Spotify e Android (perto de 140°) e do visual de app de aposta. Na mesa, o impostor e os avisos de perigo são rosa, não vermelho: cerca de 8% dos homens confundem verde com vermelho, e o rosa continua diferente do verde pra eles. A caneta vermelha nos post-its continua, porque fica em cima de papel claro. Um estudo de 2024 na revista *Sensors* (Fan e colegas) achou o modo escuro melhor em ambiente com pouca luz, que é onde o jogo costuma acontecer.
 - **Sem modo claro.** O fundo escuro é parte da marca, e o verde-néon some em fundo claro. O app fica escuro mesmo com o celular no modo claro.
-- **Escrita à mão só onde é "papel".** Shantell Sans nas palavras, nomes e títulos escritos nos post-its; Atkinson Hyperlegible Next (feita pra leitura fácil, inclusive pra quem enxerga pouco) em todo o resto.
+- **A letra da marca nos títulos e botões, Atkinson no texto corrido.** Shantell Sans (a mesma letra do nome Migué) nas palavras, nomes, títulos das telas e das seções, botões e no logo; Atkinson Hyperlegible Next (feita pra leitura fácil, inclusive pra quem enxerga pouco) nas explicações, rótulos e textos pequenos.
+- **Tela inicial com o É.** O É de sorriso nervoso (`icons/e-nervoso.png`) fica em cima do nome Migué, com "o jogo do impostor" no verde da marca.
 - **Contraste conferido por teste.** `tests/contrast.mjs` lê as cores desta folha e confere a WCAG 2.2: 4,5:1 pra texto normal, 3:1 pra texto grande, 7:1 pro texto principal. Roda junto com `npm test`.
 - **Tudo dá pra tocar.** Botões, chips e links têm pelo menos 44 px de altura (o mínimo da Apple; o Material pede 48 dp nos principais, que é o que os botões grandes têm).
 - **Movimento curto e com propósito:** o leque de post-its sendo distribuído na tela inicial, o círculo de caneta no voto e o post-it do impostor caindo na mesa na revelação. Quem ativa "reduzir movimento" no celular não vê nenhuma animação.
@@ -34,13 +35,13 @@ Ficam no começo de `styles.css`.
 
 | Post-it | Cor | Onde aparece |
 | --- | --- | --- |
-| amarelo | `#ffe07a` | sua carta, convite, avisos, a palavra na revelação |
-| menta | `#a3e9c4` | votação |
-| lilás | `#d4c4ff` | lista da roda, palpites |
-| céu | `#a9d3ff` | placar, carta do juiz |
-| pêssego | `#ffc8a0` | contagem de votos |
-| rosa | `#ffb7cf` | quem era o impostor |
-| branco | `#fffdf7` | QR code |
+| creme | `#fff1da` | sua carta, convite, avisos, a palavra na revelação |
+| verde | `#c2ff9f` | votação e contagem de votos (o verde-néon da marca, claro) |
+| azul | `#bcd0ff` | lista da roda, placar, palpites, carta do juiz (o azul da marca, claro) |
+| rosa | `#ffa8c4` | quem era o impostor (o rosa da marca, claro) |
+| branco | `#ffffff` | QR code |
+
+Desde 13/12/2026 os post-its saem da própria Tríade neon (versões claras do verde, do azul e do rosa, mais um creme de papel), em vez do amarelo, menta, lilás, céu e pêssego de antes. Assim o jogo inteiro fala a mesma cor da marca.
 
 No papel: caneta azul `--ink #1f2b6e` (texto), lápis `--ink-2 #4c4557` (texto menor), caneta vermelha `--red #a31c15` (o impostor), marca-texto `--hl #7cff4f` (o verde da marca, com texto `--hl-ink #0e1020`).
 
