@@ -17,7 +17,7 @@ import * as L from './local.js';
 import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp } from './native.js';
 import { createMetrics } from './metrics.js';
 import { createMonetize, freeTier } from './monetize.js';
-import { SUPABASE, APP_VERSION } from './config.js';
+import { SUPABASE, APP_VERSION, PLAY_URL } from './config.js';
 
 const MIN_PLAYERS = 3;
 const ROOM_TTL = 12 * 60 * 60 * 1000; // a sala do anfitrião é retomada por até 12h
@@ -146,6 +146,8 @@ let session = null; //   id desta conexão do anfitrião
 const shared = new Map(); // anfitrião: id do jogador -> { pub, key }
 let hostKey = null; //   jogador: chave compartilhada com o anfitrião
 let hostPubSeen = null;
+// Convidado no app: última rodada que já viu, pra mostrar o anúncio só quando começa uma nova.
+let playerRoundSeen = null;
 let pendingCard = null;
 let lastHello = 0;
 const cid = randomId(6); // id desta aba (separa avisos de queda antigos dos novos)
@@ -242,6 +244,8 @@ async function publishState() {
     host: { id: H.id, name: H.name, pub: H.kp.pub },
     players: H.players.map((p) => ({ id: p.id, name: p.name, on: p.id === H.id || p.on, c: p.c })),
     kicked: H.kicked,
+    // Quem tem o Completo deixa a sala sem anúncio também pra quem entra pelo app.
+    ...(money.isPremium() ? { adfree: true } : {}),
     // Sala grátis passou do limite e ainda não foi liberada: os convidados veem que é isso que falta.
     ...(money.qrLocked(H.players.length) && (!r || r.phase === 'reveal') ? { limit: money.qrMax() } : {}),
     cat: H.settings.cat,
@@ -780,6 +784,7 @@ async function playerOpen() {
   }
   S.me = me;
   saveMe();
+  playerRoundSeen = null;
   roomKey = await importRoomKey(S.invite.key);
   net = await openRoom({
     room: S.invite.room,
@@ -1038,6 +1043,34 @@ function suggestWord() {
   if (theme) theme.value = labelFor(cat);
 }
 
+// Convidado que entrou pelo app: vê o mesmo intersticial do anfitrião (mesmo ritmo,
+// contado nas rodadas desta sessão do app), quando começa uma rodada nova da qual participa.
+// Não mostra ao entrar no meio de uma rodada nem quando a sala é de quem tem o Completo.
+function playerAdCheck(st) {
+  const r = st.round;
+  const n = r?.n ?? 0;
+  const seen = playerRoundSeen;
+  playerRoundSeen = Math.max(seen ?? 0, n);
+  if (!isNative() || seen === null || !r || n <= seen) return;
+  if (st.closed || st.adfree || !S.me?.joined || !r.participants?.includes(S.me.id)) return;
+  money.beforeRound('qr_player').catch(() => {});
+}
+
+// Convite pra baixar o app, só pra convidado no navegador do Android (no iPhone ainda não há app).
+let inviteSeen = false;
+const canInstallApp = () => !isNative() && /Android/i.test(navigator.userAgent || '');
+function appInvite(from) {
+  if (!canInstallApp()) return '';
+  if (!inviteSeen) {
+    inviteSeen = true;
+    track('guest_invite_view', { from });
+  }
+  return `<div class="app-invite" data-app-invite>
+      <p class="muted">Curtiu? No app do Migué você cria a sua sala e chama a galera.</p>
+      <a class="btn btn-paper" href="${esc(PLAY_URL)}" target="_blank" rel="noopener" data-invite="${esc(from)}">Baixar o Migué</a>
+    </div>`;
+}
+
 async function playerOnMessage(kind, text) {
   if (kind === 'state') {
     if (!text) return;
@@ -1069,6 +1102,7 @@ async function playerOnMessage(kind, text) {
       }
     }
     render();
+    playerAdCheck(st);
   } else if (kind === 'host') {
     if (!text) return;
     try {
@@ -1878,7 +1912,8 @@ function viewReveal(isHost) {
            <button class="btn btn-primary" type="button" data-act="start" ${S.host.players.length < minPlayers(S.host) ? 'disabled' : ''}>Próxima rodada</button>
            <button class="btn btn-ghost" type="button" data-act="lobby">Sala e QR code</button>
          </div>`
-      : `<p class="muted foot">${r.participants.includes(myId) ? `Esperando ${esc(S.view.host.name)} começar a próxima rodada.` : `Você entra na próxima rodada, quando ${esc(S.view.host.name)} começar.`}</p>`}
+      : `<p class="muted foot">${r.participants.includes(myId) ? `Esperando ${esc(S.view.host.name)} começar a próxima rodada.` : `Você entra na próxima rodada, quando ${esc(S.view.host.name)} começar.`}</p>
+         ${r.n >= 2 ? appInvite('reveal') : ''}`}
   </section>`;
 }
 
@@ -1972,7 +2007,7 @@ function viewWait() {
   </section>`;
 }
 
-function viewMessage(title, body, primary, secondary) {
+function viewMessage(title, body, primary, secondary, extra = '') {
   return `
   <section class="screen screen--msg">
     <div class="paper tilt-l"><div class="slip slip--msg">
@@ -1983,6 +2018,7 @@ function viewMessage(title, body, primary, secondary) {
       ${primary ? `<button class="btn btn-primary" type="button" data-act="${primary.act}">${primary.label}</button>` : ''}
       ${secondary ? `<button class="btn btn-ghost" type="button" data-act="${secondary.act}">${secondary.label}</button>` : ''}
     </div>
+    ${extra}
   </section>`;
 }
 
@@ -2315,7 +2351,7 @@ function playerScreen() {
   if (!S.me.joined) return ['join', viewJoin()];
   if (!v) return ['loading', viewMessage('Entrando na sala…', 'Conectando com o celular de quem criou a sala.')];
   if (v.closed) {
-    return ['closed', viewMessage('A sala foi encerrada', `${esc(v.host?.name || 'Quem criou a sala')} encerrou o jogo.`, { act: 'leave', label: 'Voltar ao início' })];
+    return ['closed', viewMessage('A sala foi encerrada', `${esc(v.host?.name || 'Quem criou a sala')} encerrou o jogo.`, { act: 'leave', label: 'Voltar ao início' }, null, appInvite('closed'))];
   }
   if (v.kicked?.includes(S.me.id)) {
     return ['kicked', viewMessage('Você saiu da roda', `${esc(v.host.name)} tirou você da sala.`, { act: 'rejoin', label: 'Entrar de novo' }, { act: 'leave', label: 'Voltar ao início' })];
@@ -2578,7 +2614,7 @@ function offerBox() {
   return `<p class="offer-name">Migué Completo</p>
     ${price}
     <ul class="offer-perks">
-      <li>Sem anúncios</li>
+      <li>Sem anúncios, também pra quem entra na sua sala pelo app</li>
       <li>Todos os ${CATEGORIES.length} temas (no grátis são ${free.cats.length})</li>
       <li>Níveis Difícil e Impossível</li>
       <li>Palavra parecida e modo juiz</li>
@@ -2846,6 +2882,11 @@ app.addEventListener('submit', async (e) => {
 });
 
 app.addEventListener('input', (e) => e.target.classList?.remove('is-empty'));
+
+app.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-invite]');
+  if (a) track('guest_invite_tap', { from: a.dataset.invite });
+});
 
 app.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]');

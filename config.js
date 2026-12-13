@@ -16,6 +16,11 @@ export const SUPABASE = {
 // nos arquivos de well-known/ (veja README, "App nativo").
 export const SITE_URL = 'https://lucasnatanfc.github.io/impostor/';
 
+// Página do Migué na Google Play. O site do convite mostra o link só a convidados
+// no navegador do Android (o app ainda não tem versão de iPhone). Só funciona para
+// todo mundo depois que o app for publicado na loja.
+export const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.jubart.impostor';
+
 // Versão do jogo que vai junto nos eventos de uso. Suba a cada versão nas lojas.
 export const APP_VERSION = '1.0.0';
 

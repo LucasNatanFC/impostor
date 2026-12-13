@@ -1614,3 +1614,12 @@ button {
     box-shadow: inset 0 0 0 3px var(--cta);
   }
 }
+
+/* Convite pra baixar o app, no celular do convidado (navegador do Android). */
+.app-invite {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: center;
+  text-align: center;
+  margin-top: 1rem;
+}
