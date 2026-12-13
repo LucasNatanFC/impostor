@@ -357,12 +357,23 @@ function takeSeat(m) {
 
 // Antes de alguém pegar o lugar de quem caiu, quem criou a sala confirma (quem tem o link
 // não consegue ver a carta de outra pessoa sem a roda saber).
-const seatAsks = new Map(); // id do lugar -> { id: novo id, ok: null | true | false }
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const seatAsks = new Map(); // id do lugar -> { id: novo id, ok: null | true | false, m: último hello }
 async function askSeat(m) {
+  if (!seatFor(m.seat)) return;
+  seatAsks.set(m.seat, { id: m.id, ok: null, m });
+  // Espera outra folha do anfitrião fechar (confirmações, menu): um pedido por vez.
+  while (dlg.open || [...seatAsks.values()].some((a) => a.showing)) {
+    await sleep(700);
+    if (!S.host || !seatFor(m.seat) || seatAsks.get(m.seat)?.id !== m.id) return void seatAsks.delete(m.seat);
+  }
+  const a = seatAsks.get(m.seat);
   const old = seatFor(m.seat);
-  if (!old) return;
-  seatAsks.set(m.seat, { id: m.id, ok: null });
+  if (!a || !old) return void seatAsks.delete(m.seat);
+  a.showing = true;
   buzz(40);
+  // Se quem caiu voltar pelo próprio celular enquanto a folha está aberta, ela fecha sozinha.
+  const watch = setInterval(() => { if (!S.host || !seatFor(m.seat)) closeSheet?.(null); }, 1000);
   const ret = await sheet(`
     <h2 class="sheet-title">${esc(old.name)} quer voltar pra rodada</h2>
     <p>Pediu pra voltar por outro celular, com a mesma carta. Se não for ${esc(old.name)}, toque em Não: entra como pessoa nova na próxima rodada.</p>
@@ -370,10 +381,18 @@ async function askSeat(m) {
       <button class="btn btn-primary" type="button" data-ret="yes">Deixar voltar</button>
       <button class="link link--paper" type="button" data-ret="no">Não</button>
     </div>`);
-  const a = seatAsks.get(m.seat);
-  if (!a || a.id !== m.id) return;
+  clearInterval(watch);
+  a.showing = false;
+  if (seatAsks.get(m.seat) !== a) return;
+  if (!S.host || !seatFor(m.seat)) return void seatAsks.delete(m.seat);
+  if (ret === null) {
+    // Fechou sem responder (toque fora, voltar): pergunta de novo daqui a pouco.
+    seatAsks.delete(m.seat);
+    setTimeout(() => { if (S.host && seatFor(m.seat) && !seatAsks.has(m.seat)) hostHello(a.m); }, 15_000);
+    return;
+  }
   a.ok = ret === 'yes';
-  await hostHello(m);
+  await hostHello(a.m);
 }
 
 async function publishCard(id) {
@@ -397,6 +416,7 @@ async function hostHello(m) {
   // Voltando por outro caminho (outro navegador, app reinstalado): pega o lugar que ficou vago.
   if (!p && typeof m.seat === 'string' && seatFor(m.seat)) {
     const a = seatAsks.get(m.seat);
+    if (a?.id === m.id) a.m = m; // guarda o hello mais novo (se recarregou, a conexão é outra)
     if (a?.id === m.id && a.ok === true) p = takeSeat(m);
     else if (a?.id !== m.id || a.ok === null) {
       if (a?.id !== m.id) askSeat(m); // espera a confirmação (o hello se repete enquanto isso)
@@ -941,7 +961,11 @@ function votePending() {
 }
 
 // Meu voto atual nesta rodada (lista de nomes circulados).
-const myTargets = (r) => (S.me?.vote?.n === r.n ? asList(S.me.vote.targets ?? S.me.vote.target) : []);
+// Só vale voto em quem está na rodada: se alguém voltou por outro celular, o id antigo some
+// daqui (sem isso, a próxima mudança de voto levaria um id que não existe e seria recusada).
+const myTargets = (r) => (S.me?.vote?.n === r.n
+  ? asList(S.me.vote.targets ?? S.me.vote.target).filter((id) => !r.participants || r.participants.includes(id))
+  : []);
 
 // Circular/descircular um nome. Com 1 impostor, trocar de nome; com mais, até o limite.
 // Devolve null quando não muda nada (ex.: já circulou o máximo).
@@ -2434,13 +2458,13 @@ function renderBanner() {
     const away = Date.now() - (S.hostAwaySince || 0);
     const host = S.view.host.name;
     if (away >= HOST_AWAY_LONG) {
-      msg = `${host} saiu do Migué. Peça pra abrir o app de novo: a rodada continua de onde parou.`;
+      msg = `O celular de ${host} está sem conexão há um tempo. Peça pra abrir o Migué de novo: a rodada continua de onde parou.`;
       alert = true;
     } else if (away >= HOST_AWAY_GRACE) {
       const phase = S.view.round?.phase;
-      msg = phase === 'choosing' || phase === 'playing' || phase === 'voting' || phase === 'guess'
+      msg = phase === 'playing' || phase === 'voting' || phase === 'guess'
         ? `O celular de ${host} está sem conexão (tela apagada ou internet fraca). Podem seguir com as dicas: votos e palpites chegam quando ele voltar.`
-        : `O celular de ${host} está sem conexão (tela apagada ou internet fraca). A próxima rodada começa quando ele voltar.`;
+        : `O celular de ${host} está sem conexão (tela apagada ou internet fraca). O jogo segue quando ele voltar.`;
     }
   }
   bannerEl.hidden = !msg;
@@ -2458,17 +2482,23 @@ function toast(msg) {
 
 // ---------- folhas (menus e confirmações) ----------
 
+// Só uma folha por vez: abrir outra fecha a anterior como "cancelada" (sem isso, um toque
+// na folha nova também respondia a antiga).
+let closeSheet = null;
 function sheet(html) {
+  closeSheet?.(null);
   return new Promise((resolve) => {
     dlg.innerHTML = `<div class="sheet-body">${html}</div>`;
     // Não escuta o evento "close": ele chega atrasado e fecharia a próxima folha
     // aberta em seguida (ex.: menu -> confirmação).
     const finish = (value) => {
+      if (closeSheet === finish) closeSheet = null;
       dlg.removeEventListener('click', onClick);
       dlg.removeEventListener('cancel', onCancel);
       if (dlg.open) dlg.close();
       resolve(value);
     };
+    closeSheet = finish;
     const onClick = (e) => {
       const b = e.target.closest('[data-ret]');
       if (b) finish(b.dataset.ret);
