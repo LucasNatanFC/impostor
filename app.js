@@ -14,7 +14,7 @@ import {
 } from './rules.js';
 import qrcode from './vendor/qrcode.js';
 import * as L from './local.js';
-import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform } from './native.js';
+import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp } from './native.js';
 import { createMetrics } from './metrics.js';
 import { createMonetize } from './monetize.js';
 import { SUPABASE, APP_VERSION } from './config.js';
@@ -23,6 +23,8 @@ const MIN_PLAYERS = 3;
 const ROOM_TTL = 12 * 60 * 60 * 1000; // a sala do anfitrião é retomada por até 12h
 const HOST_KEY = 'impostor:anfitriao';
 const NAME_KEY = 'impostor:nome';
+const AGE_KEY = 'migue:idade'; // faixa de idade da primeira abertura (só no app): 'menos13' | '13a17' | '18mais'
+const ROOM_SEARCH_MS = 12_000; // convite sem resposta da sala depois disso: explica e oferece saída
 const meKey = (room) => `impostor:jogador:${room}`;
 
 // Só para testes locais: abra com ?broker=ws://127.0.0.1:9001
@@ -109,6 +111,7 @@ const money = createMonetize({
   native: () => isNative() && platform() === 'android',
   getConfig: () => S.config,
   track,
+  age: () => store.get(AGE_KEY),
 });
 
 const S = {
@@ -127,6 +130,8 @@ const S = {
   localView: 'setup', // num celular só: 'setup' (roda e opções) | 'game'
   localReady: false, //  a pessoa da vez já confirmou que está com o celular
   localPick: [], //      nomes marcados na votação de quem está com o celular
+  ageAsk: false, //      primeira abertura do app: pergunta a faixa de idade antes de tudo
+  searchSlow: false, //  convite aberto e a sala não respondeu em ROOM_SEARCH_MS
 };
 
 let net = null; //       transporte da sala (transport.js)
@@ -231,6 +236,8 @@ async function publishState() {
     host: { id: H.id, name: H.name, pub: H.kp.pub },
     players: H.players.map((p) => ({ id: p.id, name: p.name, on: p.id === H.id || p.on, c: p.c })),
     kicked: H.kicked,
+    // Sala grátis passou do limite e ainda não foi liberada: os convidados veem que é isso que falta.
+    ...(money.qrLocked(H.players.length) && (!r || r.phase === 'reveal') ? { limit: money.qrMax() } : {}),
     cat: H.settings.cat,
     level: levelOf(H.settings.level),
     hint: !!H.settings.hint && !similarOn(H),
@@ -317,8 +324,13 @@ async function hostOnMessage(kind, text) {
     }
     const name = cleanName(m.name) || 'Jogador';
     let p = H.players.find((x) => x.id === m.id);
+    const wasLocked = money.qrLocked(H.players.length);
     if (p) Object.assign(p, { name, pub: m.pub, on: true, cid: m.cid });
     else H.players.push((p = { id: m.id, name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
+    if (!wasLocked && money.qrLocked(H.players.length)) {
+      toast(`${name} entrou e a sala passou do limite grátis de ${money.qrMax()} pessoas.`);
+      buzz(40);
+    }
     H.names ??= {};
     H.names[m.id] = name;
     saveHost();
@@ -772,6 +784,14 @@ async function playerOpen() {
     onMessage: playerOnMessage,
     onStatus: setConn,
   });
+  // Sala encerrada, expirada ou anfitrião sem internet: sem isso a tela ficava em "Procurando a sala…" pra sempre.
+  S.searchSlow = false;
+  setTimeout(() => {
+    if (S.mode === 'player' && !S.view) {
+      S.searchSlow = true;
+      render();
+    }
+  }, ROOM_SEARCH_MS);
   render();
 }
 
@@ -1100,7 +1120,7 @@ function resetSession() {
   clearTimeout(retryTimer);
   Object.assign(S, {
     mode: 'home', hostView: 'lobby', conn: 'offline', host: null, invite: null,
-    me: null, view: null, card: null, hostOnline: true, invalid: false,
+    me: null, view: null, card: null, hostOnline: true, invalid: false, searchSlow: false,
   });
 }
 
@@ -1284,7 +1304,26 @@ function viewHome() {
         <button class="btn btn-ghost" type="button" data-act="local">Jogar num celular só</button>
       </section>
     </div>
-    <button class="link" type="button" data-act="rules">Como jogar</button>
+    <div class="home-links">
+      <button class="link" type="button" data-act="rules">Como jogar</button>
+      ${money.canBuy() && !money.isPremium() ? '<button class="link" type="button" data-act="complete">Migué Completo</button>' : ''}
+    </div>
+  </section>`;
+}
+
+// Primeira abertura do app: faixa de idade, sem nome e sem data de nascimento.
+function viewAge() {
+  return `
+  <section class="screen screen--msg screen--age">
+    <div class="paper tilt-l"><div class="slip slip--msg">
+      <span class="slip-big">Qual a sua idade?</span>
+      <span class="slip-small">É só pra mostrar anúncios certos pra sua idade. Fica só neste celular.</span>
+    </div></div>
+    <div class="actions">
+      <button class="btn btn-ghost" type="button" data-act="age" data-age="menos13">Menos de 13 anos</button>
+      <button class="btn btn-ghost" type="button" data-act="age" data-age="13a17">De 13 a 17 anos</button>
+      <button class="btn btn-ghost" type="button" data-act="age" data-age="18mais">18 anos ou mais</button>
+    </div>
   </section>`;
 }
 
@@ -1334,6 +1373,17 @@ function rosterSlip(players, myId, canKick) {
   return `<div class="paper"><ul class="slip slip--list" aria-label="Pessoas na roda">${items.join('')}</ul></div>`;
 }
 
+// Sala com QR no modo grátis: avisa o limite antes, e não só na hora de começar.
+function limitNote(n) {
+  if (!money.qrLimited()) return '';
+  const max = money.qrMax();
+  if (n <= max) return `<p class="muted note" data-limit>A sala grátis vai até ${max} pessoas.</p>`;
+  return `<div class="limit-box" data-limit role="status">
+      <p>Com ${n} pessoas, a sala passou do limite grátis de ${max}. Pra começar, libere a sala ou toque em <strong>tirar</strong> em alguém.</p>
+      <button class="btn btn-ghost btn-small" type="button" data-act="unlock">Liberar a sala</button>
+    </div>`;
+}
+
 function viewLobby() {
   const H = S.host;
   const n = H.players.length;
@@ -1381,6 +1431,7 @@ function viewLobby() {
     <section>
       <h2 class="section-title">Na roda <span class="count">${n}</span></h2>
       ${rosterSlip(H.players, H.id, true)}
+      ${limitNote(n)}
     </section>
     ${score ? `<section>
       <h2 class="section-title">Placar <span class="count">${score.rounds} ${score.rounds === 1 ? 'rodada' : 'rodadas'}</span></h2>
@@ -1410,7 +1461,7 @@ function viewLobby() {
         </div>
       </div>
       <label class="row">
-        <span><span class="row-title">Impostor com palavra parecida</span><span class="row-sub">Ele recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
+        <span><span class="row-title">Impostor com palavra parecida</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
         <input class="switch" type="checkbox" data-act="similar" ${similarOn(H) ? 'checked' : ''}>
       </label>
       ${similarOn(H) ? '' : `<label class="row">
@@ -1844,7 +1895,9 @@ function viewWait() {
   const midRound = (r?.phase === 'playing' || r?.phase === 'voting') && !r.participants.includes(S.me.id);
   const lead = midRound
     ? `${r.phase === 'voting' ? 'A rodada está na votação.' : 'A rodada já começou.'} Você entra na próxima.`
-    : `Você está na roda. Quando ${esc(v.host.name)} começar a rodada, sua palavra aparece aqui.`;
+    : v.limit
+      ? `Você está na roda. A sala grátis vai até ${v.limit} pessoas e agora tem ${v.players.length}. Esperando ${esc(v.host.name)} liberar a sala ou tirar alguém.`
+      : `Você está na roda. Quando ${esc(v.host.name)} começar a rodada, sua palavra aparece aqui.`;
   return `
   <section class="screen screen--wait">
     <header class="top"><h1 class="title">Sala de ${esc(v.host.name)}</h1>${menuButton()}</header>
@@ -1951,7 +2004,7 @@ function viewLocalSetup() {
         </div>
       </div>
       <label class="row">
-        <span><span class="row-title">Impostor com palavra parecida</span><span class="row-sub">Ele recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
+        <span><span class="row-title">Impostor com palavra parecida</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
         <input class="switch" type="checkbox" data-act="similar" ${s.similar ? 'checked' : ''}>
       </label>
       ${s.similar ? '' : `<label class="row">
@@ -2166,7 +2219,7 @@ function localScreen() {
   if (!r || S.localView === 'setup') return ['l-setup', viewLocalSetup()];
   const who = L.holder(r);
   if (r.phase === 'pass') {
-    if (!S.localReady) return [`l-pass-${r.n}-${r.at}`, localPass(r, who, 'pra ver a carta dela. Só ela pode olhar.', `${r.at} de ${r.participants.length} já viram a carta.`)];
+    if (!S.localReady) return [`l-pass-${r.n}-${r.at}`, localPass(r, who, `pra ver a carta. Só ${esc(G.names[who] ?? 'essa pessoa')} pode olhar.`, `${r.at} de ${r.participants.length} já viram a carta.`)];
     return [`l-card-${r.n}-${r.at}`, viewLocalCard(r, who)];
   }
   if (r.phase === 'playing') return [`l-play-${r.n}`, viewLocalPlaying(r)];
@@ -2185,6 +2238,11 @@ function localScreen() {
 function playerScreen() {
   const v = S.view;
   if (!S.me) return ['loading', viewMessage('Abrindo o convite…', '')];
+  if (!v && S.searchSlow) {
+    return S.conn === 'online'
+      ? ['notfound', viewMessage('Não achei essa sala', 'Ela pode ter sido encerrada, ou o celular de quem criou está sem internet ou com o jogo fechado. Peça pra mostrar o QR code de novo.', { act: 'retry', label: 'Tentar de novo' }, { act: 'leave', label: 'Ir pro início' })]
+      : ['notfound-off', viewMessage('Sem conexão', 'Não consegui chegar na sala. Confira a internet do seu celular e tente de novo.', { act: 'retry', label: 'Tentar de novo' }, { act: 'leave', label: 'Ir pro início' })];
+  }
   if (!S.me.joined) return ['join', viewJoin()];
   if (!v) return ['loading', viewMessage('Entrando na sala…', 'Conectando com o celular de quem criou a sala.')];
   if (v.closed) {
@@ -2205,6 +2263,7 @@ function playerScreen() {
 }
 
 function currentView() {
+  if (S.ageAsk) return ['age', viewAge()];
   if (S.invalid) {
     return ['invalid', viewMessage('Esse convite não abre', 'Peça pra quem criou a sala mostrar o QR code de novo.', { act: 'leave', label: 'Ir pro início' })];
   }
@@ -2361,6 +2420,36 @@ async function showRules() {
   else if (ret === 'restore') restoreComplete();
   else if (ret === 'adchoices') {
     if (!(await money.adChoices())) toast('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.');
+  } else if (ret === 'age') changeAge();
+}
+
+const AGE_LABEL = { menos13: 'menos de 13 anos', '13a17': 'de 13 a 17 anos', '18mais': '18 anos ou mais' };
+
+async function changeAge() {
+  const cur = store.get(AGE_KEY);
+  const ret = await sheet(`
+    <h2 class="sheet-title">Faixa de idade</h2>
+    <p>Usada só pra escolher anúncios certos pra sua idade.${AGE_LABEL[cur] ? ` Agora: ${AGE_LABEL[cur]}.` : ''}</p>
+    <div class="stack">
+      ${Object.entries(AGE_LABEL).map(([id, label]) => `<button class="btn btn-paper" type="button" data-ret="${id}">${label[0].toUpperCase()}${label.slice(1)}</button>`).join('')}
+      <button class="link link--paper" type="button" data-ret="close">Fechar</button>
+    </div>`);
+  if (AGE_LABEL[ret]) {
+    store.set(AGE_KEY, ret);
+    toast('Pronto, faixa de idade atualizada.');
+  }
+}
+
+// Migué Completo fora do "Como jogar": tela inicial e menu da sala.
+async function showComplete() {
+  const ret = await sheet(`
+    <h2 class="sheet-title">Migué Completo</h2>
+    ${completeBlock()}
+    <button class="link link--paper" type="button" data-ret="close">Fechar</button>`);
+  if (ret === 'buy') buyComplete();
+  else if (ret === 'restore') restoreComplete();
+  else if (ret === 'adchoices') {
+    if (!(await money.adChoices())) toast('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.');
   }
 }
 
@@ -2368,7 +2457,8 @@ async function showRules() {
 
 function completeBlock() {
   if (!money.available()) return '';
-  const choices = money.needsAdChoices() ? '<button class="link" type="button" data-ret="adchoices">Opções de anúncios</button>' : '';
+  const choices = `${money.needsAdChoices() ? '<button class="link" type="button" data-ret="adchoices">Opções de anúncios</button>' : ''}
+  <button class="link" type="button" data-ret="age">Mudar a faixa de idade</button>`;
   if (money.isPremium()) {
     return `<p data-complete><strong>Migué Completo:</strong> ativo neste celular. Sem anúncios e sala com QR code sem limite. Obrigado!</p>`;
   }
@@ -2415,6 +2505,7 @@ async function unlockQr(n) {
     return false;
   }
   if (ret === 'buy') return buyComplete();
+  toast('Pra começar sem liberar, toque em "tirar" em alguém da roda.');
   return false;
 }
 
@@ -2457,6 +2548,7 @@ async function showMenu() {
     <div class="stack">
       <button class="btn btn-paper" type="button" data-ret="score">Placar e prêmios</button>
       <button class="btn btn-paper" type="button" data-ret="rules">Como jogar</button>
+      ${money.canBuy() && !money.isPremium() ? '<button class="btn btn-paper" type="button" data-ret="complete">Migué Completo</button>' : ''}
       ${isHost
         ? `<button class="btn btn-paper" type="button" data-ret="share">Mandar convite por link</button>
            <button class="btn btn-danger" type="button" data-ret="end">Encerrar sala</button>`
@@ -2465,6 +2557,7 @@ async function showMenu() {
     </div>`);
   if (ret === 'rules') showRules();
   else if (ret === 'score') showScore();
+  else if (ret === 'complete') showComplete();
   else if (ret === 'share') shareInvite();
   else if (ret === 'end') {
     const ok = await sheet(`
@@ -2598,6 +2691,7 @@ app.addEventListener('submit', async (e) => {
   if (!name) {
     input?.focus();
     input?.classList.add('is-empty');
+    toast('Escreva seu nome pra entrar na roda.');
     return;
   }
   const button = form.querySelector('button[type=submit]');
@@ -2662,6 +2756,19 @@ app.addEventListener('click', async (e) => {
     case 'judge-pass': el.disabled = true; await passJudge(); break;
     case 'rejoin': await sendHello(true); break;
     case 'leave': await playerLeave(); break;
+    case 'retry': location.reload(); break;
+    case 'unlock': {
+      el.disabled = true;
+      if (S.host && money.qrLocked(S.host.players.length) && (await unlockQr(S.host.players.length))) await publishState();
+      render();
+      break;
+    }
+    case 'complete': showComplete(); break;
+    case 'age':
+      store.set(AGE_KEY, el.dataset.age);
+      S.ageAsk = false;
+      ageDone();
+      break;
     default: break;
   }
 });
@@ -2771,7 +2878,19 @@ function trackEnd(mode, r) {
   } catch { /* rodada antiga sem os campos */ }
 }
 
+// A faixa de idade vem antes de tudo no app: os anúncios só começam depois da resposta.
+let ageDone;
+const ageAnswered = new Promise((resolve) => { ageDone = resolve; });
+
+async function askAge() {
+  if (!(isNative() && platform() === 'android') || store.get(AGE_KEY)) return ageDone();
+  S.ageAsk = true;
+  render();
+  await ageAnswered;
+}
+
 async function boot() {
+  await askAge();
   track('app_open', {});
   // No app, um convite que abriu o app chega como link: vira o # da página, como no site.
   if (isNative() && !location.hash) {
@@ -2836,4 +2955,22 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !isNative(
 // Depois da primeira tela: loja e consentimento de anúncios (só no app).
 // Não espera a sala conectar: sem internet, o consentimento fica pra quando o vídeo for pedido.
 boot();
-setTimeout(() => { money.start().catch(() => {}); }, 800);
+ageAnswered.then(() => setTimeout(() => { money.start().catch(() => {}); }, 800));
+
+// Botão voltar do Android: fecha a folha aberta ou abre as opções, em vez de fechar o app no meio da partida.
+onBackButton(() => {
+  if (dlg.open) {
+    dlg.dispatchEvent(new Event('cancel', { cancelable: true }));
+    return;
+  }
+  if (S.ageAsk) return;
+  if (S.mode === 'home' && !S.invalid) return exitApp();
+  if (S.mode === 'player' && !S.me?.joined) return playerLeave(false);
+  if (S.mode === 'host' && S.hostView === 'round') {
+    S.hostView = 'lobby';
+    render();
+    return;
+  }
+  if (S.mode === 'local' && S.localView === 'setup' && !S.local?.round) return localExit(false);
+  showMenu();
+});

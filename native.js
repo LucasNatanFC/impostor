@@ -90,3 +90,13 @@ export function platform() {
   const p = isNative() ? cap().getPlatform?.() : 'web';
   return p === 'android' || p === 'ios' ? p : 'web';
 }
+
+// Botão voltar do Android. Com um ouvinte ligado, o Capacitor deixa de fechar o app sozinho,
+// então quem chama decide: fechar uma folha, abrir as opções ou sair (exitApp).
+export function onBackButton(cb) {
+  plugin('App')?.addListener?.('backButton', () => cb());
+}
+
+export function exitApp() {
+  plugin('App')?.exitApp?.();
+}

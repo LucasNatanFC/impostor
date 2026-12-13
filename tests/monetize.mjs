@@ -1,7 +1,7 @@
 // Anúncios e compra única (monetize.js) com plugins falsos do AdMob e da RevenueCat, sem rede.
 //   node tests/monetize.mjs
 import assert from 'node:assert/strict';
-import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText } from '../monetize.js';
+import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText, adAudience } from '../monetize.js';
 
 let checks = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); checks += 1; };
@@ -229,6 +229,28 @@ const SETTINGS = (key = 'goog_teste') => ({
   const naoPede = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true, privacyOptionsRequirementStatus: 'NOT_REQUIRED' } }) }), getConfig: () => CFG, storage: mem(), settings: SETTINGS('') });
   await naoPede.start();
   ok(!naoPede.needsAdChoices(), 'Brasil: sem o botão');
+}
+
+{
+  // Faixa de idade (ECA Digital): menor ou sem resposta recebe só anúncio não personalizado e marcado.
+  eq(adAudience(null), { npa: true, tagForUnderAgeOfConsent: true, tagForChildDirectedTreatment: false, maxAdContentRating: 'Teen' }, 'sem resposta conta como menor');
+  eq(adAudience('13a17').npa, true, '13 a 17: não personalizado');
+  eq(adAudience('menos13'), { npa: true, tagForUnderAgeOfConsent: true, tagForChildDirectedTreatment: true, maxAdContentRating: 'General' }, 'menos de 13: público infantil');
+  eq(adAudience('18mais'), { npa: false, tagForUnderAgeOfConsent: false, tagForChildDirectedTreatment: false, maxAdContentRating: undefined }, 'adulto: sem marcação');
+  for (const [age, npa, under] of [['13a17', true, true], ['18mais', false, false], [null, true, true]]) {
+    const seen = { consent: null, init: null, prep: [] };
+    const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+    const rc = ad.requestConsentInfo; ad.requestConsentInfo = async (o) => { seen.consent = o; return rc(o); };
+    const ini = ad.initialize; ad.initialize = async (o) => { seen.init = o; return ini(o); };
+    const pi = ad.prepareInterstitial; ad.prepareInterstitial = async (o) => { seen.prep.push(o); return pi(o); };
+    const pr = ad.prepareRewardVideoAd; ad.prepareRewardVideoAd = async (o) => { seen.prep.push(o); return pr(o); };
+    const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(''), age: () => age });
+    await m.start();
+    await m.watchForQr();
+    eq(seen.consent?.tagForUnderAgeOfConsent, under, `consentimento marca menor (${age})`);
+    eq(seen.init?.tagForUnderAgeOfConsent, under, `AdMob iniciado com a marcação de menor (${age})`);
+    ok(seen.prep.length >= 2 && seen.prep.every((o) => o.npa === npa), `todo pedido de anúncio com npa=${npa} (${age})`);
+  }
 }
 
 console.log(`monetize: ${checks} checagens. Tudo certo.`);
