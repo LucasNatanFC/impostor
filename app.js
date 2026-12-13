@@ -372,6 +372,16 @@ async function hostOnMessage(kind, text) {
       saveHost();
       schedulePublish();
       render();
+      // Quem cai no meio da rodada: depois de uns segundos sem voltar, o anfitrião fica sabendo
+      // e sabe como trazer a pessoa de volta (convite + tocar no nome).
+      const id = p.id;
+      setTimeout(() => {
+        const q = S.host?.players.find((x) => x.id === id);
+        const r = S.host?.round;
+        if (q && !q.on && r && r.phase !== 'reveal' && r.participants.includes(id)) {
+          toast(`${q.name} caiu da rodada. Pra voltar, é só abrir o convite de novo e tocar no nome.`);
+        }
+      }, 10_000);
     }
   } else if (m.t === 'bye') {
     removePlayer(m.id, false);
@@ -1633,7 +1643,14 @@ function viewVote(isHost) {
          <span class="slip-small" data-judge-novote>Nesta rodada você não vota. Só acompanha.</span>
        </div></div>
        <p class="muted" data-progress>${progress}</p>`
-    : `<div class="paper"><div class="slip slip--vote">
+    : `<div class="stack-tight">
+         <p class="first" data-myvote>${mine.length
+           ? `Seu voto: ${esc(joinNames(mine.map((id) => nameIn(players, id))))}.`
+           : multi ? `Circule até ${limit} nomes.` : 'Toque em quem você acha que é o impostor.'}</p>
+         <p class="muted" data-progress>${!mine.length ? '' : !multi ? 'Dá pra mudar até a revelação. '
+           : full ? 'Pra trocar, toque num nome circulado. ' : `Dá pra circular mais ${limit - mine.length}. `}${progress}</p>
+       </div>
+       <div class="paper"><div class="slip slip--vote">
          <p class="vote-q" id="vote-q">${multi ? 'Quem são os impostores?' : 'Quem é o impostor?'}</p>
          <ul class="vote-list" role="${multi ? 'group' : 'radiogroup'}" aria-labelledby="vote-q">
            ${options.map((id) => {
@@ -1642,14 +1659,7 @@ function viewVote(isHost) {
              return `<li><button type="button" class="vote-opt${pcClass(players, id)}"${pcOf(players, id)} role="${multi ? 'checkbox' : 'radio'}" aria-checked="${on}"${off ? ' aria-disabled="true"' : ''} data-act="vote" data-id="${esc(id)}"><span class="nm">${esc(nameIn(players, id))}</span></button></li>`;
            }).join('')}
          </ul>
-       </div></div>
-       <div class="stack-tight">
-         <p class="first" data-myvote>${mine.length
-           ? `Seu voto: ${esc(joinNames(mine.map((id) => nameIn(players, id))))}.`
-           : multi ? `Circule até ${limit} nomes.` : 'Toque em quem você acha que é o impostor.'}</p>
-         <p class="muted" data-progress>${!mine.length ? '' : !multi ? 'Dá pra mudar até a revelação. '
-           : full ? 'Pra trocar, toque num nome circulado. ' : `Dá pra circular mais ${limit - mine.length}. `}${progress}</p>
-       </div>`;
+       </div></div>`;
 
   return `
   <section class="screen screen--vote" data-round="${r.n}">
@@ -2429,7 +2439,7 @@ const privacyUrl = () => new URL('privacidade.html', siteBase().replace(/[?#].*$
 async function showRules() {
   const on = metrics.isOn();
   const ret = await sheet(`${RULES}
-  <p><strong>Privacidade:</strong> o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras. <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">Política de privacidade</a></p>
+  <p><strong>Privacidade:</strong> o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras. <a class="tap-link" href="${esc(privacyUrl())}" target="_blank" rel="noopener">Política de privacidade</a></p>
   <button class="link" type="button" data-ret="stats">${on ? 'Não enviar estatísticas de uso' : 'Voltar a enviar estatísticas de uso'}</button>
   ${completeBlock()}
   <button class="btn btn-primary" type="button" data-ret="ok">Entendi</button>`);

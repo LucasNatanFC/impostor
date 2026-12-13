@@ -705,8 +705,13 @@ button {
 
 .x {
   align-self: center;
-  margin: 0.35rem -0.4rem 0 0;
-  padding: 0.7rem 0.4rem; /* alvo de toque maior que o texto */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px; /* alvo de toque de 44px, maior que a linha da lista */
+  margin: 0.35rem -0.6rem -0.25rem 0;
+  padding: 0 0.4rem;
   border: 0;
   background: none;
   color: var(--red);
@@ -1586,4 +1591,10 @@ button {
 
 .seats .row-sub {
   margin: 0 0 0.6rem;
+}
+
+/* links de texto pequenos com alvo de toque de 44px (sem mudar o tamanho da letra) */
+.tap-link {
+  display: inline-block;
+  padding-block: 0.7rem;
 }
