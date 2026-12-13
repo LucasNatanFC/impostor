@@ -11,3 +11,6 @@ capacitor-cordova-ios-plugins
 # Generated Config files
 App/App/capacitor.config.json
 App/App/config.xml
+
+# Atalho que o "npx cap sync ios" recria; apontava para node_modules e quebrava o GitHub Pages
+App/CapApp-SPM/symlinks
