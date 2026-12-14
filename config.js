@@ -11,10 +11,10 @@ export const SUPABASE = {
 };
 
 // Endereço público do jogo, usado nos convites feitos dentro do app (lá a página
-// roda em localhost). Provisório: muda quando o site for para a organização
-// jubartgames ou para um domínio próprio. Troque aqui, no AndroidManifest.xml e
-// nos arquivos de well-known/ (veja README, "App nativo").
-export const SITE_URL = 'https://lucasnatanfc.github.io/impostor/';
+// roda em localhost). GitHub Pages da organização jubartgames; muda de novo quando
+// o site for para um domínio próprio. Troque aqui, no AndroidManifest.xml e nos
+// arquivos de well-known/ (veja README, "App nativo").
+export const SITE_URL = 'https://jubartgames.github.io/migue_impostor/';
 
 // Página do Migué na Google Play. O site do convite mostra o link só a convidados
 // no navegador do Android (o app ainda não tem versão de iPhone). Só funciona para
