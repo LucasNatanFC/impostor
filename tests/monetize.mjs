@@ -480,6 +480,26 @@ const SETTINGS = (key = 'goog_teste') => ({
   let badCalls = 0;
   for (let i = 0; i < 6; i += 1) await m2.beforeRound('qr', { onShow: () => { badCalls += 1; } });
   eq(badCalls, 0, 'sem anúncio pra mostrar (sem estoque): a roda não entra em intervalo');
+
+  // Com eventos do plugin: avisa só quando o anúncio abriu; falha por evento não avisa.
+  const ev = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true }, events: true });
+  let evFail = false;
+  ev.showInterstitial = async () => {
+    setTimeout(() => {
+      if (evFail) ev.fire('interstitialAdFailedToShow');
+      else { ev.fire('interstitialAdShowed'); ev.fire('interstitialAdDismissed'); }
+    }, 5);
+  };
+  const m3 = createMonetize({ native: () => true, plugins: () => ({ AdMob: ev }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m3.start();
+  let evCalls = 0;
+  let evShown = 0;
+  for (let i = 0; i < 6; i += 1) if (await m3.beforeRound('qr', { onShow: () => { evCalls += 1; } })) evShown += 1;
+  ok(evShown >= 1 && evCalls === evShown, 'anúncio aberto pelo evento: avisa a roda uma vez por anúncio');
+  evFail = true;
+  const before = evCalls;
+  for (let i = 0; i < 6; i += 1) await m3.beforeRound('qr', { onShow: () => { evCalls += 1; } });
+  eq(evCalls, before, 'anúncio que falhou ao abrir (evento): a roda não entra em intervalo');
 }
 
 // Idade trocada pra mais restrita enquanto o AdMob inicializa: anúncios pausados até reabrir.
@@ -524,8 +544,12 @@ const SETTINGS = (key = 'goog_teste') => ({
   const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } }), Purchases: p }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
   await m.start();
   paid = true;
+  let asks = 0;
+  const g2 = p.getCustomerInfo;
+  p.getCustomerInfo = async () => { asks += 1; return g2(); };
   const both = await Promise.all([m.refresh(), m.refresh()]);
-  eq(both.filter(Boolean).length <= 2 && both[0] === both[1], true, 'as duas chamadas recebem a mesma resposta');
+  eq(both, [true, true], 'as duas chamadas recebem a mesma resposta');
+  eq(asks, 1, 'a loja é consultada uma vez só');
   eq(m.isPremium(), true, 'Completo ativo');
 }
 

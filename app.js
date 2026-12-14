@@ -441,8 +441,8 @@ async function hostHello(m) {
   }
   // Celular antigo de quem voltou por outro: só entra de novo (como pessoa nova) se pedir.
   if (H.moved?.includes(m.id)) {
-    // Pedir pra entrar de novo ou escolher um lugar vago é pedido explícito; o hello automático, não.
-    if (!m.rejoin && typeof m.seat !== 'string') return schedulePublish();
+    // Pedir pra entrar de novo ou escolher um lugar vago (ainda vago) é pedido explícito; o hello automático, não.
+    if (!m.rejoin && !(typeof m.seat === 'string' && seatFor(m.seat))) return schedulePublish();
     H.moved = H.moved.filter((x) => x !== m.id);
   }
   const name = cleanName(m.name) || 'Jogador';
@@ -666,7 +666,16 @@ async function finishChoosing(word, hint, impWord) {
   render();
 }
 
+// Uma rodada começando por vez: no intervalo de anúncio a tela do anfitrião volta antes da rodada
+// começar, e um segundo toque em Começar não pode sortear outra rodada por cima.
+let roundStarting = false;
 async function startRound() {
+  if (roundStarting) return;
+  roundStarting = true;
+  try { await startRoundNow(); } finally { roundStarting = false; }
+}
+
+async function startRoundNow() {
   const H = S.host;
   if (!H || H.players.length < minPlayers(H)) return;
   if (!freeCheck(H.settings, (k, v) => { H.settings[k] = v; saveHost(); schedulePublish(); })) return render();
@@ -678,19 +687,20 @@ async function startRound() {
   try {
     adShown = await money.beforeRound('qr', {
       onShow: async () => {
-        if (!S.host) return;
-        S.host.brk = (S.host.round?.n ?? 0) + 1;
+        if (S.host !== H) return;
+        H.brk = (H.round?.n ?? 0) + 1;
         brkAt = Date.now();
         await publishState();
       },
     });
   } finally {
     if (brkAt) await sleep(Math.max(0, BREAK_MIN_MS - (Date.now() - brkAt)));
-    if (S.host?.brk) {
-      delete S.host.brk;
-      schedulePublish();
+    if (H.brk) {
+      delete H.brk;
+      if (S.host === H) schedulePublish();
     }
   }
+  if (S.host !== H) return render();
   if (adShown && money.takeNudge()) await nudgeOffer();
   if (!S.host || S.host.players.length < minPlayers(S.host)) return render();
   track('round_start', roundProps('qr', H.players.length, H.settings));

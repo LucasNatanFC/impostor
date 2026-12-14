@@ -170,6 +170,7 @@ function stricterAudience(now, base) {
 // Eventos do plugin AdMob 9 (show* resolve quando o anúncio abre, não quando fecha).
 const BANNER_SIZE_EVENT = 'bannerAdSizeChanged';
 const BANNER_IMPRESSION_EVENT = 'bannerAdImpression';
+const SHOWED_EVENT = 'interstitialAdShowed';
 const EV = {
   interstitial: ['interstitialAdDismissed', 'interstitialAdFailedToShow'],
   reward: ['onRewardedVideoAdDismissed', 'onRewardedVideoAdFailedToShow'],
@@ -327,9 +328,21 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     const due = guest && atBreak ? !premium && played >= skip : shouldShowInterstitial(roundsStarted, getConfig(), premium);
     if (!a || !adsReady || adsPaused || !due) return false;
     const w = await closeWatcher(a, EV.interstitial, CLOSE_TIMEOUT_MS.interstitial);
+    // onShow vai no evento de anúncio aberto (o show do plugin volta antes de abrir e uma falha
+    // chega por evento). Sem eventos, vai quando o show volta. Nunca espera o onShow terminar.
+    let opened = false;
+    const fire = () => {
+      if (opened || !onShow) return;
+      opened = true;
+      Promise.resolve().then(onShow).catch(() => { /* avisar a roda não pode travar o anúncio */ });
+    };
+    let showed = null;
+    if (onShow && typeof a.addListener === 'function') {
+      try { showed = await a.addListener(SHOWED_EVENT, fire); } catch { /* segue sem o evento */ }
+    }
     try {
       await a.showInterstitial();
-      if (onShow) { try { await onShow(); } catch { /* avisar a roda não pode travar o anúncio */ } }
+      if (!showed) fire();
       if (!guest) interstitialsShown += 1;
       track('ad_interstitial', { mode, round: roundsStarted });
       await w.closed;
@@ -338,6 +351,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       return false;
     } finally {
       w.stop();
+      try { showed?.remove?.(); } catch { /* ok */ }
       a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
     }
   }
@@ -431,16 +445,19 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   function refresh() {
     const s = store();
     if (!s || !storeReady || premium || storeBusy) return Promise.resolve(false);
-    refreshing ??= (async () => {
+    if (refreshing) return refreshing;
+    const p = (async () => {
       try {
         const { customerInfo } = await s.getCustomerInfo();
         if (premium || storeBusy || !setPremium(customerInfo)) return false;
         track('purchase_confirmed', {});
         removeBanner();
         return true;
-      } catch { return false; } finally { refreshing = null; }
+      } catch { return false; }
     })();
-    return refreshing;
+    refreshing = p;
+    p.finally(() => { if (refreshing === p) refreshing = null; });
+    return p;
   }
 
   // Opções de anúncio (exigência do formulário de consentimento do Google).
