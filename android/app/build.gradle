@@ -9,6 +9,8 @@ def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
     namespace = "com.jubart.impostor"
+    // O pacote da loja passa -PndkVersion (o NDK já instalado no CI) para tirar os símbolos das .so.
+    if (project.findProperty('ndkVersion')) ndkVersion = project.findProperty('ndkVersion') as String
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.jubart.impostor"

@@ -134,7 +134,11 @@ jobs:
           MIGUE_UPLOAD_PASSWORD: ${{ secrets.CHAVE_LOJA_SENHA }}
           CODIGO: ${{ steps.versao.outputs.codigo }}
           NOME: ${{ steps.versao.outputs.nome }}
-        run: ./gradlew bundleRelease --no-daemon "-PversionCode=$CODIGO" "-PversionName=$NOME"
+        run: |
+          NDK=$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)
+          test -n "$NDK" || { echo "::error::Não achei o NDK no CI (precisa dele para os símbolos nativos)."; exit 1; }
+          echo "NDK: $NDK"
+          ./gradlew bundleRelease --no-daemon "-PversionCode=$CODIGO" "-PversionName=$NOME" "-PndkVersion=$NDK"
       - name: Conferir o pacote
         run: |
           aab=android/app/build/outputs/bundle/release/app-release.aab
