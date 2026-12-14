@@ -71,4 +71,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Segura o processador por até 10 min quando a tela apaga no meio da sala (SalaAcordadaPlugin). Não pede nada ao usuário. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Compra do Migué Completo pela Google Play (RevenueCat). A biblioteca de faturamento já traz
+         esta permissão; fica escrita aqui pra Play Console liberar os produtos no app desde o 1º envio. -->
+    <uses-permission android:name="com.android.vending.BILLING" />
 </manifest>

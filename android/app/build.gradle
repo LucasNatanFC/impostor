@@ -13,8 +13,10 @@ android {
     defaultConfig {
         applicationId "com.jubart.impostor"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // O pacote da loja passa -PversionCode (número da execução do CI, sobe a cada envio)
+        // e -PversionName. Sem eles (APK de teste), fica 1 / 1.0.
+        versionCode((project.findProperty('versionCode') ?: '1') as int)
+        versionName((project.findProperty('versionName') ?: '1.0') as String)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,10 +24,27 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Chave de envio (upload key) da Play: só existe no CI do pacote da loja (pacote-loja.yml),
+    // que a decifra num arquivo temporário. Nada de chave ou senha no repositório.
+    def uploadStore = System.getenv('MIGUE_UPLOAD_STORE')
+    signingConfigs {
+        if (uploadStore) {
+            upload {
+                storeFile file(uploadStore)
+                storeType 'PKCS12'
+                storePassword System.getenv('MIGUE_UPLOAD_PASSWORD')
+                keyAlias 'upload'
+                keyPassword System.getenv('MIGUE_UPLOAD_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
+            // Sem encolher o código (R8) na primeira versão: o pacote da loja roda o mesmo código
+            // que os APKs de teste, sem risco de o R8 tirar algo que um plugin usa por reflexão.
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (uploadStore) signingConfig signingConfigs.upload
         }
     }
 }
