@@ -9,8 +9,6 @@ def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
     namespace = "com.jubart.impostor"
-    // O pacote da loja passa -PndkVersion (o NDK já instalado no CI) para tirar os símbolos das .so.
-    if (project.findProperty('ndkVersion')) ndkVersion = project.findProperty('ndkVersion') as String
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.jubart.impostor"
@@ -45,9 +43,6 @@ android {
             // Sem encolher o código (R8) na primeira versão: o pacote da loja roda o mesmo código
             // que os APKs de teste, sem risco de o R8 tirar algo que um plugin usa por reflexão.
             minifyEnabled false
-            // Símbolos de depuração das bibliotecas nativas (.so do AdMob e do AndroidX) dentro do .aab:
-            // a Play lê de lá e mostra as falhas nativas com nome de função. Sem R8 não há mapping.txt.
-            ndk { debugSymbolLevel 'SYMBOL_TABLE' }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (uploadStore) signingConfig signingConfigs.upload
         }
