@@ -58,6 +58,7 @@ check(got === null, 'link de outro site é ignorado');
 
 console.log('Filtro de convite');
 check(inviteHash(`${SITE_URL}`) === null, 'site sem # não é convite');
+check(inviteHash(`${SITE_URL.replace(/\/$/, '')}#r=semBarra1&k=${'c'.repeat(22)}`) !== null, 'convite sem a barra final ainda abre a sala');
 check(inviteHash(`${site.origin}/outra-coisa/#r=1`) === null || site.pathname === '/', 'outro caminho do mesmo domínio não é convite');
 check(inviteHash('não é url') === null, 'texto qualquer não quebra');
 
