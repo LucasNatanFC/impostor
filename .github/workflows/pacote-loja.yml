@@ -149,21 +149,25 @@ jobs:
           echo "Permissões do pacote:"
           grep -ho 'uses-permission[^>]*android:name="[^"]*"' $manifestos | sed 's/.*android:name=//' | sort -u
           grep -q 'com.android.vending.BILLING' $manifestos || { echo "::error::Falta a permissão de faturamento."; exit 1; }
+          # Símbolos nativos dentro do .aab (a Play lê de lá) e também num .zip à parte, para envio manual.
+          unzip -l "$aab" | grep -q 'BUNDLE-METADATA/com.android.tools.build.debugsymbols/' || { echo "::error::O .aab saiu sem os símbolos de depuração nativos."; exit 1; }
           mkdir -p saida
           cp "$aab" "saida/migue-loja-${{ steps.versao.outputs.nome }}-codigo-${{ steps.versao.outputs.codigo }}.aab"
+          simbolos=android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          if [ -f "$simbolos" ]; then cp "$simbolos" "saida/simbolos-nativos-codigo-${{ steps.versao.outputs.codigo }}.zip"; fi
       - name: Apagar a chave aberta
         if: always()
         run: rm -f "$RUNNER_TEMP/upload.p12"
       - uses: actions/upload-artifact@v4
         with:
           name: migue-loja-${{ steps.versao.outputs.codigo }}
-          path: saida/*.aab
+          path: saida/*
           retention-days: 30
       - name: Rascunho de versão com o .aab (só quem tem acesso ao repositório vê)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "loja-${{ github.run_number }}" saida/*.aab \
+          gh release create "loja-${{ github.run_number }}" saida/* \
             --target "$(git rev-parse HEAD)" --draft \
             --title "Pacote da loja ${{ github.run_number }} (versão ${{ steps.versao.outputs.nome }})" \
-            --notes "Pacote .aab assinado com a chave de envio, para a Play Console (teste interno ou fechado). Versão ${{ steps.versao.outputs.nome }}, código ${{ github.run_number }}. Anúncios reais do AdMob, compra pela RevenueCat, Firebase ligado. Rascunho: não publica nada."
+            --notes "Pacote .aab assinado com a chave de envio, para a Play Console (teste interno ou fechado). Versão ${{ steps.versao.outputs.nome }}, código ${{ github.run_number }}. Anúncios reais do AdMob, compra pela RevenueCat, Firebase ligado. Os símbolos de depuração nativos já vão dentro do .aab; o .zip é só para envio manual, se a Play pedir. Rascunho: não publica nada."
