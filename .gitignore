@@ -10,3 +10,7 @@ www/
 keystore.properties
 .env
 tools/__pycache__/
+
+# Configuração do Firebase: vem do segredo GOOGLE_SERVICES_JSON no CI, nunca no repositório público.
+google-services.json
+GoogleService-Info.plist

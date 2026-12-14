@@ -55,6 +55,21 @@ jobs:
         run: |
           npm run www
           npx cap sync android
+      - name: Configuração do Firebase (segredo GOOGLE_SERVICES_JSON)
+        # O google-services.json não fica no repositório público: vem de um segredo do GitHub.
+        # Sem o segredo, o APK sai sem Firebase e o resto funciona igual.
+        id: firebase
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            node -e "const j=JSON.parse(require('fs').readFileSync('android/app/google-services.json','utf8')); if(!(j.client||[]).some(c=>c?.client_info?.android_client_info?.package_name==='com.jubart.impostor')){console.error('O segredo GOOGLE_SERVICES_JSON não é do app com.jubart.impostor.');process.exit(1)}"
+            echo "status=com Crashlytics e Analytics do Firebase" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Sem o segredo GOOGLE_SERVICES_JSON: este APK sai sem Firebase."
+            echo "status=sem Firebase (falta o segredo GOOGLE_SERVICES_JSON)" >> "$GITHUB_OUTPUT"
+          fi
       - name: Compilar
         # O Gradle baixa sozinho a plataforma Android que faltar (as licenças já vêm aceitas no GitHub).
         working-directory: android
@@ -75,4 +90,4 @@ jobs:
           gh release create "apk-teste-${{ github.run_number }}" saida/*.apk \
             --target "${{ github.sha }}" --prerelease \
             --title "APK de teste ${{ github.run_number }}" \
-            --notes "Versão de teste para instalar direto no Android (branch ${{ github.ref_name }}). Não é a versão da loja. Na branch monetizacao, só anúncios de teste do Google; a compra só funciona quando a chave da RevenueCat e o produto da Play existirem."
+            --notes "Versão de teste para instalar direto no Android (branch ${{ github.ref_name }}, ${{ steps.firebase.outputs.status }}). Não é a versão da loja. Na branch monetizacao, só anúncios de teste do Google; a compra só funciona quando a chave da RevenueCat e o produto da Play existirem."

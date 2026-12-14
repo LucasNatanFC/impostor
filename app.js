@@ -17,6 +17,7 @@ import * as L from './local.js';
 import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp, holdRoom } from './native.js';
 import { createMetrics } from './metrics.js';
 import { createMonetize, freeTier, createGuestAdTracker } from './monetize.js';
+import { createFirebase } from './firebase.js';
 import { SUPABASE, APP_VERSION, PLAY_URL } from './config.js';
 
 const MIN_PLAYERS = 3;
@@ -108,6 +109,14 @@ const metrics = createMetrics({
   version: APP_VERSION,
 });
 const track = (event, props) => { try { metrics.track(event, props); } catch { /* nunca trava o jogo */ } };
+
+// Firebase (Crashlytics e Analytics): só no app Android. Erros de JavaScript viram relatório "não fatal".
+const firebase = createFirebase({
+  plugins: () => globalThis.Capacitor?.Plugins || {},
+  native: () => isNative() && platform() === 'android',
+});
+firebase.watchErrors();
+const syncFirebase = () => { try { firebase.sync({ age: store.get(AGE_KEY), statsOn: metrics.isOn() }); } catch { /* nunca trava o jogo */ } };
 
 // Anúncios e compra única: só no app nativo (no site e nos testes não faz nada).
 const money = createMonetize({
@@ -2654,12 +2663,13 @@ async function showRules() {
   const on = metrics.isOn();
   if (money.available() && !money.isPremium() && money.canBuy()) track('offer_view', { from: 'rules', promo: money.offer().promo });
   const ret = await sheet(`${RULES}
-  <p><strong>Privacidade:</strong> o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras. <a class="tap-link" href="${esc(privacyUrl())}" target="_blank" rel="noopener">Política de privacidade</a></p>
+  <p><strong>Privacidade:</strong> o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras, e manda um relatório quando o app dá erro. <a class="tap-link" href="${esc(privacyUrl())}" target="_blank" rel="noopener">Política de privacidade</a></p>
   <button class="link" type="button" data-ret="stats">${on ? 'Não enviar estatísticas de uso' : 'Voltar a enviar estatísticas de uso'}</button>
   ${completeBlock()}
   <button class="btn btn-primary" type="button" data-ret="ok">Entendi</button>`);
   if (ret === 'stats') {
     metrics.setEnabled(!on);
+    syncFirebase();
     toast(on ? 'Pronto, o jogo não envia mais estatísticas de uso.' : 'Pronto, as estatísticas de uso voltaram.');
   } else if (ret?.startsWith('buy')) buyComplete('rules', ret);
   else if (ret === 'restore') restoreComplete();
@@ -2674,13 +2684,14 @@ async function changeAge() {
   const cur = store.get(AGE_KEY);
   const ret = await sheet(`
     <h2 class="sheet-title">Faixa de idade</h2>
-    <p>Usada só pra escolher anúncios certos pra sua idade.${AGE_LABEL[cur] ? ` Agora: ${AGE_LABEL[cur]}.` : ''}</p>
+    <p>Usada só pra escolher anúncios e estatísticas certos pra sua idade.${AGE_LABEL[cur] ? ` Agora: ${AGE_LABEL[cur]}.` : ''}</p>
     <div class="stack">
       ${Object.entries(AGE_LABEL).map(([id, label]) => `<button class="btn btn-paper" type="button" data-ret="${id}">${label[0].toUpperCase()}${label.slice(1)}</button>`).join('')}
       <button class="link link--paper" type="button" data-ret="close">Fechar</button>
     </div>`);
   if (AGE_LABEL[ret]) {
     store.set(AGE_KEY, ret);
+    syncFirebase();
     toast(money.ageChanged()
       ? 'Pronto, faixa de idade atualizada. Os anúncios voltam quando você abrir o jogo de novo.'
       : 'Pronto, faixa de idade atualizada.');
@@ -3218,6 +3229,7 @@ async function askAge() {
 
 async function boot() {
   await askAge();
+  syncFirebase();
   track('app_open', {});
   // No app, um convite que abriu o app chega como link: vira o # da página, como no site.
   if (isNative() && !location.hash) {
