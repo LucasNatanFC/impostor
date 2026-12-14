@@ -1626,7 +1626,8 @@ button {
 }
 
 /* Celular baixo (320x568, 360x640): o leque encolhe pra "Criar sala" aparecer sem rolar. */
-@media (max-height: 700px) {
+/* Telas baixas (360x740, 360x640): o botão Criar sala precisa aparecer sem rolar. */
+@media (max-height: 800px) {
   .hero {
     gap: 0.6rem;
     padding-block: 0.25rem 0.75rem;
@@ -1646,6 +1647,30 @@ button {
 
   .tagline {
     font-size: 1.25rem;
+  }
+}
+
+/* Telas bem baixas (360x640, 320x568): as cartas de enfeite saem e a marca encolhe mais. */
+@media (max-height: 680px) {
+  .hero {
+    gap: 0.35rem;
+    padding-block: 0 0.5rem;
+  }
+
+  .deck {
+    display: none;
+  }
+
+  .brand-e {
+    height: 3.75rem;
+  }
+
+  .logo {
+    font-size: 2.4rem;
+  }
+
+  .tagline {
+    font-size: 1.1rem;
   }
 }
 

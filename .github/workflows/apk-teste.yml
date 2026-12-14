@@ -1,12 +1,12 @@
 # APK de teste do Impostor para instalar direto no Android (fora da Play Store).
-# Roda a cada push nas branches apk-teste e monetizacao (esta com anúncios de teste do Google). Não publica nada na loja.
+# Roda a cada push nas branches apk-teste, monetizacao e qa-apk15 (com anúncios de teste do Google). Não publica nada na loja.
 # O APK é de depuração (debug): assinado com uma chave temporária do próprio GitHub,
 # nenhuma chave ou senha fica no repositório.
 name: APK de teste
 
 on:
   push:
-    branches: [apk-teste, monetizacao]
+    branches: [apk-teste, monetizacao, qa-apk15]
 
 permissions:
   contents: read

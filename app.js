@@ -164,7 +164,6 @@ const shared = new Map(); // anfitrião: id do jogador -> { pub, key }
 let hostKey = null; //   jogador: chave compartilhada com o anfitrião
 let hostPubSeen = null;
 const guestAds = createGuestAdTracker();
-const GUEST_AD_DELAY_MS = 6000; // o resultado fica na tela antes do anúncio
 let pendingCard = null;
 let lastHello = 0;
 const cid = randomId(6); // id desta aba (separa avisos de queda antigos dos novos)
@@ -262,9 +261,13 @@ async function publishState() {
     host: { id: H.id, name: H.name, pub: H.kp.pub },
     players: H.players.map((p) => ({ id: p.id, name: p.name, on: p.id === H.id || p.on, c: p.c })),
     kicked: H.kicked,
+    ...(H.moved?.length ? { moved: H.moved } : {}),
     // Anfitrião no app sem o Completo: quem entra pelo app também vê anúncio.
     // Com o Completo (ou anfitrião no navegador) a sala fica sem anúncio pra todos.
     ...(money.available() && !money.isPremium() ? { ads: true } : {}),
+    // Intervalo de anúncio do anfitrião antes da rodada brk: os convidados do app veem o deles agora,
+    // com a sala parada, e não por cima da rodada seguinte.
+    ...(H.brk ? { brk: H.brk } : {}),
     // Sala grátis passou do limite e ainda não foi liberada: os convidados veem que é isso que falta.
     ...(money.qrLocked(H.players.length) && (!r || r.phase === 'reveal') ? { limit: money.qrMax() } : {}),
     cat: H.settings.cat,
@@ -373,6 +376,8 @@ function takeSeat(m) {
   if (Array.isArray(H.judged)) H.judged = H.judged.map((x) => (x === from ? to : x));
   shared.delete(from);
   old.id = to;
+  // O celular antigo (se ainda estiver aberto) não entra de novo sozinho como pessoa nova duplicada.
+  H.moved = [...(H.moved || []).filter((x) => x !== from), from].slice(-30);
   toast(`${old.name} voltou pra rodada.`);
   return old;
 }
@@ -432,6 +437,11 @@ async function hostHello(m) {
   if (H.kicked.includes(m.id)) {
     if (!m.rejoin) return schedulePublish();
     H.kicked = H.kicked.filter((x) => x !== m.id);
+  }
+  // Celular antigo de quem voltou por outro: só entra de novo (como pessoa nova) se pedir.
+  if (H.moved?.includes(m.id)) {
+    if (!m.rejoin) return schedulePublish();
+    H.moved = H.moved.filter((x) => x !== m.id);
   }
   const name = cleanName(m.name) || 'Jogador';
   let p = H.players.find((x) => x.id === m.id);
@@ -659,7 +669,20 @@ async function startRound() {
   if (!H || H.players.length < minPlayers(H)) return;
   if (!freeCheck(H.settings, (k, v) => { H.settings[k] = v; saveHost(); schedulePublish(); })) return render();
   if (money.qrLocked(H.players.length) && !(await unlockQr(H.players.length))) return render();
-  if ((await money.beforeRound('qr')) && money.takeNudge()) await nudgeOffer();
+  let adShown = false;
+  if (money.adDue()) {
+    H.brk = (H.round?.n ?? 0) + 1;
+    await publishState();
+  }
+  try {
+    adShown = await money.beforeRound('qr');
+  } finally {
+    if (S.host?.brk) {
+      delete S.host.brk;
+      schedulePublish();
+    }
+  }
+  if (adShown && money.takeNudge()) await nudgeOffer();
   if (!S.host || S.host.players.length < minPlayers(S.host)) return render();
   track('round_start', roundProps('qr', H.players.length, H.settings));
   if (judgeOn(H)) return startChoosing();
@@ -1155,18 +1178,14 @@ function suggestWord() {
   if (theme) theme.value = labelFor(cat);
 }
 
-// Convidado que entrou pelo app: vê o intersticial na revelação de uma rodada que jogou,
-// depois de alguns segundos com o resultado na tela, no mesmo ritmo do anfitrião.
+// Convidado que entrou pelo app: vê o intersticial no mesmo intervalo do anfitrião (brk no estado),
+// antes da rodada seguinte começar, se jogou a rodada anterior ao vivo.
 // Só quando o anfitrião está no app sem o Completo (ads: true no estado).
 function playerAdCheck(st) {
   const n = guestAds.onState(st, S.me?.joined ? S.me.id : null);
   if (n === null || !isNative()) return;
-  setTimeout(() => {
-    const r = S.view?.round;
-    if (S.mode !== 'player' || !S.view || S.view.closed || r?.n !== n || r.phase !== 'reveal') return;
-    if (document.visibilityState !== 'visible' || dlg?.open) return;
-    money.beforeRound('qr_player', { guest: true }).catch(() => {});
-  }, GUEST_AD_DELAY_MS);
+  if (document.visibilityState !== 'visible' || dlg?.open) return;
+  money.beforeRound('qr_player', { guest: true, atBreak: true }).catch(() => {});
 }
 
 // Convite pra baixar o app, só pra convidado no navegador do Android (no iPhone ainda não há app).
@@ -1200,8 +1219,12 @@ async function playerOnMessage(kind, text) {
       if (pendingCard) await openCard(pendingCard);
     }
     const r = st.round;
-    if (S.me.joined && (st.closed || st.kicked?.includes(S.me.id))) forgetRoom();
-    if (S.me.joined && !st.closed && !st.kicked?.includes(S.me.id)) {
+    const out = st.kicked?.includes(S.me.id) || st.moved?.includes(S.me.id);
+    if (S.me.joined && (st.closed || out)) {
+      forgetRoom();
+      holdRoom(false); // sem rodada pra segurar: o celular pode apagar a tela e fechar a conexão
+    }
+    if (S.me.joined && !st.closed && !out) {
       const listed = st.players?.some((p) => p.id === S.me.id);
       rememberRoom();
       if (listed && S.me.seat) {
@@ -2471,6 +2494,9 @@ function playerScreen() {
   if (v.kicked?.includes(S.me.id)) {
     return ['kicked', viewMessage('Você saiu da roda', `${esc(v.host.name)} tirou você da sala.`, { act: 'rejoin', label: 'Entrar de novo' }, { act: 'leave', label: 'Voltar ao início' })];
   }
+  if (v.moved?.includes(S.me.id)) {
+    return ['moved', viewMessage('Você voltou por outro celular', 'Seu lugar na roda passou pro outro celular. Se quiser jogar por este também, entre como pessoa nova.', { act: 'rejoin', label: 'Entrar como pessoa nova' }, { act: 'leave', label: 'Voltar ao início' })];
+  }
   if (S.me.seat && !v.players?.some((p) => p.id === S.me.id)) {
     const host = esc(v.host?.name || 'Quem criou a sala');
     return ['seat-wait', viewMessage(`Esperando ${host} confirmar`, `${host} confirma no celular que é você voltando pra rodada.`)];
@@ -2788,6 +2814,7 @@ async function buyComplete(from = 'menu', ret = '') {
   const res = await money.buy(from, shown);
   if (res === 'ok') toast('Pronto! O Migué Completo está ativo neste celular.');
   else if (res === 'changed') toast(`O preço mudou agora: o Migué Completo está por ${money.price()}. Confira e toque de novo.`);
+  else if (res === 'pending') toast('Pagamento em análise na loja. O Migué Completo libera sozinho quando a loja confirmar.');
   else if (res === 'unavailable') toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
   render();
   return res === 'ok';
@@ -3022,7 +3049,7 @@ app.addEventListener('submit', async (e) => {
 app.addEventListener('input', (e) => e.target.classList?.remove('is-empty'));
 
 app.addEventListener('click', (e) => {
-  const a = e.target.closest('[data-invite]');
+  const a = e.target.closest('a[data-invite]');
   if (a) track('guest_invite_tap', { from: a.dataset.invite });
 });
 
@@ -3078,7 +3105,7 @@ app.addEventListener('click', async (e) => {
     case 'suggest': suggestWord(); break;
     case 'judge-redraw': el.disabled = true; await redrawJudge(); break;
     case 'judge-pass': el.disabled = true; await passJudge(); break;
-    case 'rejoin': await sendHello(true); break;
+    case 'rejoin': holdRoom(true); await sendHello(true); break;
     case 'leave': await playerLeave(); break;
     case 'seat': {
       const seat = openSeats(S.view).find((p) => p.id === el.dataset.id);
@@ -3197,6 +3224,13 @@ document.addEventListener('visibilitychange', () => {
   if (S.mode !== 'home') keepAwake();
   // Tela acesa de novo no anfitrião: avisa a roda que voltou e manda o estado atual.
   if (S.mode === 'host' && net?.connected) hostOnConnect(net).catch(() => {});
+  // Pagamento que estava em análise pode ter compensado (ou a compra foi feita em outro aparelho).
+  money.refresh().then((on) => {
+    if (!on) return;
+    toast('Pronto! O Migué Completo está ativo neste celular.');
+    if (S.mode === 'host') schedulePublish();
+    render();
+  }).catch(() => {});
 });
 window.addEventListener('online', () => net?.nudge());
 
@@ -3327,7 +3361,7 @@ onBackButton(() => {
     return;
   }
   if (S.ageAsk) return exitApp();
-  if (S.mode === 'player' && (S.view?.closed || S.view?.kicked?.includes(S.me?.id) || (!S.view && S.searchSlow))) return playerLeave(false);
+  if (S.mode === 'player' && (S.view?.closed || S.view?.kicked?.includes(S.me?.id) || S.view?.moved?.includes(S.me?.id) || (!S.view && S.searchSlow))) return playerLeave(false);
   if (S.mode === 'home' && !S.invalid) return exitApp();
   if (S.mode === 'player' && !S.me?.joined) return playerLeave(false);
   if (S.mode === 'host' && S.hostView === 'round') {

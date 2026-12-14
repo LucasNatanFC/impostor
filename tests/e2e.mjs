@@ -152,6 +152,12 @@ try {
   await click(host, '#dlg[open] [data-ret=yes]');
   const biaSeat = await waitCard(bia2, 2);
   check(biaSeat.word === c2.Bia.word && biaSeat.impostor === c2.Bia.impostor, 'tocando no nome, volta na mesma rodada com a mesma carta');
+  // O celular antigo da Bia abre o jogo de novo: não entra sozinho como uma segunda Bia.
+  await bia.page.goto(s.appUrl);
+  await bia.page.waitForFunction(() => document.body.innerText.includes('Você voltou por outro celular'), { timeout: 15000 });
+  await sleep(1500);
+  const biaCount = await host.page.evaluate(() => JSON.parse(localStorage.getItem('impostor:anfitriao')).players.filter((p) => p.name === 'Bia').length);
+  check(biaCount === 1, 'o celular antigo vê que o lugar passou pro outro e a Bia não fica duplicada na sala');
   await bia.ctx.close();
   bia = bia2;
   all[2] = bia2;

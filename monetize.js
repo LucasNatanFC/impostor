@@ -100,27 +100,29 @@ export const FREE_DEFAULT = {
   locked_modes: ['similar', 'judge'],
 };
 const list = (v, d) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : d);
-// Convidado que entrou pelo app: o anúncio aparece na revelação de uma rodada que ele jogou
-// ao vivo (viu a rodada antes da revelação), uma chance por rodada, e só se o anfitrião
-// disser que a sala tem anúncio (ads: true, mandado só por anfitrião no app sem o Completo).
-// Ao reconectar direto na revelação, ou numa sala encerrada, nada. Também conta as
-// revelações que o convidado viu, pro convite de baixar o app.
+// Convidado que entrou pelo app: o anúncio aparece no intervalo de anúncio do anfitrião
+// (brk no estado = número da rodada que vai começar), uma vez por intervalo, se ele jogou ao vivo
+// a rodada anterior (viu a rodada antes da revelação) e o anfitrião disse que a sala tem anúncio
+// (ads: true, mandado só por anfitrião no app sem o Completo). Ao reconectar direto na revelação,
+// ou numa sala encerrada, nada. Também conta as revelações que o convidado viu, pro convite do app.
 export function createGuestAdTracker() {
-  let live = null;
+  let live = new Set();
   let done = new Set();
   const reveals = new Set();
   return {
-    reset() { live = null; done = new Set(); reveals.clear(); },
-    // Devolve o número da rodada quando é hora de agendar o anúncio; senão null.
+    reset() { live = new Set(); done = new Set(); reveals.clear(); },
+    // Devolve o número da rodada do intervalo quando é hora do anúncio; senão null.
     onState(st, meId) {
       const r = st?.round;
       if (!r || !Number.isInteger(r.n) || st.closed || !meId) return null;
       if (st.kicked?.includes(meId) || !r.participants?.includes(meId)) return null;
-      if (r.phase !== 'reveal') { live = r.n; return null; }
+      if (r.phase !== 'reveal') { live.add(r.n); return null; }
       reveals.add(r.n);
-      if (live !== r.n || done.has(r.n)) return null;
-      done.add(r.n);
-      return st.ads === true ? r.n : null;
+      const b = st.brk;
+      if (st.ads !== true || !Number.isInteger(b) || b !== r.n + 1) return null;
+      if (!live.has(r.n) || done.has(b)) return null;
+      done.add(b);
+      return b;
     },
     reveals: () => reveals.size,
   };
@@ -153,6 +155,15 @@ const safeStorage = () => {
 const adCancelled = (e) => e?.code === 'REWARDED_AD_CANCELLED';
 const buyCancelled = (e) => e?.userCancelled === true || e?.data?.userCancelled === true || String(e?.code) === '1';
 const alreadyOwned = (e) => String(e?.code) === '6';
+// Pagamento pendente (boleto, Pix ou cartão em análise na Play): RevenueCat código 20.
+const paymentPending = (e) => String(e?.code) === '20' || e?.data?.code === 20 || /PAYMENT_PENDING/i.test(String(e?.code || e?.message || ''));
+
+// A faixa de idade `now` é mais restrita que a usada no initialize (`base`)?
+function stricterAudience(now, base) {
+  return (now.npa && !base.npa)
+    || (now.tagForUnderAgeOfConsent && !base.tagForUnderAgeOfConsent)
+    || (now.tagForChildDirectedTreatment && !base.tagForChildDirectedTreatment);
+}
 
 // Eventos do plugin AdMob 9 (show* resolve quando o anúncio abre, não quando fecha).
 const BANNER_SIZE_EVENT = 'bannerAdSizeChanged';
@@ -258,6 +269,9 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       });
       adsReady = true;
       initAudience = aud;
+      // A idade mudou pra uma faixa mais restrita enquanto o initialize rodava (consentimento, internet
+      // lenta): o AdMob subiu com as marcas da faixa antiga, então sem anúncio até reabrir o app.
+      if (stricterAudience(audience(), aud)) adsPaused = true;
       if (typeof a.addListener === 'function') {
         a.addListener(BANNER_SIZE_EVENT, (size) => {
           bannerHeight = Math.max(0, Number(size?.height) || 0);
@@ -298,11 +312,13 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   // Só volta depois que o anúncio fecha, pra rodada não começar por baixo dele.
   // guest: convidado que entrou pelo app (não gasta o pulo da rodada liberada por vídeo
   // e não conta pro convite de compra, que é do anfitrião).
-  async function beforeRound(mode, { guest = false } = {}) {
+  // atBreak (convidado): o anfitrião já decidiu que é intervalo de anúncio; só falta não ter o Completo.
+  async function beforeRound(mode, { guest = false, atBreak = false } = {}) {
     roundsStarted += 1;
     if (!guest && skipNextInterstitial) { skipNextInterstitial = false; return false; }
     const a = ads();
-    if (!a || !adsReady || adsPaused || !shouldShowInterstitial(roundsStarted, getConfig(), premium)) return false;
+    const due = guest && atBreak ? !premium : shouldShowInterstitial(roundsStarted, getConfig(), premium);
+    if (!a || !adsReady || adsPaused || !due) return false;
     const w = await closeWatcher(a, EV.interstitial, CLOSE_TIMEOUT_MS.interstitial);
     try {
       await a.showInterstitial();
@@ -374,6 +390,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       return ok ? 'ok' : 'unavailable';
     } catch (e) {
       if (alreadyOwned(e)) return (await restore()) === 'ok' ? 'ok' : 'unavailable';
+      if (paymentPending(e)) { track('purchase_pending', { product: id }); return 'pending'; }
       return buyCancelled(e) ? 'cancelled' : 'unavailable';
     }
   }
@@ -392,6 +409,20 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     }
   }
 
+  // App voltou pra frente: confere de novo a compra (pagamento pendente que compensou, compra
+  // feita em outro aparelho). Devolve true quando o Completo acabou de ficar ativo.
+  async function refresh() {
+    const s = store();
+    if (!s || !storeReady || premium) return false;
+    try {
+      const { customerInfo } = await s.getCustomerInfo();
+      if (!setPremium(customerInfo)) return false;
+      track('purchase', { product: 'refresh', promo: false, from: 'pending' });
+      removeBanner();
+      return true;
+    } catch { return false; }
+  }
+
   // Opções de anúncio (exigência do formulário de consentimento do Google).
   async function adChoices() {
     const a = ads();
@@ -405,11 +436,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   function ageChanged() {
     const a = ads();
     if (!a || !adsReady || !initAudience) return false;
-    const now = audience();
-    const stricter = (now.npa && !initAudience.npa)
-      || (now.tagForUnderAgeOfConsent && !initAudience.tagForUnderAgeOfConsent)
-      || (now.tagForChildDirectedTreatment && !initAudience.tagForChildDirectedTreatment);
-    if (stricter) { adsPaused = true; removeBanner(); return true; }
+    if (stricterAudience(audience(), initAudience)) { adsPaused = true; removeBanner(); return true; }
     a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
     return false;
   }
@@ -456,6 +483,11 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     start,
     beforeRound,
     ageChanged,
+    refresh,
+    // O próximo beforeRound do anfitrião vai mostrar intersticial? (pros convidados do app verem o deles
+    // no mesmo intervalo, com a rodada parada, e não por cima da rodada seguinte)
+    adDue: () => !skipNextInterstitial && !!ads() && adsReady && !adsPaused
+      && shouldShowInterstitial(roundsStarted + 1, getConfig(), premium),
     watchToUnlock,
     watchForQr: () => watchToUnlock('qr'),
     banner,
