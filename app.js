@@ -114,9 +114,11 @@ const track = (event, props) => { try { metrics.track(event, props); } catch { /
 const firebase = createFirebase({
   plugins: () => globalThis.Capacitor?.Plugins || {},
   native: () => isNative() && platform() === 'android',
+  statsOn: metrics.isOn(),
 });
 firebase.watchErrors();
 const syncFirebase = () => { try { firebase.sync({ age: store.get(AGE_KEY), statsOn: metrics.isOn() }); } catch { /* nunca trava o jogo */ } };
+syncFirebase(); // já na abertura: quem desligou as estatísticas não manda nada, nem antes da pergunta de idade
 
 // Anúncios e compra única: só no app nativo (no site e nos testes não faz nada).
 const money = createMonetize({

@@ -1,5 +1,5 @@
 // Firebase (firebase.js) com plugins de mentira: idade, escolha de estatísticas e erros do jogo.
-import { createFirebase, firebaseState, parseStack } from '../firebase.js';
+import { createFirebase, firebaseState, parseStack, cleanMessage } from '../firebase.js';
 
 let fails = 0;
 const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
@@ -83,6 +83,34 @@ console.log('Erros do jogo');
   const fl = createFirebase({ plugins: () => long.plugins, native: () => true });
   fl.report('x'.repeat(500));
   check(last(long.calls, 'cr.record').message.length === 200, 'mensagem longa é cortada');
+}
+
+console.log('Sem dado da partida no relatório');
+{
+  const m = cleanMessage(`Unexpected token 'o', "{"nome":"Ana","palavra":"pizza"}" is not valid JSON`);
+  check(!m.includes('Ana') && !m.includes('pizza'), 'texto entre aspas some da mensagem');
+  check(!cleanMessage('falhou em https://jubartgames.github.io/migue_impostor/#s=ABC&k=chave').includes('chave'), 'endereço com a chave da sala some');
+}
+
+console.log('Erros pegos sozinhos e estado inicial');
+{
+  const f = fakePlugins();
+  const listeners = {};
+  const target = { addEventListener: (t, cb) => { listeners[t] = cb; } };
+  const fb = createFirebase({ plugins: () => f.plugins, native: () => true });
+  fb.watchErrors(target);
+  listeners.error({ error: new Error('tela quebrou') });
+  listeners.unhandledrejection({ reason: new Error('promessa quebrou') });
+  const recs = f.calls.filter(([n]) => n === 'cr.record').map(([, o]) => o.message);
+  check(recs.includes('tela quebrou') && recs.includes('promessa quebrou'), 'erro e promessa rejeitada viram relatório');
+  const f2 = fakePlugins();
+  const fb2 = createFirebase({ plugins: () => f2.plugins, native: () => true, statsOn: false });
+  check(!fb2.report(new Error('antes da idade')), 'estatísticas desligadas valem antes do primeiro sync');
+  const f3 = fakePlugins();
+  const fb3 = createFirebase({ plugins: () => f3.plugins, native: () => true });
+  fb3.sync({ age: 'menos13', statsOn: true });
+  fb3.sync({ age: 'menos13', statsOn: true });
+  check(f3.calls.filter(([n]) => n === 'an.reset').length === 1, 'apaga os dados do Analytics uma vez, não a cada abertura');
 }
 
 console.log(fails ? `\n${fails} falha(s)` : '\nTudo certo');

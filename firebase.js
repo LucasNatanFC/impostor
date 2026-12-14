@@ -29,10 +29,20 @@ export function parseStack(stack) {
   return frames;
 }
 
-export function createFirebase({ plugins = () => ({}), native = () => false } = {}) {
+// Tira da mensagem o que pode ter dado da partida: texto entre aspas (o JSON.parse cita o conteúdo,
+// que pode ter nomes e palavras) e endereços (o # do convite tem a chave da sala).
+export function cleanMessage(msg) {
+  return String(msg || 'erro sem mensagem')
+    .replace(/https?:\/\/\S+/g, '<url>')
+    .replace(/["'`][\s\S]*["'`]/, '"…"') // da primeira aspa até a última (aspas dentro de aspas)
+    .slice(0, 200);
+}
+
+export function createFirebase({ plugins = () => ({}), native = () => false, statsOn = true } = {}) {
   const get = (name) => (native() ? plugins()?.[name] || null : null);
   const safe = (fn) => { try { const p = fn(); p?.catch?.(() => {}); } catch { /* plugin ausente ou antigo */ } };
-  let crashOn = true; // o Crashlytics já vem ligado no app; só desliga se a pessoa pedir
+  let crashOn = !!statsOn; // vale desde a abertura, antes da pergunta de idade
+  let analyticsOn = null; //  último estado mandado ao plugin (null = ainda não mandou)
   const sent = new Set();
 
   // Liga ou desliga conforme a faixa de idade e a escolha de enviar estatísticas.
@@ -44,7 +54,8 @@ export function createFirebase({ plugins = () => ({}), native = () => false } = 
       for (const type of ['AD_STORAGE', 'AD_USER_DATA', 'AD_PERSONALIZATION']) safe(() => an.setConsent({ type, status: 'DENIED' }));
       safe(() => an.setConsent({ type: 'ANALYTICS_STORAGE', status: st.analytics ? 'GRANTED' : 'DENIED' }));
       safe(() => an.setEnabled({ enabled: st.analytics }));
-      if (!st.analytics) safe(() => an.resetAnalyticsData());
+      // Desligou agora (ou primeira vez desligado): apaga o que o aparelho tinha guardado.
+      if (!st.analytics && analyticsOn !== false) safe(() => an.resetAnalyticsData());
     }
     const cr = get('FirebaseCrashlytics');
     if (cr) {
@@ -52,6 +63,7 @@ export function createFirebase({ plugins = () => ({}), native = () => false } = 
       if (!st.crashlytics) safe(() => cr.deleteUnsentReports());
     }
     crashOn = st.crashlytics;
+    analyticsOn = st.analytics;
     return st;
   }
 
@@ -59,7 +71,7 @@ export function createFirebase({ plugins = () => ({}), native = () => false } = 
   function report(err) {
     const cr = get('FirebaseCrashlytics');
     if (!cr || !crashOn || sent.size >= MAX_ERRORS) return false;
-    const message = String(err?.message || err || 'erro sem mensagem').slice(0, 200);
+    const message = cleanMessage(err?.message || err);
     const stack = parseStack(err?.stack);
     const key = `${message}@${stack[0]?.fileName || ''}:${stack[0]?.lineNumber || ''}`;
     if (sent.has(key)) return false;
