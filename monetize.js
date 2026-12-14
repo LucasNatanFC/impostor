@@ -15,6 +15,7 @@
 import { MONETIZE } from './config.js';
 
 const PREMIUM_KEY = 'impostor:completo';
+const PRICES_KEY = 'impostor:precos'; // último preço que a loja deu, por produto (moeda da conta)
 
 // Faixa de idade da primeira abertura: 'menos13' | '13a17' | '18mais' (null = ainda não respondeu).
 // Quem não respondeu ou tem menos de 18 recebe só anúncio não personalizado, marcado como menor de idade
@@ -54,9 +55,17 @@ export function qrNeedsUnlock(players, cfg, premium = false, unlocked = false) {
 // Preço em reais escrito como na loja.
 export const brl = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
 
-// Preço mostrado na tela: o da loja quando chega, senão o valor em reais da configuração.
-export function priceText(storePrice, value) {
-  return storePrice || brl(value);
+// Celular configurado pro Brasil (idioma com região BR, como pt-BR).
+export const inBrazil = () => {
+  try { return /-BR$/i.test(globalThis.navigator?.language || ''); } catch { return false; }
+};
+
+// Preço mostrado na tela: o da loja quando chega, na moeda do país da conta (R$, €...).
+// Sem resposta da loja (sem internet ou loja lenta), o valor em reais da configuração só aparece
+// em celular do Brasil. Fora daqui (Portugal e outros), fica sem número em vez de mostrar R$ errado:
+// a tela de pagamento da Play mostra o preço certo antes de cobrar.
+export function priceText(storePrice, value, br = inBrazil()) {
+  return storePrice || (br ? brl(value) : '');
 }
 
 // Oferta do Migué Completo (app_config.offer, com estes valores se faltar):
@@ -197,7 +206,7 @@ async function closeWatcher(a, names, ms) {
 }
 
 export function createMonetize({ plugins = () => ({}), native = () => false, getConfig = () => ({}),
-  track = () => {}, storage = safeStorage(), settings = MONETIZE, age = () => null, onBanner = () => {} } = {}) {
+  track = () => {}, storage = safeStorage(), settings = MONETIZE, age = () => null, onBanner = () => {}, brazil = inBrazil } = {}) {
   const ads = () => (native() ? plugins().AdMob || null : null);
   const store = () => (native() ? plugins().Purchases || null : null);
   const read = () => { try { return storage?.getItem(PREMIUM_KEY) === '1'; } catch { return false; } };
@@ -208,7 +217,15 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   let roundsStarted = 0; //   rodadas começadas nesta sessão do app (QR e um celular juntos)
   let adsReady = false;
   let storeReady = false;
-  const storePrices = {}; //   preço da loja por produto (priceString)
+  const storePrices = {}; //   preço da loja por produto (priceString), nesta sessão
+  const savedPrices = (() => { //  último preço que a loja deu, guardado no celular (pra abrir sem internet)
+    try { const o = JSON.parse(storage?.getItem(PRICES_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
+  })();
+  const keepPrice = (id, text) => {
+    storePrices[id] = text;
+    savedPrices[id] = text;
+    try { storage?.setItem(PRICES_KEY, JSON.stringify(savedPrices)); } catch { /* sem armazenamento */ }
+  };
   let storeLoaded = false; //  a loja já respondeu a lista de produtos
   let started = null;
   let privacyRequired = false; // formulário do Google pede o botão "Opções de anúncios"
@@ -242,6 +259,22 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   const productIds = () => [rc().product, rc().promoProduct].filter(Boolean);
   // Produto à venda agora: o de promoção só dentro da janela.
   const currentProduct = () => (offer().promo && rc().promoProduct ? rc().promoProduct : rc().product);
+
+  // Preço da hora e preço cheio, sempre da mesma origem (nunca "de R$ por €"):
+  // 1) a loja nesta sessão; 2) o último preço que a loja deu, guardado no celular;
+  // 3) em celular do Brasil, os reais da configuração; fora do Brasil, sem número.
+  // Depois que a loja respondeu, só vale a loja: o que faltar fica sem número.
+  function prices() {
+    const ids = [currentProduct(), rc().product];
+    const [now, full] = ids.map((id) => storePrices[id] || '');
+    if ((now && full) || storeLoaded) return { now, full };
+    const [sNow, sFull] = ids.map((id) => (typeof savedPrices[id] === 'string' ? savedPrices[id] : ''));
+    if (sNow && sFull) return { now: sNow, full: sFull };
+    if (now || sNow) return { now: now || sNow, full: '' };
+    const o = offer();
+    const br = brazil();
+    return { now: priceText(null, o.promo ? o.promoBrl : o.fullBrl, br), full: priceText(null, o.fullBrl, br) };
+  }
 
   function setPremium(info) {
     const on = !!info?.entitlements?.active?.[settings.revenuecat.entitlement];
@@ -301,9 +334,9 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       const { customerInfo } = await s.getCustomerInfo();
       setPremium(customerInfo);
       const { products } = await s.getProducts({ productIdentifiers: productIds(), type: 'NON_SUBSCRIPTION' });
-      for (const p of products || []) if (p?.identifier && p.priceString) storePrices[p.identifier] = p.priceString;
+      for (const p of products || []) if (p?.identifier && p.priceString) keepPrice(p.identifier, p.priceString);
       storeLoaded = true;
-    } catch { /* sem internet ou loja fora: usa o que estava guardado */ }
+    } catch { /* sem internet ou loja fora: fica a compra guardada e o último preço guardado */ }
   }
 
   // Chamado uma vez com a tela já aberta. Loja primeiro: quem comprou não vê o consentimento de anúncio.
@@ -406,7 +439,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       const { products } = await store().getProducts({ productIdentifiers: [id], type: 'NON_SUBSCRIPTION' });
       const product = (products || []).find((p) => p?.identifier === id) || null;
       if (!product) return 'unavailable';
-      if (product.priceString) storePrices[id] = product.priceString;
+      if (product.priceString) keepPrice(id, product.priceString);
       const { customerInfo } = await store().purchaseStoreProduct({ product });
       const ok = setPremium(customerInfo);
       if (ok) {
@@ -547,8 +580,8 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     // Produto à venda agora (a tela guarda e manda de volta no buy).
     productNow: currentProduct,
     // Preço da hora (o da promoção dentro da janela) e o preço cheio, para riscar na oferta.
-    price: () => priceText(storePrices[currentProduct()], offer().promo ? offer().promoBrl : offer().fullBrl),
-    fullPrice: () => priceText(storePrices[rc().product], offer().fullBrl),
+    price: () => prices().now,
+    fullPrice: () => prices().full,
     offer,
     // Depois do 2º intersticial da sessão, uma vez: hora de lembrar que dá pra tirar os anúncios.
     takeNudge: () => {

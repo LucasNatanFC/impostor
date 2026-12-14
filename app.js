@@ -2798,10 +2798,16 @@ function completeBlock() {
   // Enquanto a loja não estiver ligada (versão de teste), não oferece compra nem restaurar.
   if (!money.canBuy()) return choices;
   return `<div class="offer" data-complete>${offerBox()}</div>
-  <button class="btn btn-paper" type="button" data-ret="buy:${esc(money.productNow())}">Comprar por ${esc(money.price())}</button>
+  <button class="btn btn-paper" type="button" data-ret="buy:${esc(money.productNow())}">${esc(buyLabel())}</button>
   <button class="link" type="button" data-ret="restore">Restaurar compra</button>
   ${choices}`;
 }
+
+// Texto do botão de compra: com o preço quando há, senão sem número.
+const buyLabel = () => {
+  const p = money.price();
+  return p ? `Comprar por ${p}` : 'Comprar o Migué Completo';
+};
 
 // O que vem no Migué Completo, com o preço da hora. Na promoção, o preço cheio aparece riscado
 // e a data de fim aparece sempre (sem contagem regressiva).
@@ -2811,13 +2817,17 @@ function offerBox() {
   const max = money.qrMax();
   // Lançamento: o preço cheio ainda não foi cobrado, então não risca (CDC: "de" tem que ser preço real).
   // Promoções depois do lançamento: cheio riscado. Nos dois, a data de fim, sem contagem regressiva.
-  let price = `<p class="offer-price" data-offer-price><strong>${esc(money.price())}</strong></p>`;
+  // Sem o preço da loja fora do Brasil, não aparece número (nem riscado): a Play mostra antes de cobrar.
+  const now = money.price();
+  const full = money.fullPrice();
+  const nowLine = now ? `<p class="offer-price" data-offer-price><strong>${esc(now)}</strong></p>` : '';
+  let price = nowLine;
   if (o.promo && o.kind === 'sale') {
-    price = `<p class="offer-price" data-offer-price><s data-offer-full><span class="sr-only">de </span>${esc(money.fullPrice())}</s> <strong><span class="sr-only">por </span>${esc(money.price())}</strong></p>
-       <p class="offer-until" data-offer-until>${esc(o.label)} até ${o.until}.</p>`;
+    price = `${now && full ? `<p class="offer-price" data-offer-price><s data-offer-full><span class="sr-only">de </span>${esc(full)}</s> <strong><span class="sr-only">por </span>${esc(now)}</strong></p>` : nowLine}
+       ${now ? `<p class="offer-until" data-offer-until>${esc(o.label)} até ${o.until}.</p>` : ''}`;
   } else if (o.promo) {
-    price = `<p class="offer-price" data-offer-price><strong>${esc(money.price())}</strong></p>
-       <p class="offer-until" data-offer-until>${esc(o.label)} até ${o.until}. Depois, ${esc(money.fullPrice())}.</p>`;
+    price = `${nowLine}
+       ${now ? `<p class="offer-until" data-offer-until>${esc(o.label)} até ${o.until}.${full ? ` Depois, ${esc(full)}.` : ''}</p>` : ''}`;
   }
   return `<p class="offer-name">Migué Completo</p>
     ${price}
@@ -2841,7 +2851,7 @@ function offerSheet({ title, lead = '', watch = '', from = '' }) {
     ${lead ? `<p>${esc(lead)}</p>` : ''}
     ${buy ? `<div class="offer" data-offer>${offerBox()}</div>` : ''}
     <div class="stack">
-      ${buy ? `<button class="btn btn-primary" type="button" data-ret="buy:${esc(money.productNow())}">Comprar por ${esc(money.price())}</button>` : ''}
+      ${buy ? `<button class="btn btn-primary" type="button" data-ret="buy:${esc(money.productNow())}">${esc(buyLabel())}</button>` : ''}
       ${watch ? `<button class="btn ${buy ? 'btn-paper' : 'btn-primary'}" type="button" data-ret="watch">${esc(watch)}</button>` : ''}
       ${buy ? '<button class="link link--paper" type="button" data-ret="restore">Restaurar compra</button>' : ''}
       <button class="link link--paper" type="button" data-ret="no">Agora não</button>
@@ -2859,7 +2869,7 @@ async function buyComplete(from = 'menu', ret = '') {
   const shown = ret.startsWith('buy:') ? ret.slice(4) : null;
   const res = await money.buy(from, shown);
   if (res === 'ok') toast('Pronto! O Migué Completo está ativo neste celular.');
-  else if (res === 'changed') toast(`O preço mudou agora: o Migué Completo está por ${money.price()}. Confira e toque de novo.`);
+  else if (res === 'changed') toast(money.price() ? `O preço mudou agora: o Migué Completo está por ${money.price()}. Confira e toque de novo.` : 'O preço mudou agora. Confira e toque de novo.');
   else if (res === 'pending') toast('Pagamento em análise na loja. O Migué Completo libera sozinho quando a loja confirmar.');
   else if (res === 'unavailable') toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
   render();

@@ -21,8 +21,10 @@ ok(!qrNeedsUnlock(5, CFG), '5 pessoas cabem no grátis');
 ok(qrNeedsUnlock(6, CFG), '6 pessoas pedem liberação');
 ok(!qrNeedsUnlock(6, CFG, true), 'comprou: sem limite');
 ok(!qrNeedsUnlock(6, CFG, false, true), 'vídeo assistido: sem limite na sessão');
-eq(priceText(null, 19.9), 'R$ 19,90', 'preço da configuração');
+eq(priceText(null, 19.9, true), 'R$ 19,90', 'sem loja, celular do Brasil: preço da configuração');
+eq(priceText(null, 19.9, false), '', 'sem loja, fora do Brasil: sem número, nunca R$');
 eq(priceText('R$ 18,99', 19.9), 'R$ 18,99', 'preço da loja vence');
+eq(priceText('9,90 €', 19.9, false), '9,90 €', 'preço da loja em euro, fora do Brasil');
 
 // Oferta: R$ 19,90 cheio; R$ 9,90 só dentro da janela, até o fim do dia em Brasília.
 {
@@ -216,6 +218,43 @@ const SETTINGS = (key = 'goog_teste') => ({
   const m3 = createMonetize({ native: () => true, plugins: () => ({ Purchases: fakePurchases() }), getConfig: () => cfg, storage: mem(), settings: s3 });
   await m3.start();
   ok(!m3.offer().promo && m3.price() === 'R$ 19,90', 'sem produto de promoção, preço cheio');
+}
+
+// Preço fora do Brasil (Portugal): nunca R$, nunca moedas misturadas.
+{
+  const far = new Date(Date.now() + 10 * 86400e3).toISOString().slice(0, 10);
+  const cfg = { ...CFG, offer: { promo_until: far, promo_kind: 'sale' } };
+  const eur = () => {
+    const p = fakePurchases();
+    p.getProducts = async () => ({ products: [{ identifier: 'impostor_completo', priceString: '9,90 €' }, { identifier: 'impostor_completo_promo', priceString: '4,99 €' }] });
+    return p;
+  };
+  const offline = () => { const p = fakePurchases(); p.getProducts = async () => { throw new Error('sem internet'); }; return p; };
+  const mk = (rc, storage, brazil) => createMonetize({ native: () => true, plugins: () => ({ Purchases: rc }), getConfig: () => cfg, storage, settings: SETTINGS(), brazil: () => brazil });
+
+  const pt = mk(eur(), mem(), false);
+  await pt.start();
+  eq([pt.price(), pt.fullPrice()], ['4,99 €', '9,90 €'], 'Portugal: preços da loja em euro');
+
+  const ptOff = mk(offline(), mem(), false);
+  await ptOff.start();
+  eq([ptOff.price(), ptOff.fullPrice()], ['', ''], 'Portugal sem internet, nada guardado: sem número');
+
+  const brOff = mk(offline(), mem(), true);
+  await brOff.start();
+  eq([brOff.price(), brOff.fullPrice()], ['R$ 9,90', 'R$ 19,90'], 'Brasil sem internet: reais da configuração');
+
+  const kept = mem();
+  await mk(eur(), kept, true).start();
+  const again = mk(offline(), kept, true);
+  await again.start();
+  eq([again.price(), again.fullPrice()], ['4,99 €', '9,90 €'], 'sem internet: último preço da loja guardado vence os reais');
+
+  const partial = fakePurchases();
+  partial.getProducts = async () => ({ products: [{ identifier: 'impostor_completo', priceString: '' }, { identifier: 'impostor_completo_promo', priceString: '4,99 €' }] });
+  const mix = mk(partial, mem(), true);
+  await mix.start();
+  eq([mix.price(), mix.fullPrice()], ['4,99 €', ''], 'loja respondeu pela metade: não completa com R$');
 }
 
 // Banner: só quando pedido, esconde e volta sem pedir outro anúncio; some com a compra e para menor que ficou mais restrito.
