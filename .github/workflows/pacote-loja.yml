@@ -47,12 +47,12 @@ jobs:
       contents: write # guardar a chave criptografada na 1ª vez e criar o rascunho de versão com o .aab
     timeout-minutes: 30
     env:
-      CHAVE_LOJA_SENHA: ${{ secrets.CHAVE_LOJA_SENHA }}
       CHAVE_CIFRADA: android/chave-envio.p12.enc
     steps:
       - uses: actions/checkout@v4
       - name: Conferir os segredos
         env:
+          CHAVE_LOJA_SENHA: ${{ secrets.CHAVE_LOJA_SENHA }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ "${#CHAVE_LOJA_SENHA}" -lt 20 ]; then
@@ -64,10 +64,18 @@ jobs:
             exit 1
           fi
       - name: Criar a chave de envio (só na primeira vez) e guardar a cópia criptografada
+        env:
+          CHAVE_LOJA_SENHA: ${{ secrets.CHAVE_LOJA_SENHA }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -f "$CHAVE_CIFRADA" ]; then
             echo "A chave de envio já existe no repositório (criptografada)."
             exit 0
+          fi
+          # Já saiu pacote da loja antes: a chave existe e sumiu da branch. Criar outra faria a Play recusar o envio.
+          if gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -q '^loja-'; then
+            echo "::error::Já existe pacote da loja, mas $CHAVE_CIFRADA não está nesta branch. Recupere o arquivo do commit do CI em vez de criar outra chave."
+            exit 1
           fi
           keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/nova.p12" -alias upload \
             -keyalg RSA -keysize 4096 -validity 10000 \
@@ -81,14 +89,6 @@ jobs:
           git add -f "$CHAVE_CIFRADA"
           git commit -m "Chave de envio da Play (cópia criptografada, criada pelo CI)"
           git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
-      - name: Abrir a chave de envio
-        run: |
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
-            -in "$CHAVE_CIFRADA" -out "$RUNNER_TEMP/upload.p12" -pass env:CHAVE_LOJA_SENHA \
-            || { echo "::error::Não deu pra abrir a chave de envio: o segredo CHAVE_LOJA_SENHA mudou?"; exit 1; }
-          echo "Impressões digitais do certificado de envio (públicas, conferem com a Play Console):"
-          keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/upload.p12" -alias upload \
-            -storepass:env CHAVE_LOJA_SENHA | grep -E "SHA1:|SHA256:"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -117,19 +117,33 @@ jobs:
           nome=$(node -e "const s=require('fs').readFileSync('config.js','utf8');const m=s.match(/APP_VERSION = '([^']+)'/);if(!m)process.exit(1);console.log(m[1])")
           echo "nome=$nome" >> "$GITHUB_OUTPUT"
           echo "codigo=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - name: Abrir a chave de envio
+        env:
+          CHAVE_LOJA_SENHA: ${{ secrets.CHAVE_LOJA_SENHA }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+            -in "$CHAVE_CIFRADA" -out "$RUNNER_TEMP/upload.p12" -pass env:CHAVE_LOJA_SENHA \
+            || { echo "::error::Não deu pra abrir a chave de envio: o segredo CHAVE_LOJA_SENHA mudou?"; exit 1; }
+          echo "Impressões digitais do certificado de envio (públicas, conferem com a Play Console):"
+          keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/upload.p12" -alias upload \
+            -storepass:env CHAVE_LOJA_SENHA | grep -E "SHA1:|SHA256:"
       - name: Compilar o .aab assinado
         working-directory: android
         env:
           MIGUE_UPLOAD_STORE: ${{ runner.temp }}/upload.p12
           MIGUE_UPLOAD_PASSWORD: ${{ secrets.CHAVE_LOJA_SENHA }}
-        run: ./gradlew bundleRelease --no-daemon -PversionCode=${{ steps.versao.outputs.codigo }} -PversionName=${{ steps.versao.outputs.nome }}
+          CODIGO: ${{ steps.versao.outputs.codigo }}
+          NOME: ${{ steps.versao.outputs.nome }}
+        run: ./gradlew bundleRelease --no-daemon "-PversionCode=$CODIGO" "-PversionName=$NOME"
       - name: Conferir o pacote
         run: |
           aab=android/app/build/outputs/bundle/release/app-release.aab
           test -f "$aab"
           jarsigner -verify "$aab" | grep -q "jar verified" || { echo "::error::O .aab não está assinado."; exit 1; }
           unzip -p "$aab" base/assets/public/config.js > "$RUNNER_TEMP/config.js"
-          grep -q "testing: false" "$RUNNER_TEMP/config.js" || { echo "::error::O pacote saiu com anúncios de teste."; exit 1; }
+          if ! grep -Eq '^ {4}testing: false,' "$RUNNER_TEMP/config.js" || grep -Eq '^ {4}testing: true,' "$RUNNER_TEMP/config.js"; then
+            echo "::error::O pacote saiu com anúncios de teste."; exit 1
+          fi
           grep -q "androidKey: 'goog_" "$RUNNER_TEMP/config.js" || { echo "::error::Falta a chave pública da RevenueCat."; exit 1; }
           manifestos=$(find android/app/build/intermediates -path '*release*' -name AndroidManifest.xml)
           echo "Permissões do pacote:"
@@ -137,7 +151,9 @@ jobs:
           grep -q 'com.android.vending.BILLING' $manifestos || { echo "::error::Falta a permissão de faturamento."; exit 1; }
           mkdir -p saida
           cp "$aab" "saida/migue-loja-${{ steps.versao.outputs.nome }}-codigo-${{ steps.versao.outputs.codigo }}.aab"
-          rm -f "$RUNNER_TEMP/upload.p12"
+      - name: Apagar a chave aberta
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.p12"
       - uses: actions/upload-artifact@v4
         with:
           name: migue-loja-${{ steps.versao.outputs.codigo }}
