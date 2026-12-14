@@ -7,7 +7,7 @@ import {
   newKeyPair, deriveShared, randomId, randInt, shuffle,
 } from './net.js';
 import { openRoom, isKnownServer, SUPABASE_SERVER } from './transport.js';
-import { CATEGORIES, ALL, LEVELS, DEFAULT_LEVEL, poolFor, labelFor, levelOf } from './words.js';
+import { CATEGORIES, ALL, LEVELS, DEFAULT_LEVEL, poolFor, labelFor, levelOf, isAdultCat } from './words.js';
 import { pairsFor, pairKey } from './pairs.js';
 import {
   asList, joinNames, tally, normalize, guessMatches, guessersFor, outcome, verdictText, scoreboard, awards, POINTS,
@@ -133,7 +133,15 @@ const money = createMonetize({
 });
 
 // Temas que o "Todos os temas" pode sortear agora (no grátis, só os liberados). null = todos.
-const allowedCats = () => money.allowedCats(CATEGORIES.map((c) => c.id));
+// Tema +18 (Festa +18): só no app Android, pra quem respondeu 18 anos ou mais. Numa sala com QR vale a
+// idade de quem cria a sala, porque todos recebem as palavras do anfitrião. No navegador não aparece.
+const adultOk = () => isNative() && platform() === 'android' && store.get(AGE_KEY) === '18mais';
+const shownCats = () => CATEGORIES.filter((c) => !c.adult || adultOk());
+// Temas que o "Tudo" pode sortear: sempre uma lista, pra o tema +18 só entrar quando a idade deixa.
+const allowedCats = () => {
+  const ids = shownCats().map((c) => c.id);
+  return money.allowedCats(ids) ?? ids;
+};
 
 const S = {
   // Configuração nova (preço, promoção, o que é grátis) redesenha a tela na hora.
@@ -1168,6 +1176,9 @@ async function passJudge() {
   toast('Pedido enviado. Já vão sortear outro juiz.');
 }
 
+// Convidado (juiz) segue o tema que o anfitrião escolheu, até o +18: quem vale é a idade do anfitrião.
+const suggestCats = (src) => (S.mode === 'host' ? allowedCats() : isAdultCat(src?.cat) ? [src.cat] : null);
+
 function suggestWord() {
   const src = S.mode === 'host' ? S.host.settings : S.view;
   const input = document.getElementById('palavra');
@@ -1177,7 +1188,7 @@ function suggestWord() {
   let cat;
   if (imp) {
     // Palavra parecida: sugere um par inteiro.
-    const pool = pairsFor(src?.cat || ALL.id, src?.level, S.mode === 'host' ? allowedCats() : null);
+    const pool = pairsFor(src?.cat || ALL.id, src?.level, suggestCats(src));
     const pick = pool[randInt(pool.length)];
     const flip = randInt(2);
     word = pick.pair[flip];
@@ -1185,7 +1196,7 @@ function suggestWord() {
     imp.classList.remove('is-empty');
     cat = pick.cat;
   } else {
-    const pool = poolFor(src?.cat || ALL.id, src?.level, S.mode === 'host' ? allowedCats() : null);
+    const pool = poolFor(src?.cat || ALL.id, src?.level, suggestCats(src));
     const pick = pool[randInt(pool.length)];
     word = pick.word;
     cat = pick.cat;
@@ -1644,6 +1655,11 @@ async function unlockFeature(kind, id) {
 // Antes de começar: opção trancada que ficou salva (liberada por vídeo numa sessão anterior)
 // volta pra uma grátis, com aviso. Devolve false quando mudou algo, pra pessoa ver antes de começar.
 function freeCheck(st, set) {
+  if (isAdultCat(st.cat) && !adultOk()) {
+    set('cat', ALL.id);
+    toast('O tema Festa +18 é só pra quem tem 18 anos ou mais. Voltei pro Tudo. Confira e comece de novo.');
+    return false;
+  }
   const changed = [];
   if (money.locked('cat', st.cat)) { set('cat', ALL.id); changed.push('o tema'); }
   if (money.locked('level', levelOf(st.level))) { set('level', freeTier(S.config).levels.includes(DEFAULT_LEVEL) ? DEFAULT_LEVEL : freeTier(S.config).levels[0] || DEFAULT_LEVEL); changed.push('a dificuldade'); }
@@ -1723,7 +1739,7 @@ function viewLobby() {
       <div>
         <h2 class="section-title">Tema das palavras</h2>
         <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...CATEGORIES].map((c) => chip('cat', c.id, c.label, H.settings.cat === c.id, 'data-act="cat" data-cat')).join('')}
+          ${[ALL, ...shownCats()].map((c) => chip('cat', c.id, c.label, H.settings.cat === c.id, 'data-act="cat" data-cat')).join('')}
         </div>
       </div>
       <div>
@@ -2251,7 +2267,7 @@ function viewLocalSetup() {
       <div>
         <h2 class="section-title">Tema das palavras</h2>
         <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...CATEGORIES].map((c) => chip('cat', c.id, c.label, s.cat === c.id, 'data-act="cat" data-cat')).join('')}
+          ${[ALL, ...shownCats()].map((c) => chip('cat', c.id, c.label, s.cat === c.id, 'data-act="cat" data-cat')).join('')}
         </div>
       </div>
       <div>
@@ -2729,6 +2745,14 @@ async function showRules() {
 
 const AGE_LABEL = { menos13: 'menos de 13 anos', '13a17': 'de 13 a 17 anos', '18mais': '18 anos ou mais' };
 
+// Idade mudou pra menos de 18: o tema +18 sai das configurações salvas na hora (sala e um celular só).
+function dropAdultTheme() {
+  if (adultOk()) return;
+  if (S.host && isAdultCat(S.host.settings.cat)) { S.host.settings.cat = ALL.id; saveHost(); schedulePublish(); }
+  if (S.local && isAdultCat(S.local.settings.cat)) { L.setSetting(S.local, 'cat', ALL.id); saveLocal(); }
+  render();
+}
+
 async function changeAge() {
   const cur = store.get(AGE_KEY);
   const ret = await sheet(`
@@ -2741,6 +2765,7 @@ async function changeAge() {
   if (AGE_LABEL[ret]) {
     store.set(AGE_KEY, ret);
     syncFirebase();
+    dropAdultTheme();
     toast(money.ageChanged()
       ? 'Pronto, faixa de idade atualizada. Os anúncios voltam quando você abrir o jogo de novo.'
       : 'Pronto, faixa de idade atualizada.');
@@ -2798,7 +2823,7 @@ function offerBox() {
     ${price}
     <ul class="offer-perks">
       <li>Sem anúncios, também pra quem entra na sua sala pelo app</li>
-      <li>Todos os ${CATEGORIES.length} temas (no grátis são ${free.cats.length})</li>
+      <li>Todos os ${shownCats().length} temas (no grátis são ${free.cats.filter((id) => shownCats().some((c) => c.id === id)).length})</li>
       <li>Níveis Difícil e Impossível</li>
       <li>Palavra parecida e modo juiz</li>
       <li>Sala com QR code pra mais de ${max} pessoas</li>
@@ -3093,6 +3118,7 @@ app.addEventListener('click', async (e) => {
     case 'round': S.hostView = 'round'; render(); break;
     case 'lobby': S.hostView = 'lobby'; render(); break;
     case 'cat':
+      if (isAdultCat(el.dataset.cat) && !adultOk()) { render(); break; }
       if (el.hasAttribute('data-locked') && !(await unlockFeature('cat', el.dataset.cat))) { render(); break; }
       setSetting('cat', el.dataset.cat);
       break;

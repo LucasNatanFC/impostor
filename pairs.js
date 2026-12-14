@@ -197,11 +197,10 @@ export const PAIRS = {
       ['Balão', 'Confete'], ['Bolo de aniversário', 'Torta'], ['Fantasia', 'Máscara'], ['Fogos de artifício', 'Rojão'],
       ['Churrasco', 'Feijoada'], ['Halloween', 'Carnaval'], ['Presente', 'Lembrancinha'],
       ['Docinhos', 'Salgadinhos'], ['Pista de dança', 'Palco'], ['Formatura', 'Colação de grau'],
-      ['Cerveja', 'Chope'], ['Convite', 'Ingresso'],
+      ['Convite', 'Ingresso'],
     ],
     medio: [
-      ['Balada', 'Bar'], ['Chá de bebê', 'Chá de panela'], ['Luau', 'Fogueira'], ['Bloco de rua', 'Trio elétrico'],
-      ['Quentão', 'Vinho quente'], ['Caipirinha', 'Caipiroska'], ['Vinho', 'Espumante'], ['Champanhe', 'Sidra'],
+      ['Balada', 'Boate'], ['Chá de bebê', 'Chá de panela'], ['Luau', 'Fogueira'], ['Bloco de rua', 'Trio elétrico'],
       ['Confete', 'Serpentina'], ['Selfie', 'Foto em grupo'], ['Brinde', 'Discurso'], ['Pagode', 'Samba'],
       ['Sertanejo', 'Forró'], ['Funk', 'Rap'], ['Micareta', 'Rave'], ['Despedida de solteiro', 'Lua de mel'],
       ['Batizado', 'Primeira comunhão'], ['Quadrilha', 'Dança de salão'], ['Buquê', 'Grinalda'],
@@ -210,7 +209,7 @@ export const PAIRS = {
       ['Correio elegante', 'Bilhetinho'], ['Pau de sebo', 'Corrida de saco'], ['Bem-casado', 'Pão de mel'],
       ['Lembrancinha', 'Sacolinha surpresa'], ['Mestre de cerimônias', 'Animador de festa'],
       ['Chuva de arroz', 'Chuva de pétalas'], ['Valsa de 15 anos', 'Valsa dos noivos'], ['Debutante', 'Noiva'],
-      ['Pulseirinha VIP', 'Credencial'], ['Penetra', 'Convidado'], ['Saideira', 'Esquenta'],
+      ['Pulseirinha VIP', 'Credencial'], ['Penetra', 'Convidado'],
       ['Baile de máscaras', 'Baile à fantasia'], ['Arraiá', 'Quermesse'], ['Língua de sogra', 'Apito'],
       ['Chapéu de aniversário', 'Coroa'], ['Mestre-sala', 'Porta-bandeira'], ['Dama de honra', 'Daminha'],
       ['Padrinho de casamento', 'Testemunha'],
@@ -218,9 +217,36 @@ export const PAIRS = {
     impossivel: [
       ['Bodas de ouro', 'Bodas de prata'], ['Pular sete ondas', 'Lentilha de Ano-Novo'], ['Simpatia', 'Promessa'],
       ['Folia de Reis', 'Pastoril'], ['Bumba meu boi', 'Festival de Parintins'], ['Círio de Nazaré', 'Romaria'],
-      ['Cavalhada', 'Rodeio'], ['Congada', 'Maracatu'], ['Oktoberfest', 'Festa da Uva'], ['Dia dos Mortos', 'Finados'],
+      ['Cavalhada', 'Rodeio'], ['Congada', 'Maracatu'], ['Dia dos Mortos', 'Finados'],
       ['Hanukkah', 'Diwali'], ['Ano-Novo chinês', 'Festival das Lanternas'], ['Mardi Gras', 'Carnaval de Veneza'],
       ['Festa do Divino', 'Festa de Iemanjá'], ['Lavagem do Bonfim', 'Procissão'], ['Bate-volta', 'Excursão'],
+    ],
+  },
+  festa18: {
+    facil: [
+      ['Cerveja', 'Chope'], ['Vinho', 'Champanhe'], ['Caipirinha', 'Caipiroska'], ['Vodka', 'Tequila'],
+      ['Whisky', 'Cachaça'], ['Bar', 'Boteco'], ['Happy hour', 'Open bar'], ['Ressaca', 'Dor de cabeça'],
+      ['Saideira', 'Esquenta'], ['Barman', 'Garçom'], ['Petisco', 'Porção'], ['Drink', 'Coquetel'],
+      ['Balde de gelo', 'Cooler'],
+    ],
+    medio: [
+      ['Quentão', 'Vinho quente'], ['Espumante', 'Sidra'], ['Gin tônica', 'Moscow mule'], ['Mojito', 'Caipirinha'],
+      ['Margarita', 'Piña colada'], ['Sangria', 'Clericot'], ['Batida de coco', 'Licor'], ['Rum', 'Cachaça'],
+      ['Saquê', 'Soju'], ['Pinga', 'Aguardente'], ['Shot', 'Dose dupla'], ['Adega', 'Cervejaria'],
+      ['Pub', 'Boteco'], ['Rodada', 'Saideira'],
+    ],
+    dificil: [
+      ['Rabo de galo', 'Negroni'], ['Aperol spritz', 'Campari'], ['Caipisaquê', 'Caipiroska'],
+      ['Chope de vinho', 'Sangria'], ['Cerveja artesanal', 'Chope'], ['IPA', 'Pilsen'], ['Sommelier', 'Barman'],
+      ['Saca-rolhas', 'Abridor de garrafa'], ['Decanter', 'Jarra'], ['Coqueteleira', 'Liquidificador'],
+      ['Pé-sujo', 'Boteco'], ['Torneira de chope', 'Barril'], ['Degustação', 'Harmonização'],
+      ['Taça de vinho', 'Taça de champanhe'],
+    ],
+    impossivel: [
+      ['Terroir', 'Safra'], ['Malte', 'Lúpulo'], ['Fermentação', 'Destilação'], ['Destilaria', 'Alambique'],
+      ['Taninos', 'Acidez'], ['Brut', 'Demi-sec'], ['Vermute', 'Bitter'], ['Grappa', 'Mezcal'],
+      ['Steinhäger', 'Conhaque'], ['Vinho do Porto', 'Vinho Madeira'], ['Oktoberfest', 'Festa da Uva'],
+      ['Lei seca', 'Bafômetro'], ['Single malt', 'Blend'], ['Rótulo', 'Garrafa'],
     ],
   },
   transporte: {
@@ -288,10 +314,14 @@ export const PAIRS = {
 
 // Lista de { pair: [a, b], cat } pro tema e nível ("tudo" junta todos os temas).
 // `allowed` (lista de ids): no "Todos os temas", só sorteia desses (temas liberados no modo grátis).
+// Tema +18 só entra quando está em `allowed`, como no poolFor.
 export function pairsFor(catId, level, allowed = null) {
   const lv = levelOf(level);
-  const all = CATEGORIES.map((c) => c.id).filter((id) => !allowed || allowed.includes(id));
-  const cats = PAIRS[catId] ? [catId] : all.length ? all : CATEGORIES.map((c) => c.id);
+  const open = (c) => (allowed ? allowed.includes(c.id) : !c.adult);
+  const all = CATEGORIES.filter(open).map((c) => c.id);
+  const safe = CATEGORIES.filter((c) => !c.adult).map((c) => c.id);
+  const one = PAIRS[catId] && CATEGORIES.some((c) => c.id === catId && (!c.adult || open(c)));
+  const cats = one ? [catId] : all.length ? all : safe;
   const out = [];
   for (const cat of cats) for (const pair of PAIRS[cat]?.[lv] || []) out.push({ pair, cat });
   return out;

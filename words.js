@@ -217,26 +217,53 @@ export const CATEGORIES = [
         'Aniversário', 'Casamento', 'Carnaval', 'Festa junina', 'Réveillon', 'Natal', 'Páscoa',
         'Show', 'Balão', 'Bolo de aniversário', 'Fantasia', 'Fogos de artifício', 'Parabéns',
         'Churrasco', 'Halloween', 'Presente', 'Vela de aniversário', 'Docinhos', 'Pista de dança',
-        'Amigo secreto', 'Formatura', 'Cerveja', 'Refrigerante', 'Convite', 'Música alta',
+        'Amigo secreto', 'Formatura', 'Refrigerante', 'Convite', 'Música alta',
       ],
       medio: [
-        'Balada', 'Chá de bebê', 'Happy hour', 'Luau', 'Bloco de rua', 'Quentão', 'Caipirinha',
-        'Vinho', 'Chope', 'Champanhe', 'Confete', 'Ressaca', 'Selfie', 'Brinde', 'Open bar', 'Pagode',
+        'Balada', 'Chá de bebê', 'Luau', 'Bloco de rua', 'Confete', 'Selfie', 'Brinde', 'Pagode',
         'Sertanejo', 'Forró', 'Funk', 'Samba', 'Micareta', 'Chá revelação', 'Despedida de solteiro',
         'Batizado', 'Lua de mel', 'Quadrilha', 'Serpentina', 'Abadá', 'Trio elétrico', 'Buquê',
       ],
       dificil: [
         'Correio elegante', 'Pau de sebo', 'Bem-casado', 'Lembrancinha', 'Mestre de cerimônias',
-        'Chuva de arroz', 'Valsa de 15 anos', 'Debutante', 'Pulseirinha VIP', 'Penetra', 'Saideira',
-        'Esquenta', 'Rave', 'Baile de máscaras', 'Arraiá', 'Fogueira', 'Bandeirinha', 'Pinhata',
+        'Chuva de arroz', 'Valsa de 15 anos', 'Debutante', 'Pulseirinha VIP', 'Penetra', 'Rave', 'Baile de máscaras', 'Arraiá', 'Fogueira', 'Bandeirinha', 'Pinhata',
         'Língua de sogra', 'Chapéu de aniversário', 'Gincana', 'Mestre-sala', 'Porta-bandeira',
         'Dama de honra', 'Padrinho de casamento', 'Pajem',
       ],
       impossivel: [
         'Bodas de ouro', 'Bodas de prata', 'Pular sete ondas', 'Lentilha de Ano-Novo', 'Simpatia',
         'Folia de Reis', 'Bumba meu boi', 'Festival de Parintins', 'Círio de Nazaré', 'Cavalhada',
-        'Congada', 'Oktoberfest', 'Dia dos Mortos', 'Hanukkah', 'Ano-Novo chinês', 'Mardi Gras',
+        'Congada', 'Dia dos Mortos', 'Hanukkah', 'Ano-Novo chinês', 'Mardi Gras',
         'Holi', 'Festa do Divino', 'Lavagem do Bonfim', 'After', 'Bate-volta',
+      ],
+    },
+  },
+  {
+    // Só no app Android, pra quem respondeu 18 anos ou mais (numa sala com QR vale a idade de quem cria a sala).
+    // Fica fora do "Tudo" de quem não tem 18 anos e de quem joga no navegador. Bebida e balada; nada além disso.
+    id: 'festa18',
+    label: 'Festa +18',
+    adult: true,
+    words: {
+      facil: [
+        'Cerveja', 'Chope', 'Vinho', 'Caipirinha', 'Champanhe', 'Cachaça', 'Vodka', 'Whisky', 'Tequila',
+        'Happy hour', 'Bar', 'Boteco', 'Ressaca', 'Open bar', 'Saideira', 'Barman', 'Petisco', 'Balde de gelo',
+        'Drink', 'Garrafa de vinho', 'Copo de cerveja', 'Brinde de champanhe',
+      ],
+      medio: [
+        'Quentão', 'Caipiroska', 'Espumante', 'Sidra', 'Gin tônica', 'Mojito', 'Margarita', 'Sangria',
+        'Batida de coco', 'Vinho quente', 'Licor', 'Rum', 'Saquê', 'Pinga', 'Shot', 'Dose dupla', 'Rodada',
+        'Adega', 'Pub', 'Carta de vinhos', 'Esquenta', 'Cervejaria',
+      ],
+      dificil: [
+        'Rabo de galo', 'Negroni', 'Moscow mule', 'Aperol spritz', 'Cuba libre', 'Piña colada', 'Caipisaquê',
+        'Chope de vinho', 'Cerveja artesanal', 'IPA', 'Sommelier', 'Saca-rolhas', 'Decanter', 'Coqueteleira',
+        'Pé-sujo', 'Barril', 'Torneira de chope', 'Choperia', 'Degustação', 'Rolha', 'Taça de vinho', 'Clericot',
+      ],
+      impossivel: [
+        'Terroir', 'Malte', 'Lúpulo', 'Fermentação', 'Destilaria', 'Alambique', 'Safra', 'Taninos', 'Brut',
+        'Vermute', 'Bitter', 'Grappa', 'Mezcal', 'Steinhäger', 'Vinho do Porto', 'Oktoberfest', 'Lei seca',
+        'Bafômetro', 'Rótulo', 'Single malt', 'Harmonização',
       ],
     },
   },
@@ -307,16 +334,23 @@ export const ALL = { id: 'tudo', label: 'Tudo' };
 const byId = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 const levelIds = new Set(LEVELS.map((l) => l.id));
 
+// Tema só pra maiores de 18 (o app decide quem pode ver; aqui ele nunca entra no "Tudo" sem pedir).
+export const isAdultCat = (id) => !!byId[id]?.adult;
+
 export const labelFor = (id) => (id === ALL.id ? ALL.label : byId[id]?.label ?? ALL.label);
 export const levelOf = (id) => (levelIds.has(id) ? id : DEFAULT_LEVEL);
 export const levelLabel = (id) => LEVELS.find((l) => l.id === levelOf(id)).label;
 
 // Lista de { word, cat } para o tema e o nível escolhidos ("tudo" junta todos os temas, sem repetir palavra).
 // `allowed` (lista de ids): no "Todos os temas", só sorteia desses (temas liberados no modo grátis).
+// Tema +18 só entra quando está em `allowed` (sem `allowed`, fica de fora, até escolhido sozinho).
 export function poolFor(catId, level = DEFAULT_LEVEL, allowed = null) {
   const lv = levelOf(level);
-  const all = allowed ? CATEGORIES.filter((c) => allowed.includes(c.id)) : CATEGORIES;
-  const cats = byId[catId] ? [byId[catId]] : all.length ? all : CATEGORIES;
+  const open = (c) => (allowed ? allowed.includes(c.id) : !c.adult);
+  const safe = CATEGORIES.filter((c) => !c.adult);
+  const all = CATEGORIES.filter(open);
+  const one = byId[catId] && (!byId[catId].adult || open(byId[catId])) ? byId[catId] : null;
+  const cats = one ? [one] : all.length ? all : safe;
   const seen = new Set();
   const pool = [];
   for (const c of cats) {

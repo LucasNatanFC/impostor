@@ -1,6 +1,7 @@
 // Confere a lista de palavras: cada tema tem os 4 níveis, com pelo menos 20 palavras em cada,
 // sem palavra repetida dentro do mesmo tema e sem espaços sobrando.
-import { CATEGORIES, LEVELS, poolFor, ALL } from '../words.js';
+import { CATEGORIES, LEVELS, poolFor, ALL, isAdultCat } from '../words.js';
+import { pairsFor } from '../pairs.js';
 
 const MIN = 20;
 let fails = 0;
@@ -34,5 +35,26 @@ for (const c of CATEGORIES) {
 }
 for (const { id } of LEVELS) console.log(`  Tudo / ${id}: ${poolFor(ALL.id, id).length} palavras diferentes`);
 console.log(`  Total: ${total} palavras`);
+
+// Tema +18: fora do "Tudo" e do próprio tema sem a lista de liberados; só entra quando o app libera.
+console.log('\nTema +18');
+const adult = CATEGORIES.filter((c) => c.adult).map((c) => c.id);
+if (!adult.length || !adult.every(isAdultCat)) fail('falta o tema +18');
+const BEBIDA = /cerve|chope|vinho|caipi|champanh|quentão|ressaca(?! moral)|open bar|happy hour|saideira|esquenta|cachaça|vodka|whisky|oktoberfest/i;
+for (const { id } of LEVELS) {
+  if (poolFor(ALL.id, id).some((w) => adult.includes(w.cat))) fail(`Tudo / ${id}: tema +18 entrou sem liberar`);
+  if (pairsFor(ALL.id, id).some((p) => adult.includes(p.cat))) fail(`pares Tudo / ${id}: tema +18 entrou sem liberar`);
+  for (const a of adult) {
+    if (poolFor(a, id).some((w) => w.cat === a)) fail(`${a} / ${id}: tema +18 escolhido sem liberar`);
+    if (pairsFor(a, id).some((p) => p.cat === a)) fail(`pares ${a} / ${id}: tema +18 escolhido sem liberar`);
+    if (!poolFor(a, id, [a]).every((w) => w.cat === a)) fail(`${a} / ${id}: liberado não sorteia só dele`);
+    if (!poolFor(ALL.id, id, ['comida', a]).some((w) => w.cat === a)) fail(`Tudo / ${id}: liberado e não entrou`);
+  }
+  const leak = poolFor(ALL.id, id).filter((w) => BEBIDA.test(w.word)).map((w) => w.word);
+  const leakP = pairsFor(ALL.id, id).filter((p) => p.cat === 'festa' && p.pair.some((x) => BEBIDA.test(x)));
+  if (leak.length) fail(`Tudo / ${id}: bebida fora do +18: ${leak.join(', ')}`);
+  if (leakP.length) fail(`pares Festa / ${id}: bebida: ${leakP.map((p) => p.pair.join('/')).join(', ')}`);
+}
+console.log(`  ${adult.join(', ')}: fora do Tudo sem liberar`);
 console.log(fails ? `\n${fails} falha(s).` : '\nTudo certo.');
 process.exit(fails ? 1 : 0);
