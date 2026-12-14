@@ -52,7 +52,7 @@ export const PAIRS = {
     ],
     dificil: [
       ['Planetário', 'Observatório'], ['Farol', 'Torre de vigia'], ['Vulcão', 'Gêiser'], ['Caverna', 'Mina'],
-      ['Pântano', 'Manguezal'], ['Geleira', 'Iceberg'], ['Vinícola', 'Cervejaria'], ['Mosteiro', 'Convento'],
+      ['Pântano', 'Manguezal'], ['Geleira', 'Iceberg'], ['Olaria', 'Serraria'], ['Mosteiro', 'Convento'],
       ['Brechó', 'Bazar'], ['Sebo', 'Antiquário'], ['Haras', 'Estábulo'], ['Usina hidrelétrica', 'Represa'],
       ['Ferro-velho', 'Lixão'], ['Machu Picchu', 'Chichén Itzá'], ['Pão de Açúcar', 'Corcovado'],
       ['Lençóis Maranhenses', 'Jalapão'], ['Pantanal', 'Amazônia'],
@@ -112,7 +112,7 @@ export const PAIRS = {
     dificil: [
       ['Grampeador', 'Furador de papel'], ['Fita adesiva', 'Cola'], ['Estetoscópio', 'Termômetro'],
       ['Bússola', 'Mapa'], ['Ampulheta', 'Cronômetro'], ['Lupa', 'Microscópio'], ['Binóculo', 'Luneta'],
-      ['Abridor de latas', 'Saca-rolhas'], ['Ralador', 'Peneira'], ['Funil', 'Concha'],
+      ['Abridor de latas', 'Espremedor de alho'], ['Ralador', 'Peneira'], ['Funil', 'Concha'],
       ['Cortador de unha', 'Lixa de unha'], ['Pinça', 'Alicate'], ['Chave de fenda', 'Chave inglesa'],
       ['Furadeira', 'Parafusadeira'], ['Fita métrica', 'Régua'], ['Cadeado', 'Corrente'], ['Dedal', 'Agulha'],
       ['Ioiô', 'Pião'],
@@ -145,13 +145,13 @@ export const PAIRS = {
       ['Contador', 'Economista'], ['Farmacêutico', 'Químico'], ['Nutricionista', 'Nutrólogo'],
       ['Fonoaudiólogo', 'Otorrino'], ['Arqueólogo', 'Paleontólogo'], ['Astrônomo', 'Astrólogo'],
       ['Biólogo marinho', 'Oceanógrafo'], ['Tradutor', 'Intérprete'], ['Locutor', 'Narrador esportivo'],
-      ['Roteirista', 'Escritor'], ['Cenógrafo', 'Figurinista'], ['Sommelier', 'Barman'],
+      ['Roteirista', 'Escritor'], ['Cenógrafo', 'Figurinista'], ['Chef de cozinha', 'Cozinheiro'],
       ['Açougueiro', 'Peixeiro'], ['Sapateiro', 'Alfaiate'], ['Marceneiro', 'Carpinteiro'],
       ['Vidraceiro', 'Serralheiro'], ['Leiloeiro', 'Corretor de imóveis'], ['Mergulhador', 'Salva-vidas'],
     ],
     impossivel: [
       ['Ourives', 'Joalheiro'], ['Cartógrafo', 'Geógrafo'], ['Taxidermista', 'Embalsamador'],
-      ['Apicultor', 'Pecuarista'], ['Luthier', 'Afinador de piano'], ['Enólogo', 'Cervejeiro'],
+      ['Apicultor', 'Pecuarista'], ['Luthier', 'Afinador de piano'], ['Ceramista', 'Escultor'],
       ['Ferreiro', 'Soldador'], ['Relojoeiro', 'Técnico de celular'],
       ['Restaurador de obras de arte', 'Curador de museu'], ['Ventríloquo', 'Marionetista'], ['Dublê', 'Acrobata'],
       ['Paparazzo', 'Repórter fotográfico'], ['Tabelião', 'Escrivão'], ['Cerimonialista', 'Organizador de eventos'],
@@ -246,7 +246,7 @@ export const PAIRS = {
       ['Terroir', 'Safra'], ['Malte', 'Lúpulo'], ['Fermentação', 'Destilação'], ['Destilaria', 'Alambique'],
       ['Taninos', 'Acidez'], ['Brut', 'Demi-sec'], ['Vermute', 'Bitter'], ['Grappa', 'Mezcal'],
       ['Steinhäger', 'Conhaque'], ['Vinho do Porto', 'Vinho Madeira'], ['Oktoberfest', 'Festa da Uva'],
-      ['Lei seca', 'Bafômetro'], ['Single malt', 'Blend'], ['Rótulo', 'Garrafa'],
+      ['Lei seca', 'Bafômetro'], ['Single malt', 'Blend'], ['Rótulo', 'Rolha'],
     ],
   },
   transporte: {

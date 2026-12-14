@@ -68,7 +68,7 @@ export const CATEGORIES = [
       ],
       dificil: [
         'Cartório', 'Autoescola', 'Planetário', 'Aquário', 'Observatório', 'Farol', 'Vulcão',
-        'Caverna', 'Pântano', 'Geleira', 'Manguezal', 'Vinícola', 'Sambódromo', 'Mosteiro', 'Ateliê',
+        'Caverna', 'Pântano', 'Geleira', 'Manguezal', 'Olaria', 'Sambódromo', 'Mosteiro', 'Ateliê',
         'Estúdio de tatuagem', 'Brechó', 'Hemocentro', 'Casa de câmbio', 'Sebo', 'Haras',
         'Usina hidrelétrica', 'Ferro-velho', 'Oásis', 'Muralha da China', 'Coliseu',
         'Estátua da Liberdade', 'Machu Picchu', 'Pão de Açúcar', 'Lençóis Maranhenses', 'Pantanal',
@@ -132,7 +132,7 @@ export const CATEGORIES = [
       ],
       dificil: [
         'Grampeador', 'Clipe de papel', 'Fita adesiva', 'Estetoscópio', 'Termômetro', 'Bússola',
-        'Ampulheta', 'Lupa', 'Binóculo', 'Abridor de latas', 'Saca-rolhas', 'Ralador', 'Peneira',
+        'Ampulheta', 'Lupa', 'Binóculo', 'Abridor de latas', 'Espremedor de alho', 'Ralador', 'Peneira',
         'Funil', 'Rolo de massa', 'Batedeira', 'Cortador de unha', 'Pinça', 'Alicate',
         'Chave de fenda', 'Furadeira', 'Fita métrica', 'Extintor de incêndio', 'Cadeado', 'Dedal',
         'Régua', 'Apontador', 'Borracha', 'Estilingue', 'Ioiô', 'Pião',
@@ -165,12 +165,12 @@ export const CATEGORIES = [
       dificil: [
         'Contador', 'Economista', 'Farmacêutico', 'Fisioterapeuta', 'Nutricionista', 'Fonoaudiólogo',
         'Arqueólogo', 'Astrônomo', 'Geólogo', 'Biólogo marinho', 'Meteorologista', 'Tradutor',
-        'Locutor', 'Dublador', 'Roteirista', 'Cenógrafo', 'Maquiador', 'Sommelier', 'Barista',
+        'Locutor', 'Dublador', 'Roteirista', 'Cenógrafo', 'Maquiador', 'Chef de cozinha', 'Barista',
         'Açougueiro', 'Sapateiro', 'Marceneiro', 'Vidraceiro', 'Soldador', 'Leiloeiro',
         'Corretor de imóveis', 'Despachante', 'Mergulhador',
       ],
       impossivel: [
-        'Ourives', 'Cartógrafo', 'Taxidermista', 'Apicultor', 'Luthier', 'Enólogo', 'Ferreiro',
+        'Ourives', 'Cartógrafo', 'Taxidermista', 'Apicultor', 'Luthier', 'Ceramista', 'Ferreiro',
         'Relojoeiro', 'Afinador de piano', 'Restaurador de obras de arte', 'Ventríloquo', 'Dublê',
         'Paparazzo', 'Tabelião', 'Oficial de justiça', 'Cerimonialista', 'Calígrafo', 'Perfumista',
         'Perito criminal', 'Astrólogo', 'Tarólogo', 'Ombudsman',
@@ -248,7 +248,7 @@ export const CATEGORIES = [
       facil: [
         'Cerveja', 'Chope', 'Vinho', 'Caipirinha', 'Champanhe', 'Cachaça', 'Vodka', 'Whisky', 'Tequila',
         'Happy hour', 'Bar', 'Boteco', 'Ressaca', 'Open bar', 'Saideira', 'Barman', 'Petisco', 'Balde de gelo',
-        'Drink', 'Garrafa de vinho', 'Copo de cerveja', 'Brinde de champanhe',
+        'Drink', 'Petiscaria', 'Copo americano', 'Cooler',
       ],
       medio: [
         'Quentão', 'Caipiroska', 'Espumante', 'Sidra', 'Gin tônica', 'Mojito', 'Margarita', 'Sangria',
