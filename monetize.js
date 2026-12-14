@@ -125,6 +125,8 @@ export function createGuestAdTracker() {
       return b;
     },
     reveals: () => reveals.size,
+    // Rodadas que o convidado jogou ao vivo nesta sala (as primeiras ficam sem anúncio).
+    played: () => live.size,
   };
 }
 
@@ -212,6 +214,8 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   let adsPaused = false; //    faixa de idade ficou mais restrita depois do initialize: sem anúncio até reabrir
   let initAudience = null; //   faixa usada no initialize desta sessão
   let skipNextInterstitial = false; // a rodada liberada por vídeo não ganha intersticial em cima
+  let storeBusy = 0; //    compra ou restauração em andamento
+  let refreshing = null; //  conferência da compra em andamento (refresh)
   let interstitialsShown = 0; //  nesta sessão
   let nudged = false; //          oferta depois do 2º intersticial: uma vez por sessão
   let bannerCreated = false; //   showBanner já chamado nesta sessão (depois só esconde e volta)
@@ -312,16 +316,20 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   // Só volta depois que o anúncio fecha, pra rodada não começar por baixo dele.
   // guest: convidado que entrou pelo app (não gasta o pulo da rodada liberada por vídeo
   // e não conta pro convite de compra, que é do anfitrião).
-  // atBreak (convidado): o anfitrião já decidiu que é intervalo de anúncio; só falta não ter o Completo.
-  async function beforeRound(mode, { guest = false, atBreak = false } = {}) {
+  // atBreak (convidado): o anfitrião está mostrando o anúncio dele agora; o convidado vê o seu se não
+  // tem o Completo e já jogou ao vivo as rodadas livres do começo (played).
+  // onShow (anfitrião): chamado quando o anúncio já abriu na tela (pra avisar a roda do intervalo).
+  async function beforeRound(mode, { guest = false, atBreak = false, played = 0, onShow = null } = {}) {
     roundsStarted += 1;
     if (!guest && skipNextInterstitial) { skipNextInterstitial = false; return false; }
     const a = ads();
-    const due = guest && atBreak ? !premium : shouldShowInterstitial(roundsStarted, getConfig(), premium);
+    const skip = Math.max(MIN_FREE_ROUNDS, Number(getConfig()?.ad_interstitial?.skip_first_rounds) || 0);
+    const due = guest && atBreak ? !premium && played >= skip : shouldShowInterstitial(roundsStarted, getConfig(), premium);
     if (!a || !adsReady || adsPaused || !due) return false;
     const w = await closeWatcher(a, EV.interstitial, CLOSE_TIMEOUT_MS.interstitial);
     try {
       await a.showInterstitial();
+      if (onShow) { try { await onShow(); } catch { /* avisar a roda não pode travar o anúncio */ } }
       if (!guest) interstitialsShown += 1;
       track('ad_interstitial', { mode, round: roundsStarted });
       await w.closed;
@@ -365,6 +373,10 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   // shown: produto da tela em que a pessoa tocou. Se a janela da promoção virou nesse meio tempo,
   // devolve 'changed' em vez de cobrar outro preço.
   async function buy(from = '', shown = null) {
+    storeBusy += 1;
+    try { return await buyNow(from, shown); } finally { storeBusy -= 1; }
+  }
+  async function buyNow(from, shown) {
     const s = store();
     if (!s || !storeReady) await startStore();
     if (!store() || !storeReady) return 'unavailable';
@@ -397,6 +409,10 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
 
   // Restaurar compra (troca de celular, reinstalação): 'ok', 'none' ou 'unavailable'.
   async function restore() {
+    storeBusy += 1;
+    try { return await restoreNow(); } finally { storeBusy -= 1; }
+  }
+  async function restoreNow() {
     if (!store() || !storeReady) await startStore();
     if (!store() || !storeReady) return 'unavailable';
     try {
@@ -411,16 +427,20 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
 
   // App voltou pra frente: confere de novo a compra (pagamento pendente que compensou, compra
   // feita em outro aparelho). Devolve true quando o Completo acabou de ficar ativo.
-  async function refresh() {
+  // Uma conferência por vez, e nenhuma enquanto uma compra ou restauração está aberta.
+  function refresh() {
     const s = store();
-    if (!s || !storeReady || premium) return false;
-    try {
-      const { customerInfo } = await s.getCustomerInfo();
-      if (!setPremium(customerInfo)) return false;
-      track('purchase', { product: 'refresh', promo: false, from: 'pending' });
-      removeBanner();
-      return true;
-    } catch { return false; }
+    if (!s || !storeReady || premium || storeBusy) return Promise.resolve(false);
+    refreshing ??= (async () => {
+      try {
+        const { customerInfo } = await s.getCustomerInfo();
+        if (premium || storeBusy || !setPremium(customerInfo)) return false;
+        track('purchase_confirmed', {});
+        removeBanner();
+        return true;
+      } catch { return false; } finally { refreshing = null; }
+    })();
+    return refreshing;
   }
 
   // Opções de anúncio (exigência do formulário de consentimento do Google).
@@ -484,10 +504,6 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     beforeRound,
     ageChanged,
     refresh,
-    // O próximo beforeRound do anfitrião vai mostrar intersticial? (pros convidados do app verem o deles
-    // no mesmo intervalo, com a rodada parada, e não por cima da rodada seguinte)
-    adDue: () => !skipNextInterstitial && !!ads() && adsReady && !adsPaused
-      && shouldShowInterstitial(roundsStarted + 1, getConfig(), premium),
     watchToUnlock,
     watchForQr: () => watchToUnlock('qr'),
     banner,

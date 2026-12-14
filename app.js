@@ -164,6 +164,7 @@ const shared = new Map(); // anfitrião: id do jogador -> { pub, key }
 let hostKey = null; //   jogador: chave compartilhada com o anfitrião
 let hostPubSeen = null;
 const guestAds = createGuestAdTracker();
+const BREAK_MIN_MS = 8000; // intervalo mínimo de anúncio antes da rodada (o dos convidados pode durar mais que o do anfitrião)
 let pendingCard = null;
 let lastHello = 0;
 const cid = randomId(6); // id desta aba (separa avisos de queda antigos dos novos)
@@ -440,7 +441,8 @@ async function hostHello(m) {
   }
   // Celular antigo de quem voltou por outro: só entra de novo (como pessoa nova) se pedir.
   if (H.moved?.includes(m.id)) {
-    if (!m.rejoin) return schedulePublish();
+    // Pedir pra entrar de novo ou escolher um lugar vago é pedido explícito; o hello automático, não.
+    if (!m.rejoin && typeof m.seat !== 'string') return schedulePublish();
     H.moved = H.moved.filter((x) => x !== m.id);
   }
   const name = cleanName(m.name) || 'Jogador';
@@ -669,14 +671,21 @@ async function startRound() {
   if (!H || H.players.length < minPlayers(H)) return;
   if (!freeCheck(H.settings, (k, v) => { H.settings[k] = v; saveHost(); schedulePublish(); })) return render();
   if (money.qrLocked(H.players.length) && !(await unlockQr(H.players.length))) return render();
+  // Quando o anúncio do anfitrião abre na tela, a roda fica sabendo do intervalo (brk) e os convidados
+  // do app veem o deles. A rodada só começa depois de um intervalo mínimo, pra não começar por cima.
   let adShown = false;
-  if (money.adDue()) {
-    H.brk = (H.round?.n ?? 0) + 1;
-    await publishState();
-  }
+  let brkAt = 0;
   try {
-    adShown = await money.beforeRound('qr');
+    adShown = await money.beforeRound('qr', {
+      onShow: async () => {
+        if (!S.host) return;
+        S.host.brk = (S.host.round?.n ?? 0) + 1;
+        brkAt = Date.now();
+        await publishState();
+      },
+    });
   } finally {
+    if (brkAt) await sleep(Math.max(0, BREAK_MIN_MS - (Date.now() - brkAt)));
     if (S.host?.brk) {
       delete S.host.brk;
       schedulePublish();
@@ -1185,7 +1194,7 @@ function playerAdCheck(st) {
   const n = guestAds.onState(st, S.me?.joined ? S.me.id : null);
   if (n === null || !isNative()) return;
   if (document.visibilityState !== 'visible' || dlg?.open) return;
-  money.beforeRound('qr_player', { guest: true, atBreak: true }).catch(() => {});
+  money.beforeRound('qr_player', { guest: true, atBreak: true, played: guestAds.played() }).catch(() => {});
 }
 
 // Convite pra baixar o app, só pra convidado no navegador do Android (no iPhone ainda não há app).
@@ -1210,6 +1219,7 @@ async function playerOnMessage(kind, text) {
     try { st = await unseal(roomKey, text); } catch { return; }
     if (S.view && typeof st.seq === 'number' && st.seq < S.view.seq) return; // mensagem velha
     const prevSession = S.view?.hs;
+    const wasOut = !!S.view && !!(S.view.kicked?.includes(S.me.id) || S.view.moved?.includes(S.me.id));
     const phaseKey = (r) => r && `${r.n}:${r.phase}:${r.draw ?? ''}`;
     const prevPhase = phaseKey(S.view?.round);
     S.view = st;
@@ -1225,6 +1235,7 @@ async function playerOnMessage(kind, text) {
       holdRoom(false); // sem rodada pra segurar: o celular pode apagar a tela e fechar a conexão
     }
     if (S.me.joined && !st.closed && !out) {
+      if (wasOut) holdRoom(true); // voltou pra roda (entrou de novo)
       const listed = st.players?.some((p) => p.id === S.me.id);
       rememberRoom();
       if (listed && S.me.seat) {
@@ -3331,6 +3342,7 @@ async function boot() {
   if (alive) {
     S.mode = 'host';
     S.host = saved;
+    delete S.host.brk; // intervalo de anúncio de antes do app fechar
     S.hostView = saved.round ? 'round' : 'lobby';
     await hostConnect();
     keepAwake();

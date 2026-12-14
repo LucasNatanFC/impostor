@@ -443,38 +443,43 @@ const SETTINGS = (key = 'goog_teste') => ({
   eq(g.onState(st(7, 'playing'), null), null, 'sem ter entrado: nada');
   eq(g.onState(st(8, 'playing'), 'eu'), null, 'rodada 8 começa');
   eq(g.onState(st(8, 'reveal', { brk: 9 }), 'eu'), 9, 'outro intervalo mais tarde: anúncio de novo');
+  eq(g.played(), 5, 'conta as rodadas jogadas ao vivo (1, 3, 4, 5 e 8)');
   ok(g.reveals() >= 3, 'conta as revelações que o convidado jogou (convite pra baixar)');
   g.reset();
   eq(g.reveals(), 0, 'sala nova zera a contagem');
   eq(g.onState(st(8, 'reveal', { brk: 9 }), 'eu'), null, 'depois de entrar de novo, intervalo sem ver a rodada: nada');
 }
 
-// Convidado no intervalo do anfitrião: vê o intersticial mesmo sem o próprio ritmo; com o Completo, nunca.
+// Convidado no intervalo do anfitrião: vê o intersticial depois das rodadas livres; com o Completo, nunca.
 {
   const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
   const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
   await m.start();
-  eq(await m.beforeRound('qr_player', { guest: true, atBreak: true }), true, 'intervalo do anfitrião: convidado vê o dele');
+  eq(await m.beforeRound('qr_player', { guest: true, atBreak: true, played: 1 }), false, 'convidado que só jogou 1 rodada: sem anúncio');
+  eq(await m.beforeRound('qr_player', { guest: true, atBreak: true, played: 2 }), true, 'intervalo do anfitrião depois de 2 rodadas: convidado vê o dele');
   const p = fakePurchases({ owned: true });
   const m2 = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } }), Purchases: p }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
   await m2.start();
-  eq(await m2.beforeRound('qr_player', { guest: true, atBreak: true }), false, 'convidado com o Completo: sem anúncio');
+  eq(await m2.beforeRound('qr_player', { guest: true, atBreak: true, played: 5 }), false, 'convidado com o Completo: sem anúncio');
 }
 
-// adDue diz antes se o próximo beforeRound do anfitrião vai mostrar intersticial.
+// onShow do anfitrião: só é chamado quando o anúncio abriu de verdade.
 {
   const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
   const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
   await m.start();
-  let agreed = 0;
-  for (let i = 0; i < 8; i += 1) {
-    const due = m.adDue();
-    const shown = await m.beforeRound('qr');
-    if (due === shown) agreed += 1;
-  }
-  eq(agreed, 8, 'adDue bate com o intersticial de verdade em todas as rodadas');
-  const m3 = createMonetize({ native: () => false, plugins: () => ({}), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
-  eq(m3.adDue(), false, 'no navegador: nunca');
+  let calls = 0;
+  let shown = 0;
+  for (let i = 0; i < 6; i += 1) if (await m.beforeRound('qr', { onShow: () => { calls += 1; } })) shown += 1;
+  eq(calls, shown, 'avisa a roda uma vez por anúncio mostrado');
+  ok(shown >= 1, 'houve anúncio nas 6 rodadas');
+  const bad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  bad.showInterstitial = async () => { throw new Error('no fill'); };
+  const m2 = createMonetize({ native: () => true, plugins: () => ({ AdMob: bad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m2.start();
+  let badCalls = 0;
+  for (let i = 0; i < 6; i += 1) await m2.beforeRound('qr', { onShow: () => { badCalls += 1; } });
+  eq(badCalls, 0, 'sem anúncio pra mostrar (sem estoque): a roda não entra em intervalo');
 }
 
 // Idade trocada pra mais restrita enquanto o AdMob inicializa: anúncios pausados até reabrir.
@@ -508,6 +513,20 @@ const SETTINGS = (key = 'goog_teste') => ({
   eq(await m.refresh(), true, 'pagamento compensou: Completo ativo ao voltar pro app');
   eq(m.isPremium(), true, 'Completo ativo');
   eq(await m.refresh(), false, 'com o Completo, refresh não faz nada');
+}
+
+// Duas conferências juntas (app voltando pra frente duas vezes) contam uma só.
+{
+  const p = fakePurchases();
+  let paid = false;
+  const gci = p.getCustomerInfo;
+  p.getCustomerInfo = async () => { await tick(); return paid ? { customerInfo: { entitlements: { active: { completo: { isActive: true } } } } } : gci(); };
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } }), Purchases: p }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  paid = true;
+  const both = await Promise.all([m.refresh(), m.refresh()]);
+  eq(both.filter(Boolean).length <= 2 && both[0] === both[1], true, 'as duas chamadas recebem a mesma resposta');
+  eq(m.isPremium(), true, 'Completo ativo');
 }
 
 // Convidado não gasta o pulo do vídeo nem conta pro lembrete de compra do anfitrião.
