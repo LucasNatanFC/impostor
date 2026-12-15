@@ -120,3 +120,19 @@ export function holdRoom(on) {
     (on ? p.ligar() : p.desligar())?.catch?.(() => {});
   } catch { /* app antigo sem o plugin */ }
 }
+
+// Faixa de idade que a Google Play informa (API Play Age Signals, plugin do próprio app, IdadePlayPlugin.java).
+// Devolve { adult: true } só quando a Play compartilha a idade e ela é 18 ou mais. Qualquer outra resposta
+// (sem compartilhar, verificação pendente, erro, app antigo sem o plugin, site) vira { adult: false }.
+// A idade não sai do celular: o app só guarda, na memória, se é 18+ ou não.
+export async function playAgeRange() {
+  const p = plugin('IdadePlay');
+  if (!p) return { adult: false, status: 'sem_plugin' };
+  try {
+    const r = await p.consultar();
+    const lower = Number.isInteger(r?.ageLower) ? r.ageLower : null;
+    return { adult: r?.status === 'shared' && lower !== null && lower >= 18, status: String(r?.status || 'erro') };
+  } catch {
+    return { adult: false, status: 'erro' };
+  }
+}

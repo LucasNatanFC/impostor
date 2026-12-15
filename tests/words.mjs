@@ -36,27 +36,39 @@ for (const c of CATEGORIES) {
 for (const { id } of LEVELS) console.log(`  Tudo / ${id}: ${poolFor(ALL.id, id).length} palavras diferentes`);
 console.log(`  Total: ${total} palavras`);
 
-// Tema +18: fora do "Tudo" e do próprio tema sem a lista de liberados; só entra quando o app libera.
-console.log('\nTema +18');
-const adult = CATEGORIES.filter((c) => c.adult).map((c) => c.id);
-if (!adult.length || !adult.every(isAdultCat)) fail('falta o tema +18');
+// Palavras +18 (bebida): nunca são um tema na tela; só entram dentro do Festa, escolhido sozinho,
+// quando o app libera (Play 18+, sala toda 18+ e Completo). Fora do "Tudo" sempre.
+console.log('\nPalavras +18 dentro do Festa');
+const adult = CATEGORIES.filter((c) => c.adult);
+if (!adult.length || !adult.every((c) => isAdultCat(c.id))) fail('faltam as palavras +18');
+if (!adult.every((c) => c.mergeInto === 'festa')) fail('palavras +18 fora do Festa');
+const ids = adult.map((c) => c.id);
 const BEBIDA = /cerve|chope|vinho|vin[ií]cola|en[oó]log|sommelier|barman|saca-rolhas|caipi|champanh|quentão|ressaca(?! moral)|open bar|happy hour|saideira|esquenta|cachaça|vodka|whisky|oktoberfest|drink|boteco|\bbar\b/i;
 for (const { id } of LEVELS) {
-  if (poolFor(ALL.id, id).some((w) => adult.includes(w.cat))) fail(`Tudo / ${id}: tema +18 entrou sem liberar`);
-  if (pairsFor(ALL.id, id).some((p) => adult.includes(p.cat))) fail(`pares Tudo / ${id}: tema +18 entrou sem liberar`);
-  for (const a of adult) {
-    if (poolFor(a, id).some((w) => w.cat === a)) fail(`${a} / ${id}: tema +18 escolhido sem liberar`);
-    if (pairsFor(a, id).some((p) => p.cat === a)) fail(`pares ${a} / ${id}: tema +18 escolhido sem liberar`);
-    if (!poolFor(a, id, [a]).every((w) => w.cat === a)) fail(`${a} / ${id}: liberado não sorteia só dele`);
-    if (poolFor(ALL.id, id, ['comida', a]).some((w) => w.cat === a)) fail(`Tudo / ${id}: +18 liberado entrou no Tudo (só escolhido sozinho)`);
-    if (pairsFor(ALL.id, id, ['comida', a]).some((p) => p.cat === a)) fail(`pares Tudo / ${id}: +18 liberado entrou no Tudo`);
-    if (!pairsFor(a, id, [a]).every((p) => p.cat === a)) fail(`pares ${a} / ${id}: liberado não sorteia só dele`);
+  // Só as palavras que existem apenas na lista +18 (Fermentação também está em Comida, por exemplo).
+  const safeWords = new Set(CATEGORIES.filter((c) => !c.adult).flatMap((c) => c.words[id]));
+  const adultWords = new Set(adult.flatMap((c) => c.words[id]).filter((w) => !safeWords.has(w)));
+  const has = (pool) => pool.some((w) => adultWords.has(w.word));
+  const hasP = (pool) => pool.some((p) => p.pair.some((x) => BEBIDA.test(x)));
+  // Sem liberar: nem no Tudo, nem no Festa, nem pelo id antigo.
+  for (const [name, pool] of [['Tudo', poolFor(ALL.id, id)], ['Festa', poolFor('festa', id)], ['Festa grátis', poolFor('festa', id, ['festa'])], ['id antigo', poolFor(ids[0], id)]]) {
+    if (has(pool)) fail(`${name} / ${id}: palavra +18 sem liberar`);
   }
+  for (const [name, pool] of [['Tudo', pairsFor(ALL.id, id)], ['Festa', pairsFor('festa', id)], ['Festa grátis', pairsFor('festa', id, ['festa'])], ['id antigo', pairsFor(ids[0], id)]]) {
+    if (hasP(pool)) fail(`pares ${name} / ${id}: bebida sem liberar`);
+  }
+  // Liberado: entra no Festa, com o id do Festa (a carta nunca mostra +18), e nunca no Tudo.
+  const open = poolFor('festa', id, ['festa', ...ids]);
+  if (!open.every((w) => w.cat === 'festa')) fail(`Festa / ${id}: palavra liberada saiu com outro tema`);
+  if (![...adultWords].every((w) => open.some((x) => x.word === w))) fail(`Festa / ${id}: liberado sem todas as palavras +18`);
+  if (has(poolFor(ALL.id, id, ['comida', 'festa', ...ids]))) fail(`Tudo / ${id}: +18 liberado entrou no Tudo`);
+  if (!pairsFor('festa', id, ['festa', ...ids]).every((p) => p.cat === 'festa')) fail(`pares Festa / ${id}: par liberado saiu com outro tema`);
+  if (hasP(pairsFor(ALL.id, id, ['comida', 'festa', ...ids]))) fail(`pares Tudo / ${id}: +18 liberado entrou no Tudo`);
   const leak = poolFor(ALL.id, id).filter((w) => BEBIDA.test(w.word)).map((w) => w.word);
-  const leakP = pairsFor(ALL.id, id).filter((p) => p.pair.some((x) => BEBIDA.test(x)));
   if (leak.length) fail(`Tudo / ${id}: bebida fora do +18: ${leak.join(', ')}`);
-  if (leakP.length) fail(`pares Tudo / ${id}: bebida fora do +18: ${leakP.map((p) => p.pair.join('/')).join(', ')}`);
+  const leakF = poolFor('festa', id).filter((w) => BEBIDA.test(w.word)).map((w) => w.word);
+  if (leakF.length) fail(`Festa / ${id}: bebida no Festa de todos: ${leakF.join(', ')}`);
 }
-console.log(`  ${adult.join(', ')}: fora do Tudo sem liberar`);
+console.log('  só dentro do Festa e só quando o app libera');
 console.log(fails ? `\n${fails} falha(s).` : '\nTudo certo.');
 process.exit(fails ? 1 : 0);

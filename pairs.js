@@ -5,7 +5,7 @@
 // Impossível: quase a mesma coisa (saudade e nostalgia).
 // Para adicionar, inclua um par [palavra, parecida] no tema e no nível.
 
-import { CATEGORIES, levelOf } from './words.js';
+import { CATEGORIES, levelOf, shownCatId, extrasFor } from './words.js';
 
 export const PAIRS = {
   comida: {
@@ -314,17 +314,18 @@ export const PAIRS = {
 
 // Lista de { pair: [a, b], cat } pro tema e nível ("tudo" junta todos os temas).
 // `allowed` (lista de ids): no "Todos os temas", só sorteia desses (temas liberados no modo grátis).
-// Tema +18 só entra quando está em `allowed`, como no poolFor.
+// Pares +18 só entram dentro do tema deles (Festa), escolhido sozinho, quando estão em `allowed`, como no poolFor.
 export function pairsFor(catId, level, allowed = null) {
   const lv = levelOf(level);
+  const id = shownCatId(catId);
   const open = (c) => (allowed ? allowed.includes(c.id) : !c.adult);
-  // "Tudo" nunca sorteia o tema +18: ele só entra quando é escolhido sozinho.
+  // "Tudo" nunca sorteia par +18.
   const all = CATEGORIES.filter((c) => open(c) && !c.adult).map((c) => c.id);
   const safe = CATEGORIES.filter((c) => !c.adult).map((c) => c.id);
-  const one = PAIRS[catId] && CATEGORIES.some((c) => c.id === catId && (!c.adult || open(c)));
-  const cats = one ? [catId] : all.length ? all : safe;
+  const one = PAIRS[id] && CATEGORIES.some((c) => c.id === id && !c.adult);
+  const cats = one ? [id, ...extrasFor(id, allowed).map((c) => c.id)] : all.length ? all : safe;
   const out = [];
-  for (const cat of cats) for (const pair of PAIRS[cat]?.[lv] || []) out.push({ pair, cat });
+  for (const cat of cats) for (const pair of PAIRS[cat]?.[lv] || []) out.push({ pair, cat: shownCatId(cat) });
   return out;
 }
 

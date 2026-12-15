@@ -239,11 +239,12 @@ export const CATEGORIES = [
     },
   },
   {
-    // Só no app Android, pra quem respondeu 18 anos ou mais (numa sala com QR vale a idade de quem cria a sala).
-    // Fica fora do "Tudo" de quem não tem 18 anos e de quem joga no navegador. Bebida e balada; nada além disso.
+    // Palavras de bebida: não é um tema na tela. Entram dentro do tema Festa só quando o app libera
+    // (a Play informa 18 anos ou mais, todos da sala também, e o Migué Completo). Nunca no "Tudo" nem no site.
     id: 'festa18',
-    label: 'Festa +18',
+    label: 'Festa',
     adult: true,
+    mergeInto: 'festa',
     words: {
       facil: [
         'Cerveja', 'Chope', 'Vinho', 'Caipirinha', 'Champanhe', 'Cachaça', 'Vodka', 'Whisky', 'Tequila',
@@ -334,8 +335,12 @@ export const ALL = { id: 'tudo', label: 'Tudo' };
 const byId = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 const levelIds = new Set(LEVELS.map((l) => l.id));
 
-// Tema só pra maiores de 18 (o app decide quem pode ver; aqui ele nunca entra no "Tudo" sem pedir).
+// Palavras +18 (bebida): nunca são um tema na tela; entram dentro de outro tema (mergeInto) quando o app libera.
 export const isAdultCat = (id) => !!byId[id]?.adult;
+// Tema que aparece no lugar de um id antigo de +18 (configuração salva com 'festa18' vira 'festa').
+export const shownCatId = (id) => byId[id]?.mergeInto ?? id;
+// Listas +18 que entram junto do tema `id` quando `allowed` libera.
+export const extrasFor = (id, allowed) => CATEGORIES.filter((c) => c.adult && c.mergeInto === id && !!allowed?.includes(c.id));
 
 export const labelFor = (id) => (id === ALL.id ? ALL.label : byId[id]?.label ?? ALL.label);
 export const levelOf = (id) => (levelIds.has(id) ? id : DEFAULT_LEVEL);
@@ -343,15 +348,17 @@ export const levelLabel = (id) => LEVELS.find((l) => l.id === levelOf(id)).label
 
 // Lista de { word, cat } para o tema e o nível escolhidos ("tudo" junta todos os temas, sem repetir palavra).
 // `allowed` (lista de ids): no "Todos os temas", só sorteia desses (temas liberados no modo grátis).
-// Tema +18 só entra quando está em `allowed` (sem `allowed`, fica de fora, até escolhido sozinho).
+// Palavras +18 só entram dentro do tema delas (Festa), escolhido sozinho, e só quando estão em `allowed`.
+// Saem com o id do tema da tela (cat: 'festa'), então ninguém vê "+18" na carta.
 export function poolFor(catId, level = DEFAULT_LEVEL, allowed = null) {
   const lv = levelOf(level);
+  const id = shownCatId(catId);
   const open = (c) => (allowed ? allowed.includes(c.id) : !c.adult);
   const safe = CATEGORIES.filter((c) => !c.adult);
-  // "Tudo" nunca sorteia o tema +18: ele só entra quando é escolhido sozinho.
+  // "Tudo" nunca sorteia palavra +18.
   const all = CATEGORIES.filter((c) => open(c) && !c.adult);
-  const one = byId[catId] && (!byId[catId].adult || open(byId[catId])) ? byId[catId] : null;
-  const cats = one ? [one] : all.length ? all : safe;
+  const one = byId[id] && !byId[id].adult ? byId[id] : null;
+  const cats = one ? [one, ...extrasFor(one.id, allowed)] : all.length ? all : safe;
   const seen = new Set();
   const pool = [];
   for (const c of cats) {
@@ -359,7 +366,7 @@ export function poolFor(catId, level = DEFAULT_LEVEL, allowed = null) {
       const k = word.toLocaleLowerCase('pt-BR');
       if (seen.has(k)) continue;
       seen.add(k);
-      pool.push({ word, cat: c.id });
+      pool.push({ word, cat: c.mergeInto ?? c.id });
     }
   }
   return pool;

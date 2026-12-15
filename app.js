@@ -7,14 +7,14 @@ import {
   newKeyPair, deriveShared, randomId, randInt, shuffle,
 } from './net.js';
 import { openRoom, isKnownServer, SUPABASE_SERVER } from './transport.js';
-import { CATEGORIES, ALL, LEVELS, DEFAULT_LEVEL, poolFor, labelFor, levelOf, isAdultCat } from './words.js';
+import { CATEGORIES, ALL, LEVELS, DEFAULT_LEVEL, poolFor, labelFor, levelOf, isAdultCat, shownCatId } from './words.js';
 import { pairsFor, pairKey } from './pairs.js';
 import {
   asList, joinNames, tally, normalize, guessMatches, guessersFor, outcome, verdictText, scoreboard, awards, POINTS,
 } from './rules.js';
 import qrcode from './vendor/qrcode.js';
 import * as L from './local.js';
-import { isNative, guestOnlySite, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp, holdRoom } from './native.js';
+import { isNative, guestOnlySite, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp, holdRoom, playAgeRange } from './native.js';
 import { createMetrics } from './metrics.js';
 import { createMonetize, freeTier, createGuestAdTracker } from './monetize.js';
 import { createFirebase } from './firebase.js';
@@ -163,14 +163,19 @@ const money = createMonetize({
   onBanner: (h) => document.documentElement.style.setProperty('--ad-banner', `${Math.round(h) || 0}px`),
 });
 
-// Temas que o "Todos os temas" pode sortear agora (no grátis, só os liberados). null = todos.
-// Tema +18 (Festa +18): só no app Android, pra quem respondeu 18 anos ou mais. Numa sala com QR vale a
-// idade de quem cria a sala, porque todos recebem as palavras do anfitrião. No navegador não aparece.
-const adultOk = () => isNative() && platform() === 'android' && store.get(AGE_KEY) === '18mais';
-const shownCats = () => CATEGORIES.filter((c) => !c.adult || adultOk());
+// Palavras de bebida (dentro do tema Festa): só no app Android, pra quem a Google Play informa ter 18 anos
+// ou mais e que também respondeu 18 ou mais na nossa pergunta. Sem resposta da Play, ou com erro, ficam de fora.
+// Numa sala com QR, todos que estão na sala também precisam estar no app com 18+ pela Play: quem entra pelo
+// site (sem idade da Play) faz a sala inteira jogar o Festa sem bebida. No navegador nunca aparecem.
+let playAdult = false;
+const adultOk = () => isNative() && platform() === 'android' && playAdult && store.get(AGE_KEY) === '18mais';
+const roomAdult = (H) => adultOk() && H.players.every((p) => p.id === H.id || p.adult === true);
+const drinkOk = () => (S.mode === 'host' ? !!S.host && roomAdult(S.host) : S.mode === 'local' ? adultOk() : false);
+// Temas na tela: as listas +18 nunca aparecem como tema (entram dentro do Festa).
+const shownCats = () => CATEGORIES.filter((c) => !c.adult);
 // Temas que o "Tudo" pode sortear: sempre uma lista, pra o tema +18 só entrar quando a idade deixa.
 const allowedCats = () => {
-  const ids = shownCats().map((c) => c.id);
+  const ids = [...shownCats().map((c) => c.id), ...(drinkOk() ? CATEGORIES.filter((c) => c.adult).map((c) => c.id) : [])];
   return money.allowedCats(ids) ?? ids;
 };
 
@@ -505,8 +510,9 @@ async function hostHello(m) {
   }
   const wasLocked = money.qrLocked(H.players.length);
   const shown = p && p.raw === name && p.name ? p.name : uniqueName(H, m.id, name);
-  if (p) Object.assign(p, { name: shown, raw: name, pub: m.pub, on: true, offAt: 0, cid: m.cid });
-  else H.players.push((p = { id: m.id, name: shown, raw: name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
+  const adult = m.adult === true;
+  if (p) Object.assign(p, { name: shown, raw: name, pub: m.pub, on: true, offAt: 0, cid: m.cid, adult });
+  else H.players.push((p = { id: m.id, name: shown, raw: name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players), adult }));
   if (!wasLocked && money.qrLocked(H.players.length)) {
     toast(`${shown} entrou e a sala passou do limite grátis de ${money.qrMax()} pessoas.`);
     buzz(40);
@@ -1100,7 +1106,8 @@ function forgetRoom() {
 async function sendHello(rejoin = false) {
   if (!net || !S.me) return;
   lastHello = Date.now();
-  const hello = { t: 'hello', id: S.me.id, name: S.me.name, pub: S.me.kp.pub, cid, rejoin, ...(S.me.seat ? { seat: S.me.seat } : {}) };
+  // adult: este celular tem 18+ pela Google Play (o anfitrião só põe bebida no Festa se todos tiverem).
+  const hello = { t: 'hello', id: S.me.id, name: S.me.name, pub: S.me.kp.pub, cid, rejoin, ...(adultOk() ? { adult: true } : {}), ...(S.me.seat ? { seat: S.me.seat } : {}) };
   net.send('inbox', await seal(roomKey, hello));
 }
 
@@ -1264,8 +1271,8 @@ async function passJudge() {
   toast('Pedido enviado. Já vão sortear outro juiz.');
 }
 
-// Convidado (juiz) segue o tema que o anfitrião escolheu, até o +18: quem vale é a idade do anfitrião.
-const suggestCats = (src) => (S.mode === 'host' ? allowedCats() : isAdultCat(src?.cat) ? [src.cat] : null);
+// Convidado (juiz) recebe sugestões do tema escolhido, sempre sem palavras de bebida.
+const suggestCats = () => (S.mode === 'host' ? allowedCats() : null);
 
 function suggestWord() {
   const src = S.mode === 'host' ? S.host.settings : S.view;
@@ -1690,7 +1697,7 @@ function viewAge() {
   <section class="screen screen--msg screen--age">
     <div class="paper tilt-l"><div class="slip slip--msg">
       <h1 class="slip-big" tabindex="-1" data-focus>Qual a sua idade?</h1>
-      <span class="slip-small">Serve pra ajustar anúncios, estatísticas e o tema +18 à sua idade. Fica só neste celular.</span>
+      <span class="slip-small">Serve pra ajustar anúncios e estatísticas à sua idade. Fica só neste celular.</span>
     </div></div>
     <div class="actions">
       <button class="btn btn-ghost" type="button" data-act="age" data-age="menos13">Menos de 13 anos</button>
@@ -1799,11 +1806,8 @@ async function unlockFeature(kind, id) {
 // Antes de começar: opção trancada que ficou salva (liberada por vídeo numa sessão anterior)
 // volta pra uma grátis, com aviso. Devolve false quando mudou algo, pra pessoa ver antes de começar.
 function freeCheck(st, set) {
-  if (isAdultCat(st.cat) && !adultOk()) {
-    set('cat', ALL.id);
-    toast('O tema Festa +18 é só pra quem tem 18 anos ou mais. Voltei pro Tudo. Confira e comece de novo.');
-    return false;
-  }
+  // Configuração antiga com o tema Festa +18: vira Festa (as palavras de bebida entram só quando a idade deixa).
+  if (isAdultCat(st.cat)) set('cat', shownCatId(st.cat));
   const changed = [];
   if (money.locked('cat', st.cat)) { set('cat', ALL.id); changed.push('o tema'); }
   if (money.locked('level', levelOf(st.level))) { set('level', freeTier(S.config).levels.includes(DEFAULT_LEVEL) ? DEFAULT_LEVEL : freeTier(S.config).levels[0] || DEFAULT_LEVEL); changed.push('a dificuldade'); }
@@ -1883,7 +1887,7 @@ function viewLobby() {
       <div>
         <h2 class="section-title">Tema das palavras</h2>
         <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...shownCats()].map((c) => chip('cat', c.id, c.label, H.settings.cat === c.id, 'data-act="cat" data-cat')).join('')}
+          ${[ALL, ...shownCats()].map((c) => chip('cat', c.id, c.label, shownCatId(H.settings.cat) === c.id, 'data-act="cat" data-cat')).join('')}
         </div>
       </div>
       <div>
@@ -2411,7 +2415,7 @@ function viewLocalSetup() {
       <div>
         <h2 class="section-title">Tema das palavras</h2>
         <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...shownCats()].map((c) => chip('cat', c.id, c.label, s.cat === c.id, 'data-act="cat" data-cat')).join('')}
+          ${[ALL, ...shownCats()].map((c) => chip('cat', c.id, c.label, shownCatId(s.cat) === c.id, 'data-act="cat" data-cat')).join('')}
         </div>
       </div>
       <div>
@@ -2892,11 +2896,10 @@ async function showRules() {
 
 const AGE_LABEL = { menos13: 'menos de 13 anos', '13a17': 'de 13 a 17 anos', '18mais': '18 anos ou mais' };
 
-// Idade mudou pra menos de 18: o tema +18 sai das configurações salvas na hora (sala e um celular só).
+// Configuração salva com o antigo tema Festa +18 vira Festa (a idade decide a cada rodada se a bebida entra).
 function dropAdultTheme() {
-  if (adultOk()) return;
-  if (S.host && isAdultCat(S.host.settings.cat)) { S.host.settings.cat = ALL.id; saveHost(); schedulePublish(); }
-  if (S.local && isAdultCat(S.local.settings.cat)) { L.setSetting(S.local, 'cat', ALL.id); saveLocal(); }
+  if (S.host && isAdultCat(S.host.settings.cat)) { S.host.settings.cat = shownCatId(S.host.settings.cat); saveHost(); schedulePublish(); }
+  if (S.local && isAdultCat(S.local.settings.cat)) { L.setSetting(S.local, 'cat', shownCatId(S.local.settings.cat)); saveLocal(); }
   render();
 }
 
@@ -2904,7 +2907,7 @@ async function changeAge() {
   const cur = store.get(AGE_KEY);
   const ret = await sheet(`
     <h2 class="sheet-title">Faixa de idade</h2>
-    <p>Usada só pra ajustar anúncios, estatísticas e o tema +18 à sua idade.${AGE_LABEL[cur] ? ` Agora: ${AGE_LABEL[cur]}.` : ''}</p>
+    <p>Usada só pra ajustar anúncios e estatísticas à sua idade.${AGE_LABEL[cur] ? ` Agora: ${AGE_LABEL[cur]}.` : ''}</p>
     <div class="stack">
       ${Object.entries(AGE_LABEL).map(([id, label]) => `<button class="btn btn-paper" type="button" data-ret="${id}">${label[0].toUpperCase()}${label.slice(1)}</button>`).join('')}
       <button class="link link--paper" type="button" data-ret="close">Fechar</button>
@@ -3286,7 +3289,7 @@ app.addEventListener('click', async (e) => {
     case 'round': S.hostView = 'round'; render(); break;
     case 'lobby': S.hostView = 'lobby'; render(); break;
     case 'cat':
-      if (isAdultCat(el.dataset.cat) && !adultOk()) { render(); break; }
+      if (isAdultCat(el.dataset.cat)) { render(); break; }
       if (el.hasAttribute('data-locked') && !(await unlockFeature('cat', el.dataset.cat))) { render(); break; }
       setSetting('cat', el.dataset.cat);
       break;
@@ -3485,8 +3488,18 @@ async function askAge() {
   await ageAnswered;
 }
 
+// Idade pela Google Play (só no app Android). Não trava a abertura: até a resposta chegar, sem bebida.
+// Se chegar com 18+ e este celular já está numa sala como convidado, avisa o anfitrião de novo.
+async function checkPlayAge() {
+  const r = await playAgeRange();
+  const was = adultOk();
+  playAdult = r.adult === true;
+  if (!was && adultOk() && S.me?.joined && S.mode !== 'host') sendHello().catch(() => {});
+}
+
 async function boot() {
   await askAge();
+  checkPlayAge().catch(() => {});
   syncFirebase();
   track('app_open', {});
   // No app, um convite que abriu o app chega como link: vira o # da página, como no site.
