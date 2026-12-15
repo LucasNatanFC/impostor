@@ -162,6 +162,10 @@ const safeStorage = () => {
   try { return globalThis.localStorage; } catch { return null; }
 };
 
+// Sem internet: o celular diz que está desconectado, ou o AdMob devolveu erro de rede (código 2).
+// "Sem vídeo agora" (código 3) e o resto não são falta de internet.
+const isOffline = (e) => globalThis.navigator?.onLine === false || String(e?.code ?? '') === '2';
+
 // Vídeo fechado antes do fim (AdMob) e compra desistida ou já feita (RevenueCat: códigos 1 e 6).
 const adCancelled = (e) => e?.code === 'REWARDED_AD_CANCELLED';
 const buyCancelled = (e) => e?.userCancelled === true || e?.data?.userCancelled === true || String(e?.code) === '1';
@@ -389,13 +393,14 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     }
   }
 
-  // Vídeo com prêmio: 'ok' (liberou), 'cancelled' (fechou antes) ou 'unavailable'.
+  // Vídeo com prêmio: 'ok' (liberou), 'cancelled' (fechou antes), 'offline' (sem internet)
+  // ou 'unavailable' (o AdMob não tinha vídeo pra mandar agora, ou anúncio desligado).
   // what: 'qr' (sala QR completa) ou 'cat:festa', 'level:dificil', 'mode:judge'. Vale até fechar o app.
   async function watchToUnlock(what = 'qr') {
     const a = ads();
     if (!a) return 'unavailable';
     if (!adsReady) await startAds();
-    if (!adsReady || adsPaused) return 'unavailable';
+    if (!adsReady || adsPaused) return isOffline() ? 'offline' : 'unavailable';
     let w = null;
     try {
       await a.prepareRewardVideoAd(adOpts(adIds().rewarded));
@@ -408,7 +413,11 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       await w.closed; //                espera fechar antes de começar a rodada
       return 'ok';
     } catch (e) {
-      return adCancelled(e) ? 'cancelled' : 'unavailable';
+      if (adCancelled(e)) return 'cancelled';
+      const offline = isOffline(e);
+      // Só o código do erro (ex.: 3 = sem vídeo pra mandar), pra ver no painel por que não veio.
+      track('ad_reward_fail', { code: String(e?.code ?? '').slice(0, 12), offline });
+      return offline ? 'offline' : 'unavailable';
     } finally {
       w?.stop();
     }

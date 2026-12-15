@@ -1647,7 +1647,7 @@ async function unlockFeature(kind, id) {
   if (ret === 'watch') {
     const res = await money.watchToUnlock(`${kind}:${id}`);
     if (res === 'ok') { toast(`${what} está ${done} até você fechar o app.`); return true; }
-    toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, então não liberou.' : 'Nenhum vídeo disponível agora. Tente de novo com internet.');
+    toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, então não liberou.' : videoFailText(res));
   }
   return false;
 }
@@ -2841,6 +2841,11 @@ function offerBox() {
     <p class="muted">Pagamento único, sem assinatura. Vale pra sempre nesta conta da loja.</p>`;
 }
 
+// Vídeo com prêmio que não veio: sem internet ou o AdMob sem vídeo pra mandar agora.
+const videoFailText = (res) => (res === 'offline'
+  ? 'Sem internet pra carregar o vídeo. Conecte e tente de novo.'
+  : 'Nenhum vídeo disponível agora. Tente de novo daqui a pouco.');
+
 // Folha de oferta: compra, vídeo (quando faz sentido), restaurar e "Agora não".
 // O botão de compra leva o produto mostrado (buy:<id>): se a promoção acabar antes do toque, não cobra outro preço.
 function offerSheet({ title, lead = '', watch = '', from = '' }) {
@@ -2896,7 +2901,7 @@ async function unlockQr(n) {
   if (ret === 'watch') {
     const res = await money.watchForQr();
     if (res === 'ok') { toast('Sala liberada até você fechar o app.'); return true; }
-    toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, a sala continua no limite.' : 'Nenhum vídeo disponível agora. Tente de novo com internet.');
+    toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, a sala continua no limite.' : videoFailText(res));
     return false;
   }
   if (ret?.startsWith('buy')) return buyComplete('qr_limit', ret);

@@ -324,6 +324,23 @@ const SETTINGS = (key = 'goog_teste') => ({
   ok(again.isPremium(), 'compra lembrada sem internet');
 }
 
+// Vídeo que não veio: "sem vídeo agora" (código 3) não é falta de internet; erro de rede (código 2) é.
+{
+  const failing = (code) => {
+    const ad = fakeAdMob();
+    ad.prepareRewardVideoAd = async () => { const e = new Error('falhou'); e.code = code; throw e; };
+    return ad;
+  };
+  const events = [];
+  const noFill = createMonetize({ native: () => true, plugins: () => ({ AdMob: failing('3') }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(), track: (e, p) => events.push([e, p]) });
+  await noFill.start();
+  eq(await noFill.watchForQr(), 'unavailable', 'sem vídeo pra mandar: não culpa a internet');
+  ok(events.some(([e, p]) => e === 'ad_reward_fail' && p.code === '3' && p.offline === false), 'evento com o código do erro');
+  const net = createMonetize({ native: () => true, plugins: () => ({ AdMob: failing('2') }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await net.start();
+  eq(await net.watchForQr(), 'offline', 'erro de rede: sem internet');
+}
+
 // Cancelamentos e falhas não travam nada.
 {
   const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ rewardCancels: true }), Purchases: fakePurchases({ cancel: true }) }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
