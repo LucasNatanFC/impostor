@@ -321,6 +321,12 @@ try {
     const expected = imps4.includes(p.name) ? 'Seu migué colou!' : 'Os impostores deram o migué!';
     check(v?.kind === 'missed' && v.text === expected, `${p.name} vê "${v?.text}"`);
   }
+  // O É no resultado: assobiando quando o migué colou, pra toda a roda.
+  const faces4 = await Promise.all(everyone.map((p) => p.page.$eval('.verdict [data-face]', (el) => el.dataset.face).catch(() => null)));
+  check(faces4.every((f) => f === 'assobiando'), `todos veem o É assobiando (${faces4.join(', ')})`);
+  await sleep(800);
+  await shot(everyone.find((p) => p.name === X), '18b-migue-colou');
+  await shot(everyone.find((p) => p.name === imps4[0]), '18c-migue-colou-impostor');
   const t4 = await tallyOf(host);
   check(t4[X] === 5 && t4[Y] === 1, `placar com 6 pessoas, cada um circulando só 1 nome (${JSON.stringify(t4)})`);
 
