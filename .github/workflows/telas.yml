@@ -7,7 +7,7 @@ on:
     branches: [telas-migue]
 
 permissions:
-  contents: read
+  contents: write # guarda as telas nesta mesma branch temporária
 
 jobs:
   telas:
@@ -29,6 +29,16 @@ jobs:
         run: node tests/telas-loja.mjs
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      - name: Guardar as telas na branch
+        if: always()
+        run: |
+          mkdir -p telas-ci
+          cp tests/screens/loja-*.png tests/screens/14-votacao.png tests/screens/15-resultado.png tests/screens/18b-migue-colou.png tests/screens/18c-migue-colou-impostor.png telas-ci/ 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f telas-ci
+          git commit -m "Telas geradas no CI" || exit 0
+          git push origin HEAD:telas-migue
       - uses: actions/upload-artifact@v4
         if: always()
         with:
