@@ -9,10 +9,22 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
-        <!-- AdMob: ID do aplicativo (em values/strings.xml). Hoje é o de teste do Google. -->
+        <!-- AdMob: ID do aplicativo (em values/strings.xml), o real do app Migué no AdMob do Lucas. -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="@string/admob_app_id" />
+
+        <!-- Firebase Analytics: começa desligado e o jogo liga depois da pergunta de idade
+             (só pra 13 anos ou mais, firebase.js). Nunca coleta o ID de publicidade nem o
+             Android ID, e não manda dado pra anúncio personalizado (ECA Digital, menores). -->
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_ssaid_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_storage" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_user_data" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_analytics_storage" android:value="false" />
+        <meta-data android:name="google_analytics_automatic_screen_reporting_enabled" android:value="false" />
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
@@ -37,8 +49,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
-                <data android:host="jubartgames.github.io" />
-                <data android:pathPrefix="/migue_impostor" />
+                <data android:host="migue-impostor.web.app" />
+                <!-- Só a página do jogo (o convite vem nela, depois do #). A política de privacidade
+                     e outras páginas do site abrem no navegador, não no app. -->
+                <data android:path="/" />
+                <data android:path="/index.html" />
             </intent-filter>
 
         </activity>
@@ -59,4 +74,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Segura o processador por até 10 min quando a tela apaga no meio da sala (SalaAcordadaPlugin). Não pede nada ao usuário. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Compra do Migué Completo pela Google Play (RevenueCat). A biblioteca de faturamento já traz
+         esta permissão; fica escrita aqui pra Play Console liberar os produtos no app desde o 1º envio. -->
+    <uses-permission android:name="com.android.vending.BILLING" />
 </manifest>

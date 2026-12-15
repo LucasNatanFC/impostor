@@ -13,8 +13,10 @@ android {
     defaultConfig {
         applicationId "com.jubart.impostor"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // O pacote da loja passa -PversionCode (número da execução do CI, sobe a cada envio)
+        // e -PversionName. Sem eles (APK de teste), fica 1 / 1.0.
+        versionCode((project.findProperty('versionCode') ?: '1') as int)
+        versionName((project.findProperty('versionName') ?: '1.0') as String)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,10 +24,27 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Chave de envio (upload key) da Play: só existe no CI do pacote da loja (pacote-loja.yml),
+    // que a decifra num arquivo temporário. Nada de chave ou senha no repositório.
+    def uploadStore = System.getenv('MIGUE_UPLOAD_STORE')
+    signingConfigs {
+        if (uploadStore) {
+            upload {
+                storeFile file(uploadStore)
+                storeType 'PKCS12'
+                storePassword System.getenv('MIGUE_UPLOAD_PASSWORD')
+                keyAlias 'upload'
+                keyPassword System.getenv('MIGUE_UPLOAD_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
+            // Sem encolher o código (R8) na primeira versão: o pacote da loja roda o mesmo código
+            // que os APKs de teste, sem risco de o R8 tirar algo que um plugin usa por reflexão.
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (uploadStore) signingConfig signingConfigs.upload
         }
     }
 }
@@ -36,6 +55,8 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // Faixa de idade da Google Play (palavras de bebida no Festa só para 18+). IdadePlayPlugin.java.
+    implementation 'com.google.android.play:age-signals:0.0.6'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
@@ -43,11 +64,13 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+// Firebase (Crashlytics e Analytics): o google-services.json não fica no repositório, que é público.
+// O CI grava o arquivo a partir do segredo GOOGLE_SERVICES_JSON antes de compilar. Sem o arquivo,
+// o app compila sem Firebase (os plugins ficam parados e o jogo segue normal).
+def servicesJSON = file('google-services.json')
+if (servicesJSON.exists() && servicesJSON.text.trim()) {
+    apply plugin: 'com.google.gms.google-services'
+    apply plugin: 'com.google.firebase.crashlytics'
+} else {
+    logger.warn("google-services.json não encontrado: APK sem Firebase (Crashlytics e Analytics desligados).")
 }

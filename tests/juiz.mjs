@@ -217,9 +217,9 @@ try {
   await click(host, '[data-act=reveal]');
   for (const p of all) {
     const v = await verdictOf(p);
-    if (v?.kind !== 'missed') check(false, `${p.name} devia ver que o impostor enganou a roda (viu "${v?.text}")`);
+    if (v?.kind !== 'missed') check(false, `${p.name} devia ver que o impostor deu o migué na roda (viu "${v?.text}")`);
   }
-  check(true, 'quando a roda erra, todo mundo vê que o impostor enganou a roda');
+  check(true, 'quando a roda erra, todo mundo vê que o impostor deu o migué na roda');
 
   console.log('\n6. Tirar o juiz enquanto ele escolhe; quem volta entra na rodada');
   await click(host, '[data-act=start]');

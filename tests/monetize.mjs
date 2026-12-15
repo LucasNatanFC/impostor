@@ -21,8 +21,10 @@ ok(!qrNeedsUnlock(5, CFG), '5 pessoas cabem no grátis');
 ok(qrNeedsUnlock(6, CFG), '6 pessoas pedem liberação');
 ok(!qrNeedsUnlock(6, CFG, true), 'comprou: sem limite');
 ok(!qrNeedsUnlock(6, CFG, false, true), 'vídeo assistido: sem limite na sessão');
-eq(priceText(null, 19.9), 'R$ 19,90', 'preço da configuração');
+eq(priceText(null, 19.9, true), 'R$ 19,90', 'sem loja, celular do Brasil: preço da configuração');
+eq(priceText(null, 19.9, false), '', 'sem loja, fora do Brasil: sem número, nunca R$');
 eq(priceText('R$ 18,99', 19.9), 'R$ 18,99', 'preço da loja vence');
+eq(priceText('9,90 €', 19.9, false), '9,90 €', 'preço da loja em euro, fora do Brasil');
 
 // Oferta: R$ 19,90 cheio; R$ 9,90 só dentro da janela, até o fim do dia em Brasília.
 {
@@ -218,6 +220,43 @@ const SETTINGS = (key = 'goog_teste') => ({
   ok(!m3.offer().promo && m3.price() === 'R$ 19,90', 'sem produto de promoção, preço cheio');
 }
 
+// Preço fora do Brasil (Portugal): nunca R$, nunca moedas misturadas.
+{
+  const far = new Date(Date.now() + 10 * 86400e3).toISOString().slice(0, 10);
+  const cfg = { ...CFG, offer: { promo_until: far, promo_kind: 'sale' } };
+  const eur = () => {
+    const p = fakePurchases();
+    p.getProducts = async () => ({ products: [{ identifier: 'impostor_completo', priceString: '9,90 €' }, { identifier: 'impostor_completo_promo', priceString: '4,99 €' }] });
+    return p;
+  };
+  const offline = () => { const p = fakePurchases(); p.getProducts = async () => { throw new Error('sem internet'); }; return p; };
+  const mk = (rc, storage, brazil) => createMonetize({ native: () => true, plugins: () => ({ Purchases: rc }), getConfig: () => cfg, storage, settings: SETTINGS(), brazil: () => brazil });
+
+  const pt = mk(eur(), mem(), false);
+  await pt.start();
+  eq([pt.price(), pt.fullPrice()], ['4,99 €', '9,90 €'], 'Portugal: preços da loja em euro');
+
+  const ptOff = mk(offline(), mem(), false);
+  await ptOff.start();
+  eq([ptOff.price(), ptOff.fullPrice()], ['', ''], 'Portugal sem internet, nada guardado: sem número');
+
+  const brOff = mk(offline(), mem(), true);
+  await brOff.start();
+  eq([brOff.price(), brOff.fullPrice()], ['R$ 9,90', 'R$ 19,90'], 'Brasil sem internet: reais da configuração');
+
+  const kept = mem();
+  await mk(eur(), kept, true).start();
+  const again = mk(offline(), kept, true);
+  await again.start();
+  eq([again.price(), again.fullPrice()], ['4,99 €', '9,90 €'], 'sem internet: último preço da loja guardado vence os reais');
+
+  const partial = fakePurchases();
+  partial.getProducts = async () => ({ products: [{ identifier: 'impostor_completo', priceString: '' }, { identifier: 'impostor_completo_promo', priceString: '4,99 €' }] });
+  const mix = mk(partial, mem(), true);
+  await mix.start();
+  eq([mix.price(), mix.fullPrice()], ['4,99 €', ''], 'loja respondeu pela metade: não completa com R$');
+}
+
 // Banner: só quando pedido, esconde e volta sem pedir outro anúncio; some com a compra e para menor que ficou mais restrito.
 {
   const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
@@ -283,6 +322,40 @@ const SETTINGS = (key = 'goog_teste') => ({
   eq(await m.restore(), 'ok', 'restaurar acha a compra');
   const again = createMonetize({ native: () => true, plugins: () => ({}), getConfig: () => CFG, storage: store, settings: SETTINGS() });
   ok(again.isPremium(), 'compra lembrada sem internet');
+}
+
+// Vídeo que não veio: "sem vídeo agora" (código 3) não é falta de internet; erro de rede (código 2) é.
+{
+  const failing = (code) => {
+    const ad = fakeAdMob();
+    ad.prepareRewardVideoAd = async () => { const e = new Error('falhou'); e.code = code; throw e; };
+    return ad;
+  };
+  const events = [];
+  const noFill = createMonetize({ native: () => true, plugins: () => ({ AdMob: failing('3') }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(), track: (e, p) => events.push([e, p]) });
+  await noFill.start();
+  eq(await noFill.watchForQr(), 'unavailable', 'sem vídeo pra mandar: não culpa a internet');
+  ok(events.some(([e, p]) => e === 'ad_reward_fail' && p.code === '3' && p.offline === false), 'evento com o código do erro');
+  const net = createMonetize({ native: () => true, plugins: () => ({ AdMob: failing('2') }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await net.start();
+  eq(await net.watchForQr(), 'offline', 'erro de rede: sem internet');
+
+  // Código 2 na exibição não é rede.
+  const showFail = fakeAdMob();
+  showFail.showRewardVideoAd = async () => { const e = new Error('não estava pronto'); e.code = '2'; throw e; };
+  const ev2 = [];
+  const sf = createMonetize({ native: () => true, plugins: () => ({ AdMob: showFail }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(), track: (e, p) => ev2.push([e, p]) });
+  await sf.start();
+  eq(await sf.watchForQr(), 'unavailable', 'erro na exibição: não culpa a internet');
+  ok(ev2.some(([e, p]) => e === 'ad_reward_fail' && p.stage === 'show'), 'evento diz que foi na exibição');
+
+  // Consentimento negado: AdMob não sobe, e o evento diz o motivo.
+  const denied = fakeAdMob({ consent: { status: 'OBTAINED', canRequestAds: false } });
+  const ev3 = [];
+  const dn = createMonetize({ native: () => true, plugins: () => ({ AdMob: denied }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(), track: (e, p) => ev3.push([e, p]) });
+  await dn.start();
+  eq(await dn.watchForQr(), 'unavailable', 'sem consentimento: sem vídeo');
+  ok(ev3.some(([e, p]) => e === 'ad_reward_fail' && p.code === 'consent' && p.stage === 'start'), 'evento com o motivo do consentimento');
 }
 
 // Cancelamentos e falhas não travam nada.
@@ -420,28 +493,137 @@ const SETTINGS = (key = 'goog_teste') => ({
   eq(preps.at(-1)?.npa, false, 'intersticial preparado de novo com a faixa nova');
 }
 
-// Convidado no app: anúncio só na revelação de uma rodada jogada ao vivo, com ads: true.
+// Convidado no app: anúncio só no intervalo do anfitrião (brk), depois de jogar a rodada anterior ao vivo, com ads: true.
 {
   const st = (n, phase, extra = {}) => ({ round: { n, phase, participants: ['eu', 'b'] }, ads: true, ...extra });
   const g = createGuestAdTracker();
   eq(g.onState(st(1, 'playing'), 'eu'), null, 'rodada jogando: nada');
   eq(g.onState(st(1, 'voting'), 'eu'), null, 'votação: nada');
-  eq(g.onState(st(1, 'reveal'), 'eu'), 1, 'revelação de rodada vista ao vivo: agenda');
-  eq(g.onState(st(1, 'reveal'), 'eu'), null, 'uma chance só por rodada');
-  eq(g.onState(st(2, 'reveal'), 'eu'), null, 'revelação sem ter visto a rodada (reconexão): nada');
+  eq(g.onState(st(1, 'reveal'), 'eu'), null, 'revelação sem intervalo do anfitrião: nada');
+  eq(g.onState(st(1, 'playing', { brk: 2 }), 'eu'), null, 'intervalo só conta na revelação');
+  eq(g.onState(st(1, 'reveal', { brk: 3 }), 'eu'), null, 'intervalo que não é da próxima rodada: nada');
+  eq(g.onState(st(1, 'reveal', { brk: 2 }), 'eu'), 2, 'intervalo do anfitrião depois de rodada vista ao vivo: anúncio');
+  eq(g.onState(st(1, 'reveal', { brk: 2 }), 'eu'), null, 'uma chance só por intervalo');
+  eq(g.onState(st(2, 'reveal', { brk: 3 }), 'eu'), null, 'revelação sem ter visto a rodada (reconexão): nada');
   eq(g.onState(st(3, 'choosing'), 'eu'), null, 'juiz escolhendo: nada');
-  eq(g.onState(st(3, 'reveal', { ads: undefined }), 'eu'), null, 'anfitrião com o Completo, no navegador ou versão antiga: nada');
+  eq(g.onState(st(3, 'reveal', { ads: undefined, brk: 4 }), 'eu'), null, 'anfitrião com o Completo, no navegador ou versão antiga: nada');
   eq(g.onState(st(4, 'playing'), 'eu'), null, 'rodada 4 começa');
-  eq(g.onState(st(4, 'reveal', { closed: true }), 'eu'), null, 'sala encerrada: nada');
+  eq(g.onState(st(4, 'reveal', { closed: true, brk: 5 }), 'eu'), null, 'sala encerrada: nada');
   eq(g.onState(st(5, 'playing'), 'eu'), null, 'rodada 5 começa');
-  eq(g.onState(st(5, 'reveal', { kicked: ['eu'] }), 'eu'), null, 'tirado da sala: nada');
+  eq(g.onState(st(5, 'reveal', { kicked: ['eu'], brk: 6 }), 'eu'), null, 'tirado da sala: nada');
   eq(g.onState({ round: { n: 6, phase: 'playing', participants: ['b'] }, ads: true }, 'eu'), null, 'fora da rodada');
-  eq(g.onState({ round: { n: 6, phase: 'reveal', participants: ['b'] }, ads: true }, 'eu'), null, 'revelação de rodada que não jogou: nada');
+  eq(g.onState({ round: { n: 6, phase: 'reveal', participants: ['b'] }, ads: true, brk: 7 }, 'eu'), null, 'intervalo depois de rodada que não jogou: nada');
   eq(g.onState(st(7, 'playing'), null), null, 'sem ter entrado: nada');
+  eq(g.onState(st(8, 'playing'), 'eu'), null, 'rodada 8 começa');
+  eq(g.onState(st(8, 'reveal', { brk: 9 }), 'eu'), 9, 'outro intervalo mais tarde: anúncio de novo');
+  eq(g.played(), 5, 'conta as rodadas jogadas ao vivo (1, 3, 4, 5 e 8)');
   ok(g.reveals() >= 3, 'conta as revelações que o convidado jogou (convite pra baixar)');
   g.reset();
   eq(g.reveals(), 0, 'sala nova zera a contagem');
-  eq(g.onState(st(8, 'reveal'), 'eu'), null, 'depois de entrar de novo, revelação sem ver a rodada: nada');
+  eq(g.onState(st(8, 'reveal', { brk: 9 }), 'eu'), null, 'depois de entrar de novo, intervalo sem ver a rodada: nada');
+}
+
+// Convidado no intervalo do anfitrião: vê o intersticial depois das rodadas livres; com o Completo, nunca.
+{
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  eq(await m.beforeRound('qr_player', { guest: true, atBreak: true, played: 1 }), false, 'convidado que só jogou 1 rodada: sem anúncio');
+  eq(await m.beforeRound('qr_player', { guest: true, atBreak: true, played: 2 }), true, 'intervalo do anfitrião depois de 2 rodadas: convidado vê o dele');
+  const p = fakePurchases({ owned: true });
+  const m2 = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } }), Purchases: p }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m2.start();
+  eq(await m2.beforeRound('qr_player', { guest: true, atBreak: true, played: 5 }), false, 'convidado com o Completo: sem anúncio');
+}
+
+// onShow do anfitrião: só é chamado quando o anúncio abriu de verdade.
+{
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  let calls = 0;
+  let shown = 0;
+  for (let i = 0; i < 6; i += 1) if (await m.beforeRound('qr', { onShow: () => { calls += 1; } })) shown += 1;
+  eq(calls, shown, 'avisa a roda uma vez por anúncio mostrado');
+  ok(shown >= 1, 'houve anúncio nas 6 rodadas');
+  const bad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  bad.showInterstitial = async () => { throw new Error('no fill'); };
+  const m2 = createMonetize({ native: () => true, plugins: () => ({ AdMob: bad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m2.start();
+  let badCalls = 0;
+  for (let i = 0; i < 6; i += 1) await m2.beforeRound('qr', { onShow: () => { badCalls += 1; } });
+  eq(badCalls, 0, 'sem anúncio pra mostrar (sem estoque): a roda não entra em intervalo');
+
+  // Com eventos do plugin: avisa só quando o anúncio abriu; falha por evento não avisa.
+  const ev = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true }, events: true });
+  let evFail = false;
+  ev.showInterstitial = async () => {
+    setTimeout(() => {
+      if (evFail) ev.fire('interstitialAdFailedToShow');
+      else { ev.fire('interstitialAdShowed'); ev.fire('interstitialAdDismissed'); }
+    }, 5);
+  };
+  const m3 = createMonetize({ native: () => true, plugins: () => ({ AdMob: ev }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m3.start();
+  let evCalls = 0;
+  let evShown = 0;
+  for (let i = 0; i < 6; i += 1) if (await m3.beforeRound('qr', { onShow: () => { evCalls += 1; } })) evShown += 1;
+  ok(evShown >= 1 && evCalls === evShown, 'anúncio aberto pelo evento: avisa a roda uma vez por anúncio');
+  evFail = true;
+  const before = evCalls;
+  for (let i = 0; i < 6; i += 1) await m3.beforeRound('qr', { onShow: () => { evCalls += 1; } });
+  eq(evCalls, before, 'anúncio que falhou ao abrir (evento): a roda não entra em intervalo');
+}
+
+// Idade trocada pra mais restrita enquanto o AdMob inicializa: anúncios pausados até reabrir.
+{
+  let age = '18mais';
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const init = ad.initialize;
+  ad.initialize = async (o) => { age = 'menos13'; return init(o); };
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(''), age: () => age });
+  await m.start();
+  let shown = false;
+  for (let i = 0; i < 10; i++) if (await m.beforeRound('qr')) shown = true;
+  eq(shown, false, 'idade mudou no meio do initialize: sem intersticial');
+  eq(await m.watchForQr(), 'unavailable', 'idade mudou no meio do initialize: sem vídeo');
+}
+
+// Pagamento pendente na loja (código 20): não é falha; quando compensa, refresh ativa o Completo.
+{
+  const p = fakePurchases();
+  let paid = false;
+  p.purchaseStoreProduct = async () => { const e = new Error('payment pending'); e.code = '20'; throw e; };
+  const gci = p.getCustomerInfo;
+  p.getCustomerInfo = async () => (paid ? { customerInfo: { entitlements: { active: { completo: { isActive: true } } } } } : gci());
+  const ad = fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } });
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: ad, Purchases: p }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  eq(await m.buy('menu'), 'pending', 'pagamento pendente: avisa que está em análise');
+  eq(m.isPremium(), false, 'pendente ainda não libera');
+  eq(await m.refresh(), false, 'ainda pendente: nada muda');
+  paid = true;
+  eq(await m.refresh(), true, 'pagamento compensou: Completo ativo ao voltar pro app');
+  eq(m.isPremium(), true, 'Completo ativo');
+  eq(await m.refresh(), false, 'com o Completo, refresh não faz nada');
+}
+
+// Duas conferências juntas (app voltando pra frente duas vezes) contam uma só.
+{
+  const p = fakePurchases();
+  let paid = false;
+  const gci = p.getCustomerInfo;
+  p.getCustomerInfo = async () => { await tick(); return paid ? { customerInfo: { entitlements: { active: { completo: { isActive: true } } } } } : gci(); };
+  const m = createMonetize({ native: () => true, plugins: () => ({ AdMob: fakeAdMob({ consent: { status: 'NOT_REQUIRED', canRequestAds: true } }), Purchases: p }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
+  await m.start();
+  paid = true;
+  let asks = 0;
+  const g2 = p.getCustomerInfo;
+  p.getCustomerInfo = async () => { asks += 1; return g2(); };
+  const both = await Promise.all([m.refresh(), m.refresh()]);
+  eq(both, [true, true], 'as duas chamadas recebem a mesma resposta');
+  eq(asks, 1, 'a loja é consultada uma vez só');
+  eq(m.isPremium(), true, 'Completo ativo');
 }
 
 // Convidado não gasta o pulo do vídeo nem conta pro lembrete de compra do anfitrião.
@@ -453,6 +635,37 @@ const SETTINGS = (key = 'goog_teste') => ({
   for (let n = 1; n <= 8; n += 1) if (await m.beforeRound('qr_player', { guest: true })) shown += 1;
   ok(shown >= 2, 'convidado vê o intersticial no mesmo ritmo');
   eq(m.takeNudge(), false, 'anúncios vistos como convidado não puxam o lembrete de compra');
+}
+
+
+// Correções do QA do teste fechado: aviso da loja, primeira abertura e pagamento sem direito.
+{
+  const cfg = {};
+  const rc = fakePurchases();
+  let listener = null;
+  let synced = 0;
+  rc.addCustomerInfoUpdateListener = async (cb) => { listener = cb; return 'id'; };
+  rc.syncPurchases = async () => { synced += 1; };
+  const changes = [];
+  const store1 = mem();
+  const m = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc }), getConfig: () => cfg, storage: store1, settings: SETTINGS(), onPremium: (on) => changes.push(on) });
+  await m.start();
+  ok(typeof listener === 'function', 'a loja avisa sozinha quando a compra muda');
+  eq(synced, 1, 'primeira abertura sincroniza as compras da conta, sem tela');
+  listener({ entitlements: { active: { completo: { isActive: true } } } });
+  ok(m.isPremium(), 'Pix que compensou libera pelo aviso da loja');
+  eq(changes, [true], 'a tela é avisada uma vez');
+  listener({ entitlements: { active: {} } });
+  ok(!m.isPremium(), 'reembolso pelo aviso tira o Completo');
+  const m2 = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc }), getConfig: () => cfg, storage: store1, settings: SETTINGS() });
+  await m2.start();
+  eq(synced, 1, 'a sincronização sem tela acontece uma vez só por instalação');
+
+  const rc3 = fakePurchases();
+  rc3.purchaseStoreProduct = async ({ product }) => ({ customerInfo: { entitlements: { active: {} }, allPurchasedProductIdentifiers: [product.identifier] } });
+  const m3 = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc3 }), getConfig: () => cfg, storage: mem(), settings: SETTINGS() });
+  await m3.start();
+  eq(await m3.buy('menu'), 'paid', 'pagou e o direito não veio: avisa que o pagamento chegou, não "sem conexão"');
 }
 
 console.log(`monetize: ${checks} checagens. Tudo certo.`);

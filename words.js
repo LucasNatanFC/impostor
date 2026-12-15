@@ -68,7 +68,7 @@ export const CATEGORIES = [
       ],
       dificil: [
         'Cartório', 'Autoescola', 'Planetário', 'Aquário', 'Observatório', 'Farol', 'Vulcão',
-        'Caverna', 'Pântano', 'Geleira', 'Manguezal', 'Vinícola', 'Sambódromo', 'Mosteiro', 'Ateliê',
+        'Caverna', 'Pântano', 'Geleira', 'Manguezal', 'Olaria', 'Sambódromo', 'Mosteiro', 'Ateliê',
         'Estúdio de tatuagem', 'Brechó', 'Hemocentro', 'Casa de câmbio', 'Sebo', 'Haras',
         'Usina hidrelétrica', 'Ferro-velho', 'Oásis', 'Muralha da China', 'Coliseu',
         'Estátua da Liberdade', 'Machu Picchu', 'Pão de Açúcar', 'Lençóis Maranhenses', 'Pantanal',
@@ -132,7 +132,7 @@ export const CATEGORIES = [
       ],
       dificil: [
         'Grampeador', 'Clipe de papel', 'Fita adesiva', 'Estetoscópio', 'Termômetro', 'Bússola',
-        'Ampulheta', 'Lupa', 'Binóculo', 'Abridor de latas', 'Saca-rolhas', 'Ralador', 'Peneira',
+        'Ampulheta', 'Lupa', 'Binóculo', 'Abridor de latas', 'Espremedor de alho', 'Ralador', 'Peneira',
         'Funil', 'Rolo de massa', 'Batedeira', 'Cortador de unha', 'Pinça', 'Alicate',
         'Chave de fenda', 'Furadeira', 'Fita métrica', 'Extintor de incêndio', 'Cadeado', 'Dedal',
         'Régua', 'Apontador', 'Borracha', 'Estilingue', 'Ioiô', 'Pião',
@@ -165,12 +165,12 @@ export const CATEGORIES = [
       dificil: [
         'Contador', 'Economista', 'Farmacêutico', 'Fisioterapeuta', 'Nutricionista', 'Fonoaudiólogo',
         'Arqueólogo', 'Astrônomo', 'Geólogo', 'Biólogo marinho', 'Meteorologista', 'Tradutor',
-        'Locutor', 'Dublador', 'Roteirista', 'Cenógrafo', 'Maquiador', 'Sommelier', 'Barista',
+        'Locutor', 'Dublador', 'Roteirista', 'Cenógrafo', 'Maquiador', 'Chef de cozinha', 'Barista',
         'Açougueiro', 'Sapateiro', 'Marceneiro', 'Vidraceiro', 'Soldador', 'Leiloeiro',
         'Corretor de imóveis', 'Despachante', 'Mergulhador',
       ],
       impossivel: [
-        'Ourives', 'Cartógrafo', 'Taxidermista', 'Apicultor', 'Luthier', 'Enólogo', 'Ferreiro',
+        'Ourives', 'Cartógrafo', 'Taxidermista', 'Apicultor', 'Luthier', 'Ceramista', 'Ferreiro',
         'Relojoeiro', 'Afinador de piano', 'Restaurador de obras de arte', 'Ventríloquo', 'Dublê',
         'Paparazzo', 'Tabelião', 'Oficial de justiça', 'Cerimonialista', 'Calígrafo', 'Perfumista',
         'Perito criminal', 'Astrólogo', 'Tarólogo', 'Ombudsman',
@@ -217,26 +217,54 @@ export const CATEGORIES = [
         'Aniversário', 'Casamento', 'Carnaval', 'Festa junina', 'Réveillon', 'Natal', 'Páscoa',
         'Show', 'Balão', 'Bolo de aniversário', 'Fantasia', 'Fogos de artifício', 'Parabéns',
         'Churrasco', 'Halloween', 'Presente', 'Vela de aniversário', 'Docinhos', 'Pista de dança',
-        'Amigo secreto', 'Formatura', 'Cerveja', 'Refrigerante', 'Convite', 'Música alta',
+        'Amigo secreto', 'Formatura', 'Refrigerante', 'Convite', 'Música alta',
       ],
       medio: [
-        'Balada', 'Chá de bebê', 'Happy hour', 'Luau', 'Bloco de rua', 'Quentão', 'Caipirinha',
-        'Vinho', 'Chope', 'Champanhe', 'Confete', 'Ressaca', 'Selfie', 'Brinde', 'Open bar', 'Pagode',
+        'Balada', 'Chá de bebê', 'Luau', 'Bloco de rua', 'Confete', 'Selfie', 'Brinde', 'Pagode',
         'Sertanejo', 'Forró', 'Funk', 'Samba', 'Micareta', 'Chá revelação', 'Despedida de solteiro',
         'Batizado', 'Lua de mel', 'Quadrilha', 'Serpentina', 'Abadá', 'Trio elétrico', 'Buquê',
       ],
       dificil: [
         'Correio elegante', 'Pau de sebo', 'Bem-casado', 'Lembrancinha', 'Mestre de cerimônias',
-        'Chuva de arroz', 'Valsa de 15 anos', 'Debutante', 'Pulseirinha VIP', 'Penetra', 'Saideira',
-        'Esquenta', 'Rave', 'Baile de máscaras', 'Arraiá', 'Fogueira', 'Bandeirinha', 'Pinhata',
+        'Chuva de arroz', 'Valsa de 15 anos', 'Debutante', 'Pulseirinha VIP', 'Penetra', 'Rave', 'Baile de máscaras', 'Arraiá', 'Fogueira', 'Bandeirinha', 'Pinhata',
         'Língua de sogra', 'Chapéu de aniversário', 'Gincana', 'Mestre-sala', 'Porta-bandeira',
         'Dama de honra', 'Padrinho de casamento', 'Pajem',
       ],
       impossivel: [
         'Bodas de ouro', 'Bodas de prata', 'Pular sete ondas', 'Lentilha de Ano-Novo', 'Simpatia',
         'Folia de Reis', 'Bumba meu boi', 'Festival de Parintins', 'Círio de Nazaré', 'Cavalhada',
-        'Congada', 'Oktoberfest', 'Dia dos Mortos', 'Hanukkah', 'Ano-Novo chinês', 'Mardi Gras',
+        'Congada', 'Dia dos Mortos', 'Hanukkah', 'Ano-Novo chinês', 'Mardi Gras',
         'Holi', 'Festa do Divino', 'Lavagem do Bonfim', 'After', 'Bate-volta',
+      ],
+    },
+  },
+  {
+    // Palavras de bebida: não é um tema na tela. Entram dentro do tema Festa só quando o app libera
+    // (a Play informa 18 anos ou mais, todos da sala também, e o Migué Completo). Nunca no "Tudo" nem no site.
+    id: 'festa18',
+    label: 'Festa',
+    adult: true,
+    mergeInto: 'festa',
+    words: {
+      facil: [
+        'Cerveja', 'Chope', 'Vinho', 'Caipirinha', 'Champanhe', 'Cachaça', 'Vodka', 'Whisky', 'Tequila',
+        'Happy hour', 'Bar', 'Boteco', 'Ressaca', 'Open bar', 'Saideira', 'Barman', 'Petisco', 'Balde de gelo',
+        'Drink', 'Petiscaria', 'Copo americano', 'Cooler',
+      ],
+      medio: [
+        'Quentão', 'Caipiroska', 'Espumante', 'Sidra', 'Gin tônica', 'Mojito', 'Margarita', 'Sangria',
+        'Batida de coco', 'Vinho quente', 'Licor', 'Rum', 'Saquê', 'Pinga', 'Shot', 'Dose dupla', 'Rodada',
+        'Adega', 'Pub', 'Carta de vinhos', 'Esquenta', 'Cervejaria',
+      ],
+      dificil: [
+        'Rabo de galo', 'Negroni', 'Moscow mule', 'Aperol spritz', 'Cuba libre', 'Piña colada', 'Caipisaquê',
+        'Chope de vinho', 'Cerveja artesanal', 'IPA', 'Sommelier', 'Saca-rolhas', 'Decanter', 'Coqueteleira',
+        'Pé-sujo', 'Barril', 'Torneira de chope', 'Choperia', 'Degustação', 'Rolha', 'Taça de vinho', 'Clericot',
+      ],
+      impossivel: [
+        'Terroir', 'Malte', 'Lúpulo', 'Fermentação', 'Destilaria', 'Alambique', 'Safra', 'Taninos', 'Brut',
+        'Vermute', 'Bitter', 'Grappa', 'Mezcal', 'Steinhäger', 'Vinho do Porto', 'Oktoberfest', 'Lei seca',
+        'Bafômetro', 'Rótulo', 'Single malt', 'Harmonização',
       ],
     },
   },
@@ -307,16 +335,30 @@ export const ALL = { id: 'tudo', label: 'Tudo' };
 const byId = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 const levelIds = new Set(LEVELS.map((l) => l.id));
 
+// Palavras +18 (bebida): nunca são um tema na tela; entram dentro de outro tema (mergeInto) quando o app libera.
+export const isAdultCat = (id) => !!byId[id]?.adult;
+// Tema que aparece no lugar de um id antigo de +18 (configuração salva com 'festa18' vira 'festa').
+export const shownCatId = (id) => byId[id]?.mergeInto ?? id;
+// Listas +18 que entram junto do tema `id` quando `allowed` libera.
+export const extrasFor = (id, allowed) => CATEGORIES.filter((c) => c.adult && c.mergeInto === id && !!allowed?.includes(c.id));
+
 export const labelFor = (id) => (id === ALL.id ? ALL.label : byId[id]?.label ?? ALL.label);
 export const levelOf = (id) => (levelIds.has(id) ? id : DEFAULT_LEVEL);
 export const levelLabel = (id) => LEVELS.find((l) => l.id === levelOf(id)).label;
 
 // Lista de { word, cat } para o tema e o nível escolhidos ("tudo" junta todos os temas, sem repetir palavra).
 // `allowed` (lista de ids): no "Todos os temas", só sorteia desses (temas liberados no modo grátis).
+// Palavras +18 só entram dentro do tema delas (Festa), escolhido sozinho, e só quando estão em `allowed`.
+// Saem com o id do tema da tela (cat: 'festa'), então ninguém vê "+18" na carta.
 export function poolFor(catId, level = DEFAULT_LEVEL, allowed = null) {
   const lv = levelOf(level);
-  const all = allowed ? CATEGORIES.filter((c) => allowed.includes(c.id)) : CATEGORIES;
-  const cats = byId[catId] ? [byId[catId]] : all.length ? all : CATEGORIES;
+  const id = shownCatId(catId);
+  const open = (c) => (allowed ? allowed.includes(c.id) : !c.adult);
+  const safe = CATEGORIES.filter((c) => !c.adult);
+  // "Tudo" nunca sorteia palavra +18.
+  const all = CATEGORIES.filter((c) => open(c) && !c.adult);
+  const one = byId[id] && !byId[id].adult ? byId[id] : null;
+  const cats = one ? [one, ...extrasFor(one.id, allowed)] : all.length ? all : safe;
   const seen = new Set();
   const pool = [];
   for (const c of cats) {
@@ -324,7 +366,7 @@ export function poolFor(catId, level = DEFAULT_LEVEL, allowed = null) {
       const k = word.toLocaleLowerCase('pt-BR');
       if (seen.has(k)) continue;
       seen.add(k);
-      pool.push({ word, cat: c.id });
+      pool.push({ word, cat: c.mergeInto ?? c.id });
     }
   }
   return pool;

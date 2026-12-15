@@ -5,6 +5,13 @@ import { SITE_URL } from './config.js';
 
 const cap = () => globalThis.Capacitor;
 export const isNative = () => !!cap()?.isNativePlatform?.();
+
+// Site (navegador fora do app): serve só pra convidado entrar numa sala pelo convite.
+// Criar sala e jogar num celular só ficam no app, onde valem o grátis e o Migué Completo
+// (decisão do Lucas, 15/12/2026: pelo site dava pra jogar tudo liberado e de graça).
+// No computador de quem desenvolve (localhost) o site segue completo, pros testes automáticos.
+const DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+export const guestOnlySite = (host = globalThis.location?.hostname) => !isNative() && !DEV_HOSTS.has(String(host || '').toLowerCase());
 const plugin = (name) => (isNative() ? cap().Plugins?.[name] || null : null);
 
 // Endereço público do jogo. No app a página roda em localhost, que não serve de convite.
@@ -50,8 +57,11 @@ export function inviteHash(url) {
   try {
     const u = new URL(url);
     const site = new URL(SITE_URL);
-    // Compara o caminho sem diferenciar maiúsculas, para um link digitado com letra trocada ainda abrir.
-    if (u.origin !== site.origin || !u.pathname.toLowerCase().startsWith(site.pathname.replace(/\/$/, '').toLowerCase())) return null;
+    // Só a página do jogo: a raiz do site (ou /index.html). Compara sem diferenciar maiúsculas,
+    // para um link digitado com letra trocada ainda abrir.
+    const base = site.pathname.replace(/\/$/, '').toLowerCase();
+    const path = u.pathname.toLowerCase().replace(/\/index\.html$/, '').replace(/\/$/, '');
+    if (u.origin !== site.origin || path !== base) return null;
     return u.hash.length > 1 ? u.hash : null;
   } catch {
     return null;
@@ -109,4 +119,20 @@ export function holdRoom(on) {
   try {
     (on ? p.ligar() : p.desligar())?.catch?.(() => {});
   } catch { /* app antigo sem o plugin */ }
+}
+
+// Faixa de idade que a Google Play informa (API Play Age Signals, plugin do próprio app, IdadePlayPlugin.java).
+// Devolve { adult: true } só quando a Play compartilha a idade e ela é 18 ou mais. Qualquer outra resposta
+// (sem compartilhar, verificação pendente, erro, app antigo sem o plugin, site) vira { adult: false }.
+// A idade não sai do celular: o app só guarda, na memória, se é 18+ ou não.
+export async function playAgeRange() {
+  const p = plugin('IdadePlay');
+  if (!p) return { adult: false, status: 'sem_plugin' };
+  try {
+    const r = await p.consultar();
+    const lower = Number.isInteger(r?.ageLower) ? r.ageLower : null;
+    return { adult: r?.status === 'shared' && lower !== null && lower >= 18, status: String(r?.status || 'erro') };
+  } catch {
+    return { adult: false, status: 'erro' };
+  }
 }

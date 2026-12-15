@@ -10,6 +10,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   qr_free_max_players: 5,
   ad_interstitial: Object.freeze({ skip_first_rounds: 2, every_n_rounds: 2 }),
   price_brl: 7.9,
+  // Convite "Baixar o Migué" pro convidado no navegador: só quando o app estiver aberto a todos na Play
+  // (no teste fechado, quem não é testador cai em "item não encontrado"). Liga com play_public = true.
+  play_public: false,
 });
 
 const INSTALL_KEY = 'impostor:install';
@@ -42,6 +45,7 @@ export function mergeConfig(rows) {
   for (const row of rows) {
     const { key, value } = row || {};
     if (key === 'qr_free_max_players' && Number.isInteger(value) && value >= 3 && value <= 50) cfg.qr_free_max_players = value;
+    if (key === 'play_public' && typeof value === 'boolean') cfg.play_public = value;
     if (key === 'price_brl' && typeof value === 'number' && value > 0 && value < 1000) cfg.price_brl = value;
     // Oferta do Migué Completo e o que fica no grátis: monetize.js valida cada campo por dentro.
     if ((key === 'offer' || key === 'free_tier') && value && typeof value === 'object' && !Array.isArray(value)) cfg[key] = value;
@@ -71,6 +75,7 @@ function safeStorage() {
 export function createMetrics({
   url, key, platform = 'web', version = '0', storage = safeStorage(),
   fetch: doFetch = globalThis.fetch?.bind(globalThis), flushMs = 3000, now = () => Date.now(),
+  blocked = () => false, // ex.: quem respondeu menos de 13 anos não manda estatística
 } = {}) {
   const enabled = !!(url && key && doFetch);
   const get = (k) => { try { return JSON.parse(storage?.getItem(k)); } catch { return null; } };
@@ -88,7 +93,7 @@ export function createMetrics({
   const off = () => get(OFF_KEY) === true;
 
   function track(event, props) {
-    if (!EVENT_RE.test(event || '') || off()) return false;
+    if (!EVENT_RE.test(event || '') || off() || blocked()) return false;
     queue.push({
       install_id: installId,
       platform,
@@ -103,7 +108,7 @@ export function createMetrics({
   }
 
   async function flush({ keepalive = false } = {}) {
-    if (!enabled || sending || !queue.length || off()) return sending;
+    if (!enabled || sending || !queue.length || off() || blocked()) return sending;
     const batch = queue.slice(0, BATCH);
     sending = (async () => {
       try {
@@ -153,5 +158,8 @@ export function createMetrics({
     if (!on) { queue = []; set(QUEUE_KEY, queue); }
   }
 
-  return { track, flush, config, setEnabled, isOn: () => !off(), installId: () => installId, pending: () => queue.length };
+  // Esvazia a fila sem desligar nada (ex.: a idade mudou pra menos de 13).
+  function drop() { queue = []; set(QUEUE_KEY, queue); }
+
+  return { track, flush, config, setEnabled, drop, isOn: () => !off(), installId: () => installId, pending: () => queue.length };
 }

@@ -1,0 +1,173 @@
+# Pacote da loja do Migué (.aab) para enviar na Google Play Console.
+# Roda a cada push na branch loja. Não envia nada para a loja: o envio na Play Console é do Lucas.
+#
+# O que muda em relação ao APK de teste:
+# - anúncios reais do AdMob (MIGUE_LOJA=1 troca testing: true por false só dentro do pacote);
+# - pacote assinado com a chave de envio (upload key) da Play App Signing;
+# - versionCode = número desta execução (sobe sozinho a cada envio), versionName = APP_VERSION de config.js.
+#
+# Chave de envio: na primeira execução o CI cria a chave e guarda no repositório só a cópia
+# criptografada (android/chave-envio.p12.enc, AES-256 com PBKDF2), cifrada com o segredo
+# CHAVE_LOJA_SENHA. Sem esse segredo, nada é assinado. A senha nunca aparece no log nem no código.
+name: Pacote da loja
+
+on:
+  push:
+    branches: [loja]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pacote-loja
+  cancel-in-progress: false # duas execuções juntas poderiam criar duas chaves
+
+jobs:
+  testes:
+    name: Testes (com Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: npm test
+        run: npm test
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
+  aab:
+    name: Gerar o pacote da loja
+    needs: testes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # guardar a chave criptografada na 1ª vez e criar o rascunho de versão com o .aab
+    timeout-minutes: 30
+    env:
+      CHAVE_CIFRADA: android/chave-envio.p12.enc
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir os segredos
+        env:
+          CHAVE_LOJA_SENHA: ${{ secrets.CHAVE_LOJA_SENHA }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ "${#CHAVE_LOJA_SENHA}" -lt 20 ]; then
+            echo "::error::Falta o segredo CHAVE_LOJA_SENHA (com 20 caracteres ou mais) em Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::Falta o segredo GOOGLE_SERVICES_JSON: o pacote da loja sai com Firebase, como diz a política de privacidade."
+            exit 1
+          fi
+      - name: Criar a chave de envio (só na primeira vez) e guardar a cópia criptografada
+        env:
+          CHAVE_LOJA_SENHA: ${{ secrets.CHAVE_LOJA_SENHA }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f "$CHAVE_CIFRADA" ]; then
+            echo "A chave de envio já existe no repositório (criptografada)."
+            exit 0
+          fi
+          # Já saiu pacote da loja antes: a chave existe e sumiu da branch. Criar outra faria a Play recusar o envio.
+          if gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -q '^loja-'; then
+            echo "::error::Já existe pacote da loja, mas $CHAVE_CIFRADA não está nesta branch. Recupere o arquivo do commit do CI em vez de criar outra chave."
+            exit 1
+          fi
+          keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/nova.p12" -alias upload \
+            -keyalg RSA -keysize 4096 -validity 10000 \
+            -dname "CN=JuBart Games, O=JuBart Games, C=BR" \
+            -storepass:env CHAVE_LOJA_SENHA -keypass:env CHAVE_LOJA_SENHA
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -salt \
+            -in "$RUNNER_TEMP/nova.p12" -out "$CHAVE_CIFRADA" -pass env:CHAVE_LOJA_SENHA
+          rm -f "$RUNNER_TEMP/nova.p12"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f "$CHAVE_CIFRADA"
+          git commit -m "Chave de envio da Play (cópia criptografada, criada pelo CI)"
+          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - name: Juntar o jogo (anúncios reais) e copiar para o projeto Android
+        env:
+          MIGUE_LOJA: '1'
+        run: |
+          npm run www
+          npx cap sync android
+      - name: Configuração do Firebase (segredo GOOGLE_SERVICES_JSON)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          node -e "const j=JSON.parse(require('fs').readFileSync('android/app/google-services.json','utf8')); if(!(j.client||[]).some(c=>c?.client_info?.android_client_info?.package_name==='com.jubart.impostor')){console.error('O segredo GOOGLE_SERVICES_JSON não é do app com.jubart.impostor.');process.exit(1)}"
+      - name: Versão
+        id: versao
+        run: |
+          nome=$(node -e "const s=require('fs').readFileSync('config.js','utf8');const m=s.match(/APP_VERSION = '([^']+)'/);if(!m)process.exit(1);console.log(m[1])")
+          echo "nome=$nome" >> "$GITHUB_OUTPUT"
+          echo "codigo=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - name: Abrir a chave de envio
+        env:
+          CHAVE_LOJA_SENHA: ${{ secrets.CHAVE_LOJA_SENHA }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+            -in "$CHAVE_CIFRADA" -out "$RUNNER_TEMP/upload.p12" -pass env:CHAVE_LOJA_SENHA \
+            || { echo "::error::Não deu pra abrir a chave de envio: o segredo CHAVE_LOJA_SENHA mudou?"; exit 1; }
+          echo "Impressões digitais do certificado de envio (públicas, conferem com a Play Console):"
+          keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/upload.p12" -alias upload \
+            -storepass:env CHAVE_LOJA_SENHA | grep -E "SHA1:|SHA256:"
+      - name: Compilar o .aab assinado
+        working-directory: android
+        env:
+          MIGUE_UPLOAD_STORE: ${{ runner.temp }}/upload.p12
+          MIGUE_UPLOAD_PASSWORD: ${{ secrets.CHAVE_LOJA_SENHA }}
+          CODIGO: ${{ steps.versao.outputs.codigo }}
+          NOME: ${{ steps.versao.outputs.nome }}
+        run: ./gradlew bundleRelease --no-daemon "-PversionCode=$CODIGO" "-PversionName=$NOME"
+      - name: Conferir o pacote
+        run: |
+          aab=android/app/build/outputs/bundle/release/app-release.aab
+          test -f "$aab"
+          jarsigner -verify "$aab" | grep -q "jar verified" || { echo "::error::O .aab não está assinado."; exit 1; }
+          unzip -p "$aab" base/assets/public/config.js > "$RUNNER_TEMP/config.js"
+          if ! grep -Eq '^ {4}testing: false,' "$RUNNER_TEMP/config.js" || grep -Eq '^ {4}testing: true,' "$RUNNER_TEMP/config.js"; then
+            echo "::error::O pacote saiu com anúncios de teste."; exit 1
+          fi
+          grep -q "androidKey: 'goog_" "$RUNNER_TEMP/config.js" || { echo "::error::Falta a chave pública da RevenueCat."; exit 1; }
+          # IDs de exemplo do Google (ca-app-pub-3940256099942544) só servem pra teste: nunca no pacote da loja.
+          node tools/check-admob-ids.mjs "$RUNNER_TEMP/config.js" || { echo "::error::Os blocos de anúncio da loja estão vazios ou com IDs de exemplo do Google."; exit 1; }
+          grep -Eq '<string name="admob_app_id">ca-app-pub-[0-9]+~[0-9]+</string>' android/app/src/main/res/values/strings.xml || { echo "::error::Falta o ID do app no AdMob."; exit 1; }
+          if grep -q 3940256099942544 android/app/src/main/res/values/strings.xml; then echo "::error::O ID do app no AdMob é o de exemplo do Google."; exit 1; fi
+          manifestos=$(find android/app/build/intermediates -path '*release*' -name AndroidManifest.xml)
+          echo "Permissões do pacote:"
+          grep -ho 'uses-permission[^>]*android:name="[^"]*"' $manifestos | sed 's/.*android:name=//' | sort -u
+          grep -q 'com.android.vending.BILLING' $manifestos || { echo "::error::Falta a permissão de faturamento."; exit 1; }
+          mkdir -p saida
+          cp "$aab" "saida/migue-loja-${{ steps.versao.outputs.nome }}-codigo-${{ steps.versao.outputs.codigo }}.aab"
+      - name: Apagar a chave aberta
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.p12"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migue-loja-${{ steps.versao.outputs.codigo }}
+          path: saida/*.aab
+          retention-days: 30
+      - name: Rascunho de versão com o .aab (só quem tem acesso ao repositório vê)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "loja-${{ github.run_number }}" saida/*.aab \
+            --target "$(git rev-parse HEAD)" --draft \
+            --title "Pacote da loja ${{ github.run_number }} (versão ${{ steps.versao.outputs.nome }})" \
+            --notes "Pacote .aab assinado com a chave de envio, para a Play Console (teste interno ou fechado). Versão ${{ steps.versao.outputs.nome }}, código ${{ github.run_number }}. Anúncios reais do AdMob, compra pela RevenueCat, Firebase ligado. Rascunho: não publica nada."

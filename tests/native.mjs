@@ -1,6 +1,6 @@
 // Ponte com o app nativo (native.js), sem celular: o Capacitor é de mentira.
 import { SITE_URL } from '../config.js';
-import { isNative, siteBase, vibrate, share, inviteHash, launchInvite, onInvite } from '../native.js';
+import { isNative, guestOnlySite, siteBase, vibrate, share, inviteHash, launchInvite, onInvite, playAgeRange } from '../native.js';
 
 let fails = 0;
 const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
@@ -24,6 +24,10 @@ navigator.share = async () => { const e = new Error('x'); e.name = 'AbortError';
 check((await share({ title: 'T', text: 'x', url: 'u' })) === 'cancelled', 'fechar a folha de compartilhar não copia o link');
 delete navigator.share;
 check((await launchInvite()) === null, 'sem app, nada de link de abertura');
+check(guestOnlySite('jubartgames.github.io'), 'site público serve só pra convidado (sem criar sala nem jogar num celular só)');
+check(guestOnlySite('migue-impostor.web.app'), 'site do convite no Firebase Hosting serve só pra convidado');
+check(guestOnlySite('exemplo.test') && guestOnlySite(''), 'qualquer outro endereço também');
+check(!guestOnlySite('127.0.0.1') && !guestOnlySite('localhost') && !guestOnlySite('LOCALHOST') && !guestOnlySite('[::1]'), 'no computador de quem desenvolve o site fica completo (testes)');
 
 console.log('No app (Capacitor de mentira)');
 const listeners = {};
@@ -40,7 +44,12 @@ globalThis.Capacitor = {
   },
 };
 check(isNative(), 'com Capacitor é app');
+check(!guestOnlySite('jubartgames.github.io') && !guestOnlySite('localhost'), 'no app tudo funciona, com as regras do grátis e do Completo');
 check(siteBase() === SITE_URL, 'convite feito no app usa o site público, nunca localhost');
+check(SITE_URL === 'https://migue-impostor.web.app/', 'convite do app aponta pro site no Firebase Hosting');
+check(inviteHash(`https://migue-impostor.web.app/#r=abcdefgh123&k=${'a'.repeat(22)}&b=s`) !== null && inviteHash('https://jubartgames.github.io/migue_impostor/#r=abcdefgh123') === null, 'só o endereço novo abre a sala no app');
+check(inviteHash(`https://migue-impostor.web.app/index.html#r=abcdefgh123&k=${'a'.repeat(22)}`) !== null, 'convite com /index.html também abre a sala');
+check(inviteHash('https://migue-impostor.web.app/privacidade.html#r=abcdefgh123') === null, 'outra página do site não vira convite');
 calls.length = 0;
 vibrate([300, 120, 300]);
 await wait(500);
@@ -61,6 +70,22 @@ check(inviteHash(`${SITE_URL}`) === null, 'site sem # não é convite');
 check(inviteHash(`${SITE_URL.replace(/\/$/, '')}#r=semBarra1&k=${'c'.repeat(22)}`) !== null, 'convite sem a barra final ainda abre a sala');
 check(inviteHash(`${site.origin}/outra-coisa/#r=1`) === null || site.pathname === '/', 'outro caminho do mesmo domínio não é convite');
 check(inviteHash('não é url') === null, 'texto qualquer não quebra');
+
+console.log('Idade pela Google Play');
+{
+  const plugins = globalThis.Capacitor.Plugins;
+  const with18 = async (r) => { plugins.IdadePlay = { consultar: async () => r }; return (await playAgeRange()).adult; };
+  check(await with18({ status: 'shared', ageLower: 18 }), '18 ou mais pela Play: adulto');
+  check(!(await with18({ status: 'shared', ageLower: 16, ageUpper: 17 })), '16 a 17: não é adulto');
+  check(!(await with18({ status: 'shared' })), 'compartilhou sem faixa: não é adulto');
+  check(!(await with18({ status: 'not_shared' })), 'não compartilhou: não é adulto');
+  check(!(await with18({ status: 'verification_required', ageLower: 18 })), 'verificação pendente: não é adulto');
+  check(!(await with18({ status: 'erro' })), 'erro: não é adulto');
+  plugins.IdadePlay = { consultar: async () => { throw new Error('x'); } };
+  check((await playAgeRange()).adult === false, 'plugin com erro: não é adulto');
+  delete plugins.IdadePlay;
+  check((await playAgeRange()).adult === false, 'app antigo sem o plugin: não é adulto');
+}
 
 console.log(fails ? `\n${fails} falha(s).` : '\nTudo certo.');
 process.exit(fails ? 1 : 0);

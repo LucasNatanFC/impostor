@@ -152,6 +152,12 @@ try {
   await click(host, '#dlg[open] [data-ret=yes]');
   const biaSeat = await waitCard(bia2, 2);
   check(biaSeat.word === c2.Bia.word && biaSeat.impostor === c2.Bia.impostor, 'tocando no nome, volta na mesma rodada com a mesma carta');
+  // O celular antigo da Bia abre o jogo de novo: não entra sozinho como uma segunda Bia.
+  await bia.page.goto(s.appUrl);
+  await bia.page.waitForFunction(() => document.body.innerText.includes('Você voltou por outro celular'), { timeout: 15000 });
+  await sleep(1500);
+  const biaCount = await host.page.evaluate(() => JSON.parse(localStorage.getItem('impostor:anfitriao')).players.filter((p) => p.name === 'Bia').length);
+  check(biaCount === 1, 'o celular antigo vê que o lugar passou pro outro e a Bia não fica duplicada na sala');
   await bia.ctx.close();
   bia = bia2;
   all[2] = bia2;
@@ -312,9 +318,15 @@ try {
   await click(host, '[data-act=reveal]');
   for (const p of everyone) {
     const v = await verdictOf(p);
-    const expected = imps4.includes(p.name) ? 'Você enganou a roda!' : 'Os impostores enganaram a roda!';
+    const expected = imps4.includes(p.name) ? 'Seu migué colou!' : 'Os impostores deram o migué!';
     check(v?.kind === 'missed' && v.text === expected, `${p.name} vê "${v?.text}"`);
   }
+  // O É no resultado: assobiando quando o migué colou, pra toda a roda.
+  const faces4 = await Promise.all(everyone.map((p) => p.page.$eval('.verdict [data-face]', (el) => el.dataset.face).catch(() => null)));
+  check(faces4.every((f) => f === 'assobiando'), `todos veem o É assobiando (${faces4.join(', ')})`);
+  await sleep(800);
+  await shot(everyone.find((p) => p.name === X), '18b-migue-colou');
+  await shot(everyone.find((p) => p.name === imps4[0]), '18c-migue-colou-impostor');
   const t4 = await tallyOf(host);
   check(t4[X] === 5 && t4[Y] === 1, `placar com 6 pessoas, cada um circulando só 1 nome (${JSON.stringify(t4)})`);
 
@@ -371,7 +383,7 @@ try {
   await guess(p1Phone, 'Nada a ver');
   for (const p of everyone) {
     const v = await verdictOf(p);
-    const expected = p.name === P1 ? 'Pegaram você!' : p.name === P2 ? 'Você escapou!' : 'A roda pegou 1 de 2 impostores.';
+    const expected = p.name === P1 ? 'Pegaram você!' : p.name === P2 ? 'Seu migué colou!' : 'A roda pegou 1 de 2 impostores.';
     check(v?.kind === 'partial' && v.text === expected, `${p.name} vê "${v?.text}"`);
   }
   check((await verdictNow(civ5)).sub === `${P1} chutou “Nada a ver” e errou. Um escapou.`, 'a frase conta o chute errado e que um escapou');

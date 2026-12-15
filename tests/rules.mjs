@@ -55,6 +55,14 @@ check(vt(caughtR, 'a') === 'A roda acertou! / Ivo chutou “Busão” e errou.',
 check(vt({ ...caughtR, rulings: { I: true } }, 'a') === 'Ivo acertou a palavra e roubou a vitória! / A roda pegou, mas não adiantou.', 'revelação com vitória roubada');
 check(vt({ ...caughtR, rulings: { I: true } }, 'I') === 'Você acertou a palavra e roubou a vitória! / Ponto pro impostor.', 'vitória roubada, pro impostor');
 check(vt({ impostors: ['I'], votes: {}, noVote: true, guessers: ['I'], guesses: {} }, 'a') === undefined, 'sem votar e sem palpite: sem frase');
+const missedR = { impostors: ['I'], votes: { a: 'b', b: 'a', c: 'b' }, guessers: [], guesses: {} };
+check(vt(missedR, 'a') === 'O impostor deu o migué na roda! / A roda votou em quem não era.', 'roda errou, pra roda: o impostor deu o migué');
+check(vt(missedR, 'I') === 'Seu migué colou! / A roda votou em quem não era. Ponto pro impostor.', 'roda errou, pro impostor: o migué colou');
+check(vt({ ...missedR, similar: true }, 'a') === 'O impostor enganou a roda! / A roda votou em quem não era.', 'palavra parecida, pra roda: sem migué, o impostor nem sabia');
+check(vt({ ...missedR, similar: true }, 'I') === 'Você enganou a roda! / A roda votou em quem não era. Ponto pro impostor.', 'palavra parecida: o impostor nem sabia, sem "migué colou"');
+const partR = { impostors: ['P', 'Q'], votes: { a: ['P', 'b'], b: ['P', 'a'], c: ['P', 'b'] }, guessers: ['P'], guesses: {} };
+check(vt(partR, 'Q').startsWith('Seu migué colou! / '), 'pegou só parte, pro impostor que escapou: o migué colou');
+check(vt({ ...partR, similar: true }, 'Q').startsWith('Você escapou! / '), 'pegou só parte na palavra parecida: continua "Você escapou!"');
 
 console.log('\nPlacar');
 const r1 = {

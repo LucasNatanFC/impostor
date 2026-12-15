@@ -15,6 +15,7 @@
 import { MONETIZE } from './config.js';
 
 const PREMIUM_KEY = 'impostor:completo';
+const PRICES_KEY = 'impostor:precos'; // último preço que a loja deu, por produto (moeda da conta)
 
 // Faixa de idade da primeira abertura: 'menos13' | '13a17' | '18mais' (null = ainda não respondeu).
 // Quem não respondeu ou tem menos de 18 recebe só anúncio não personalizado, marcado como menor de idade
@@ -54,9 +55,17 @@ export function qrNeedsUnlock(players, cfg, premium = false, unlocked = false) {
 // Preço em reais escrito como na loja.
 export const brl = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
 
-// Preço mostrado na tela: o da loja quando chega, senão o valor em reais da configuração.
-export function priceText(storePrice, value) {
-  return storePrice || brl(value);
+// Celular configurado pro Brasil (idioma com região BR, como pt-BR).
+export const inBrazil = () => {
+  try { return /-BR$/i.test(globalThis.navigator?.language || ''); } catch { return false; }
+};
+
+// Preço mostrado na tela: o da loja quando chega, na moeda do país da conta (R$, €...).
+// Sem resposta da loja (sem internet ou loja lenta), o valor em reais da configuração só aparece
+// em celular do Brasil. Fora daqui (Portugal e outros), fica sem número em vez de mostrar R$ errado:
+// a tela de pagamento da Play mostra o preço certo antes de cobrar.
+export function priceText(storePrice, value, br = inBrazil()) {
+  return storePrice || (br ? brl(value) : '');
 }
 
 // Oferta do Migué Completo (app_config.offer, com estes valores se faltar):
@@ -100,29 +109,33 @@ export const FREE_DEFAULT = {
   locked_modes: ['similar', 'judge'],
 };
 const list = (v, d) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : d);
-// Convidado que entrou pelo app: o anúncio aparece na revelação de uma rodada que ele jogou
-// ao vivo (viu a rodada antes da revelação), uma chance por rodada, e só se o anfitrião
-// disser que a sala tem anúncio (ads: true, mandado só por anfitrião no app sem o Completo).
-// Ao reconectar direto na revelação, ou numa sala encerrada, nada. Também conta as
-// revelações que o convidado viu, pro convite de baixar o app.
+// Convidado que entrou pelo app: o anúncio aparece no intervalo de anúncio do anfitrião
+// (brk no estado = número da rodada que vai começar), uma vez por intervalo, se ele jogou ao vivo
+// a rodada anterior (viu a rodada antes da revelação) e o anfitrião disse que a sala tem anúncio
+// (ads: true, mandado só por anfitrião no app sem o Completo). Ao reconectar direto na revelação,
+// ou numa sala encerrada, nada. Também conta as revelações que o convidado viu, pro convite do app.
 export function createGuestAdTracker() {
-  let live = null;
+  let live = new Set();
   let done = new Set();
   const reveals = new Set();
   return {
-    reset() { live = null; done = new Set(); reveals.clear(); },
-    // Devolve o número da rodada quando é hora de agendar o anúncio; senão null.
+    reset() { live = new Set(); done = new Set(); reveals.clear(); },
+    // Devolve o número da rodada do intervalo quando é hora do anúncio; senão null.
     onState(st, meId) {
       const r = st?.round;
       if (!r || !Number.isInteger(r.n) || st.closed || !meId) return null;
       if (st.kicked?.includes(meId) || !r.participants?.includes(meId)) return null;
-      if (r.phase !== 'reveal') { live = r.n; return null; }
+      if (r.phase !== 'reveal') { live.add(r.n); return null; }
       reveals.add(r.n);
-      if (live !== r.n || done.has(r.n)) return null;
-      done.add(r.n);
-      return st.ads === true ? r.n : null;
+      const b = st.brk;
+      if (st.ads !== true || !Number.isInteger(b) || b !== r.n + 1) return null;
+      if (!live.has(r.n) || done.has(b)) return null;
+      done.add(b);
+      return b;
     },
     reveals: () => reveals.size,
+    // Rodadas que o convidado jogou ao vivo nesta sala (as primeiras ficam sem anúncio).
+    played: () => live.size,
   };
 }
 
@@ -149,14 +162,28 @@ const safeStorage = () => {
   try { return globalThis.localStorage; } catch { return null; }
 };
 
+// Sem internet: o celular diz que está desconectado, ou o AdMob devolveu erro de rede (código 2).
+// "Sem vídeo agora" (código 3) e o resto não são falta de internet.
+const isOffline = (e) => globalThis.navigator?.onLine === false || String(e?.code ?? '') === '2';
+
 // Vídeo fechado antes do fim (AdMob) e compra desistida ou já feita (RevenueCat: códigos 1 e 6).
 const adCancelled = (e) => e?.code === 'REWARDED_AD_CANCELLED';
 const buyCancelled = (e) => e?.userCancelled === true || e?.data?.userCancelled === true || String(e?.code) === '1';
 const alreadyOwned = (e) => String(e?.code) === '6';
+// Pagamento pendente (boleto, Pix ou cartão em análise na Play): RevenueCat código 20.
+const paymentPending = (e) => String(e?.code) === '20' || e?.data?.code === 20 || /PAYMENT_PENDING/i.test(String(e?.code || e?.message || ''));
+
+// A faixa de idade `now` é mais restrita que a usada no initialize (`base`)?
+function stricterAudience(now, base) {
+  return (now.npa && !base.npa)
+    || (now.tagForUnderAgeOfConsent && !base.tagForUnderAgeOfConsent)
+    || (now.tagForChildDirectedTreatment && !base.tagForChildDirectedTreatment);
+}
 
 // Eventos do plugin AdMob 9 (show* resolve quando o anúncio abre, não quando fecha).
 const BANNER_SIZE_EVENT = 'bannerAdSizeChanged';
 const BANNER_IMPRESSION_EVENT = 'bannerAdImpression';
+const SHOWED_EVENT = 'interstitialAdShowed';
 const EV = {
   interstitial: ['interstitialAdDismissed', 'interstitialAdFailedToShow'],
   reward: ['onRewardedVideoAdDismissed', 'onRewardedVideoAdFailedToShow'],
@@ -182,8 +209,11 @@ async function closeWatcher(a, names, ms) {
   };
 }
 
+const SYNC_KEY = 'migue:loja-sincronizada'; // syncPurchases da primeira abertura já feito
+
 export function createMonetize({ plugins = () => ({}), native = () => false, getConfig = () => ({}),
-  track = () => {}, storage = safeStorage(), settings = MONETIZE, age = () => null, onBanner = () => {} } = {}) {
+  track = () => {}, storage = safeStorage(), settings = MONETIZE, age = () => null, onBanner = () => {}, brazil = inBrazil,
+  onPremium = () => {} } = {}) {
   const ads = () => (native() ? plugins().AdMob || null : null);
   const store = () => (native() ? plugins().Purchases || null : null);
   const read = () => { try { return storage?.getItem(PREMIUM_KEY) === '1'; } catch { return false; } };
@@ -193,14 +223,25 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   const unlocked = new Set(); // vídeo assistido: 'qr' (sala completa) ou 'cat:festa', 'level:dificil', 'mode:judge'
   let roundsStarted = 0; //   rodadas começadas nesta sessão do app (QR e um celular juntos)
   let adsReady = false;
+  let adsFail = ''; //  por que o AdMob não subiu na última tentativa ('consent' ou 'init'), pro evento de falha
   let storeReady = false;
-  const storePrices = {}; //   preço da loja por produto (priceString)
+  const storePrices = {}; //   preço da loja por produto (priceString), nesta sessão
+  const savedPrices = (() => { //  último preço que a loja deu, guardado no celular (pra abrir sem internet)
+    try { const o = JSON.parse(storage?.getItem(PRICES_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
+  })();
+  const keepPrice = (id, text) => {
+    storePrices[id] = text;
+    savedPrices[id] = text;
+    try { storage?.setItem(PRICES_KEY, JSON.stringify(savedPrices)); } catch { /* sem armazenamento */ }
+  };
   let storeLoaded = false; //  a loja já respondeu a lista de produtos
   let started = null;
   let privacyRequired = false; // formulário do Google pede o botão "Opções de anúncios"
   let adsPaused = false; //    faixa de idade ficou mais restrita depois do initialize: sem anúncio até reabrir
   let initAudience = null; //   faixa usada no initialize desta sessão
   let skipNextInterstitial = false; // a rodada liberada por vídeo não ganha intersticial em cima
+  let storeBusy = 0; //    compra ou restauração em andamento
+  let refreshing = null; //  conferência da compra em andamento (refresh)
   let interstitialsShown = 0; //  nesta sessão
   let nudged = false; //          oferta depois do 2º intersticial: uma vez por sessão
   let bannerCreated = false; //   showBanner já chamado nesta sessão (depois só esconde e volta)
@@ -227,6 +268,22 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   // Produto à venda agora: o de promoção só dentro da janela.
   const currentProduct = () => (offer().promo && rc().promoProduct ? rc().promoProduct : rc().product);
 
+  // Preço da hora e preço cheio, sempre da mesma origem (nunca "de R$ por €"):
+  // 1) a loja nesta sessão; 2) o último preço que a loja deu, guardado no celular;
+  // 3) em celular do Brasil, os reais da configuração; fora do Brasil, sem número.
+  // Depois que a loja respondeu, só vale a loja: o que faltar fica sem número.
+  function prices() {
+    const ids = [currentProduct(), rc().product];
+    const [now, full] = ids.map((id) => storePrices[id] || '');
+    if ((now && full) || storeLoaded) return { now, full };
+    const [sNow, sFull] = ids.map((id) => (typeof savedPrices[id] === 'string' ? savedPrices[id] : ''));
+    if (sNow && sFull) return { now: sNow, full: sFull };
+    if (now || sNow) return { now: now || sNow, full: '' };
+    const o = offer();
+    const br = brazil();
+    return { now: priceText(null, o.promo ? o.promoBrl : o.fullBrl, br), full: priceText(null, o.fullBrl, br) };
+  }
+
   function setPremium(info) {
     const on = !!info?.entitlements?.active?.[settings.revenuecat.entitlement];
     premium = on;
@@ -249,7 +306,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       let consent = await a.requestConsentInfo({ tagForUnderAgeOfConsent: aud.tagForUnderAgeOfConsent });
       if (consent?.isConsentFormAvailable && consent?.status === 'REQUIRED') consent = await a.showConsentForm();
       privacyRequired = consent?.privacyOptionsRequirementStatus === 'REQUIRED';
-      if (consent && consent.canRequestAds === false) return;
+      if (consent && consent.canRequestAds === false) { adsFail = 'consent'; return; }
       await a.initialize({
         initializeForTesting: testing(),
         tagForChildDirectedTreatment: aud.tagForChildDirectedTreatment,
@@ -257,7 +314,11 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
         ...(aud.maxAdContentRating ? { maxAdContentRating: aud.maxAdContentRating } : {}),
       });
       adsReady = true;
+      adsFail = '';
       initAudience = aud;
+      // A idade mudou pra uma faixa mais restrita enquanto o initialize rodava (consentimento, internet
+      // lenta): o AdMob subiu com as marcas da faixa antiga, então sem anúncio até reabrir o app.
+      if (stricterAudience(audience(), aud)) adsPaused = true;
       if (typeof a.addListener === 'function') {
         a.addListener(BANNER_SIZE_EVENT, (size) => {
           bannerHeight = Math.max(0, Number(size?.height) || 0);
@@ -269,22 +330,43 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
         }).catch?.(() => {});
       }
       a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
-    } catch { /* sem anúncio desta vez */ }
+    } catch { if (!adsReady) adsFail = 'init'; /* sem anúncio desta vez */ }
   }
 
-  async function startStore() {
+  // Uma inicialização da loja por vez (um toque em comprar durante a abertura espera a mesma).
+  let storeStarting = null;
+  function startStore() {
+    storeStarting ??= startStoreOnce().finally(() => { storeStarting = null; });
+    return storeStarting;
+  }
+  async function startStoreOnce() {
     const s = store();
     const key = settings.revenuecat.androidKey;
-    if (!s || !key) return;
+    if (!s || !key || storeReady) return;
     try {
       await s.configure({ apiKey: key });
       storeReady = true;
+      // A loja avisa sozinha quando a compra muda (Pix compensou, reembolso, compra em outro aparelho).
+      try {
+        await s.addCustomerInfoUpdateListener((info) => {
+          if (storeBusy) return; // a compra ou a restauração aberta cuida do resultado
+          const was = premium;
+          const on = setPremium(info);
+          if (on && !was) { track('purchase_confirmed', { via: 'listener' }); removeBanner(); }
+          if (on !== was) onPremium(on);
+        });
+      } catch { /* versão sem o aviso: fica a conferência ao voltar pro app */ }
+      // Primeira abertura depois de instalar (ou de apagar os dados): traz a compra já feita nesta
+      // conta da Play sem a pessoa precisar tocar em Restaurar. Sem tela da loja.
+      if (!read() && !storage?.getItem?.(SYNC_KEY)) {
+        try { await s.syncPurchases(); storage?.setItem?.(SYNC_KEY, '1'); } catch { /* tenta na próxima abertura */ }
+      }
       const { customerInfo } = await s.getCustomerInfo();
       setPremium(customerInfo);
       const { products } = await s.getProducts({ productIdentifiers: productIds(), type: 'NON_SUBSCRIPTION' });
-      for (const p of products || []) if (p?.identifier && p.priceString) storePrices[p.identifier] = p.priceString;
+      for (const p of products || []) if (p?.identifier && p.priceString) keepPrice(p.identifier, p.priceString);
       storeLoaded = true;
-    } catch { /* sem internet ou loja fora: usa o que estava guardado */ }
+    } catch { /* sem internet ou loja fora: fica a compra guardada e o último preço guardado */ }
   }
 
   // Chamado uma vez com a tela já aberta. Loja primeiro: quem comprou não vê o consentimento de anúncio.
@@ -298,14 +380,32 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   // Só volta depois que o anúncio fecha, pra rodada não começar por baixo dele.
   // guest: convidado que entrou pelo app (não gasta o pulo da rodada liberada por vídeo
   // e não conta pro convite de compra, que é do anfitrião).
-  async function beforeRound(mode, { guest = false } = {}) {
+  // atBreak (convidado): o anfitrião está mostrando o anúncio dele agora; o convidado vê o seu se não
+  // tem o Completo e já jogou ao vivo as rodadas livres do começo (played).
+  // onShow (anfitrião): chamado quando o anúncio já abriu na tela (pra avisar a roda do intervalo).
+  async function beforeRound(mode, { guest = false, atBreak = false, played = 0, onShow = null } = {}) {
     roundsStarted += 1;
     if (!guest && skipNextInterstitial) { skipNextInterstitial = false; return false; }
     const a = ads();
-    if (!a || !adsReady || adsPaused || !shouldShowInterstitial(roundsStarted, getConfig(), premium)) return false;
+    const skip = Math.max(MIN_FREE_ROUNDS, Number(getConfig()?.ad_interstitial?.skip_first_rounds) || 0);
+    const due = guest && atBreak ? !premium && played >= skip : shouldShowInterstitial(roundsStarted, getConfig(), premium);
+    if (!a || !adsReady || adsPaused || !due) return false;
     const w = await closeWatcher(a, EV.interstitial, CLOSE_TIMEOUT_MS.interstitial);
+    // onShow vai no evento de anúncio aberto (o show do plugin volta antes de abrir e uma falha
+    // chega por evento). Sem eventos, vai quando o show volta. Nunca espera o onShow terminar.
+    let opened = false;
+    const fire = () => {
+      if (opened || !onShow) return;
+      opened = true;
+      Promise.resolve().then(onShow).catch(() => { /* avisar a roda não pode travar o anúncio */ });
+    };
+    let showed = null;
+    if (onShow && typeof a.addListener === 'function') {
+      try { showed = await a.addListener(SHOWED_EVENT, fire); } catch { /* segue sem o evento */ }
+    }
     try {
       await a.showInterstitial();
+      if (!showed) fire();
       if (!guest) interstitialsShown += 1;
       track('ad_interstitial', { mode, round: roundsStarted });
       await w.closed;
@@ -314,20 +414,28 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       return false;
     } finally {
       w.stop();
+      try { showed?.remove?.(); } catch { /* ok */ }
       a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
     }
   }
 
-  // Vídeo com prêmio: 'ok' (liberou), 'cancelled' (fechou antes) ou 'unavailable'.
+  // Vídeo com prêmio: 'ok' (liberou), 'cancelled' (fechou antes), 'offline' (sem internet)
+  // ou 'unavailable' (o AdMob não tinha vídeo pra mandar agora, ou anúncio desligado).
   // what: 'qr' (sala QR completa) ou 'cat:festa', 'level:dificil', 'mode:judge'. Vale até fechar o app.
   async function watchToUnlock(what = 'qr') {
     const a = ads();
     if (!a) return 'unavailable';
     if (!adsReady) await startAds();
-    if (!adsReady || adsPaused) return 'unavailable';
+    if (!adsReady || adsPaused) {
+      const offline = isOffline();
+      track('ad_reward_fail', { code: adsPaused ? 'paused' : adsFail || 'not_ready', stage: 'start', offline });
+      return offline ? 'offline' : 'unavailable';
+    }
     let w = null;
+    let stage = 'load';
     try {
       await a.prepareRewardVideoAd(adOpts(adIds().rewarded));
+      stage = 'show';
       w = await closeWatcher(a, EV.reward, CLOSE_TIMEOUT_MS.reward);
       await a.showRewardVideoAd(); //  resolve quando ganha o prêmio, com o vídeo ainda aberto
       unlocked.add(what);
@@ -337,7 +445,12 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       await w.closed; //                espera fechar antes de começar a rodada
       return 'ok';
     } catch (e) {
-      return adCancelled(e) ? 'cancelled' : 'unavailable';
+      if (adCancelled(e)) return 'cancelled';
+      // Código 2 só quer dizer rede no carregamento (na exibição é outro erro).
+      const offline = isOffline(stage === 'load' ? e : null);
+      // Só o código do erro (ex.: 3 = sem vídeo pra mandar), pra ver no painel por que não veio.
+      track('ad_reward_fail', { code: String(e?.code ?? '').slice(0, 12), stage, offline });
+      return offline ? 'offline' : 'unavailable';
     } finally {
       w?.stop();
     }
@@ -349,6 +462,10 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   // shown: produto da tela em que a pessoa tocou. Se a janela da promoção virou nesse meio tempo,
   // devolve 'changed' em vez de cobrar outro preço.
   async function buy(from = '', shown = null) {
+    storeBusy += 1;
+    try { return await buyNow(from, shown); } finally { storeBusy -= 1; }
+  }
+  async function buyNow(from, shown) {
     const s = store();
     if (!s || !storeReady) await startStore();
     if (!store() || !storeReady) return 'unavailable';
@@ -364,22 +481,35 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       const { products } = await store().getProducts({ productIdentifiers: [id], type: 'NON_SUBSCRIPTION' });
       const product = (products || []).find((p) => p?.identifier === id) || null;
       if (!product) return 'unavailable';
-      if (product.priceString) storePrices[id] = product.priceString;
+      if (product.priceString) keepPrice(id, product.priceString);
       const { customerInfo } = await store().purchaseStoreProduct({ product });
       const ok = setPremium(customerInfo);
       if (ok) {
         track('purchase', { product: id, promo: id !== rc().product, ...(from ? { from } : {}) });
         removeBanner();
+        return 'ok';
       }
-      return ok ? 'ok' : 'unavailable';
+      // A loja cobrou, mas o direito "Completo" não veio (produto sem ligação ao direito na
+      // RevenueCat, ou atraso). Não é "sem conexão": a pessoa pagou.
+      const bought = [
+        ...(customerInfo?.allPurchasedProductIdentifiers || []),
+        ...(customerInfo?.nonSubscriptionTransactions || []).map((t) => t?.productIdentifier),
+      ].some((x) => typeof x === 'string' && (x === id || x.startsWith(`${id}:`)));
+      if (bought) { track('purchase_no_entitlement', { product: id }); return 'paid'; }
+      return 'unavailable';
     } catch (e) {
       if (alreadyOwned(e)) return (await restore()) === 'ok' ? 'ok' : 'unavailable';
+      if (paymentPending(e)) { track('purchase_pending', { product: id }); return 'pending'; }
       return buyCancelled(e) ? 'cancelled' : 'unavailable';
     }
   }
 
   // Restaurar compra (troca de celular, reinstalação): 'ok', 'none' ou 'unavailable'.
   async function restore() {
+    storeBusy += 1;
+    try { return await restoreNow(); } finally { storeBusy -= 1; }
+  }
+  async function restoreNow() {
     if (!store() || !storeReady) await startStore();
     if (!store() || !storeReady) return 'unavailable';
     try {
@@ -390,6 +520,27 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     } catch {
       return 'unavailable';
     }
+  }
+
+  // App voltou pra frente: confere de novo a compra (pagamento pendente que compensou, compra
+  // feita em outro aparelho). Devolve true quando o Completo acabou de ficar ativo.
+  // Uma conferência por vez, e nenhuma enquanto uma compra ou restauração está aberta.
+  function refresh() {
+    const s = store();
+    if (!s || !storeReady || premium || storeBusy) return Promise.resolve(false);
+    if (refreshing) return refreshing;
+    const p = (async () => {
+      try {
+        const { customerInfo } = await s.getCustomerInfo();
+        if (premium || storeBusy || !setPremium(customerInfo)) return false;
+        track('purchase_confirmed', {});
+        removeBanner();
+        return true;
+      } catch { return false; }
+    })();
+    refreshing = p;
+    p.finally(() => { if (refreshing === p) refreshing = null; });
+    return p;
   }
 
   // Opções de anúncio (exigência do formulário de consentimento do Google).
@@ -405,11 +556,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   function ageChanged() {
     const a = ads();
     if (!a || !adsReady || !initAudience) return false;
-    const now = audience();
-    const stricter = (now.npa && !initAudience.npa)
-      || (now.tagForUnderAgeOfConsent && !initAudience.tagForUnderAgeOfConsent)
-      || (now.tagForChildDirectedTreatment && !initAudience.tagForChildDirectedTreatment);
-    if (stricter) { adsPaused = true; removeBanner(); return true; }
+    if (stricterAudience(audience(), initAudience)) { adsPaused = true; removeBanner(); return true; }
     a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
     return false;
   }
@@ -456,6 +603,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     start,
     beforeRound,
     ageChanged,
+    refresh,
     watchToUnlock,
     watchForQr: () => watchToUnlock('qr'),
     banner,
@@ -482,8 +630,8 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     // Produto à venda agora (a tela guarda e manda de volta no buy).
     productNow: currentProduct,
     // Preço da hora (o da promoção dentro da janela) e o preço cheio, para riscar na oferta.
-    price: () => priceText(storePrices[currentProduct()], offer().promo ? offer().promoBrl : offer().fullBrl),
-    fullPrice: () => priceText(storePrices[rc().product], offer().fullBrl),
+    price: () => prices().now,
+    fullPrice: () => prices().full,
     offer,
     // Depois do 2º intersticial da sessão, uma vez: hora de lembrar que dá pra tirar os anúncios.
     takeNudge: () => {

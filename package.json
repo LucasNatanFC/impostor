@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "node tests/serve.mjs",
-    "test": "node tests/contrast.mjs && node tests/words.mjs && node tests/rules.mjs && node tests/local.mjs && node tests/native.mjs && node tests/metrics.mjs && node tests/monetize.mjs && node tests/transport.mjs && node tests/transport-supabase.mjs && node tests/e2e.mjs && node tests/juiz.mjs && node tests/parecida.mjs",
+    "test": "node tests/contrast.mjs && node tests/words.mjs && node tests/rules.mjs && node tests/local.mjs && node tests/native.mjs && node tests/site-build.mjs && node tests/metrics.mjs && node tests/monetize.mjs && node tests/firebase.mjs && node tests/transport.mjs && node tests/transport-supabase.mjs && node tests/e2e.mjs && node tests/sala-queda.mjs && node tests/juiz.mjs && node tests/parecida.mjs && node tests/site.mjs",
     "www": "node tools/build-web.mjs",
     "cap:sync": "node tools/build-web.mjs && cap sync",
     "cap:android": "npm run cap:sync && cap open android",
@@ -21,6 +21,8 @@
   },
   "dependencies": {
     "@capacitor-community/admob": "9.0.0",
+    "@capacitor-firebase/analytics": "8.7.0",
+    "@capacitor-firebase/crashlytics": "8.7.0",
     "@capacitor/android": "^9.2.0",
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.2.0",

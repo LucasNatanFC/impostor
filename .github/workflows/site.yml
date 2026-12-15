@@ -1,0 +1,67 @@
+# Site do convite e política de privacidade no Firebase Hosting (https://migue-impostor.web.app/).
+# Roda a cada push na branch site: passa os testes (com Chrome), monta site-dist/ com
+# tools/build-site.mjs (só convidado entra em sala) e publica no projeto Firebase migue-impostor.
+# Precisa do segredo FIREBASE_SERVICE_ACCOUNT: o JSON de uma conta de serviço do projeto
+# migue-impostor com o papel "Administrador do Firebase Hosting". Sem ele, só roda os testes e avisa.
+name: Site do convite
+
+on:
+  push:
+    branches: [site]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  testes:
+    name: Testes (com Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: npm test (inclui o teste do site só pra convidado)
+        run: npm test
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
+  publicar:
+    name: Publicar no Firebase Hosting
+    needs: testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Montar site-dist/
+        run: node tools/build-site.mjs
+      - name: Conferir o segredo
+        id: chave
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::warning::Falta o segredo FIREBASE_SERVICE_ACCOUNT (JSON da conta de serviço com o papel Administrador do Firebase Hosting). Testes ok, site NÃO publicado. Depois de criar o segredo, rode este workflow de novo."
+            echo "ok=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          echo "ok=1" >> "$GITHUB_OUTPUT"
+      - name: Publicar
+        if: steps.chave.outputs.ok == '1'
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+        run: npx --yes firebase-tools@15.39.0 deploy --only hosting --project migue-impostor --non-interactive --message "site ${GITHUB_SHA::7}"
+      - name: Apagar a chave do runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"

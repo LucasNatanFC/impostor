@@ -11,10 +11,10 @@ export const SUPABASE = {
 };
 
 // Endereço público do jogo, usado nos convites feitos dentro do app (lá a página
-// roda em localhost). GitHub Pages da organização jubartgames; muda de novo quando
-// o site for para um domínio próprio. Troque aqui, no AndroidManifest.xml e nos
-// arquivos de well-known/ (veja README, "App nativo").
-export const SITE_URL = 'https://jubartgames.github.io/migue_impostor/';
+// roda em localhost). Firebase Hosting do projeto migue-impostor (15/12/2026), publicado
+// pelo workflow site.yml a partir de tools/build-site.mjs. Troque aqui, no AndroidManifest.xml
+// e nos arquivos de well-known/ (veja well-known/LEIA.md).
+export const SITE_URL = 'https://migue-impostor.web.app/';
 
 // Página do Migué na Google Play. O site do convite mostra o link só a convidados
 // no navegador do Android (o app ainda não tem versão de iPhone). Só funciona para
@@ -44,7 +44,7 @@ export const MONETIZE = {
     live: {
       interstitial: 'ca-app-pub-2964696306979218/7301901677', // "Entre Partidas"
       rewarded: 'ca-app-pub-2964696306979218/7084465165', // "Liberar sala"
-      banner: '', // falta o Lucas criar o bloco de banner no AdMob. Vazio: sem banner no pacote da loja.
+      banner: 'ca-app-pub-2964696306979218/7718271435', // banner da configuração e da sala
     },
   },
   revenuecat: {
