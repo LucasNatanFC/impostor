@@ -1,0 +1,24 @@
+// Site do convite (tools/build-site.mjs): o que vai pro Firebase Hosting.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+let fails = 0;
+const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
+const root = fileURLToPath(new URL('..', import.meta.url));
+const out = `${root}site-dist/`;
+
+execFileSync(process.execPath, [`${root}tools/build-site.mjs`], { stdio: 'ignore' });
+console.log('Site do convite');
+check(existsSync(`${out}index.html`) && existsSync(`${out}app.js`) && existsSync(`${out}sw.js`), 'página do jogo pro convidado');
+check(existsSync(`${out}privacidade.html`), 'política de privacidade no mesmo endereço');
+check(existsSync(`${out}.well-known/assetlinks.json`) && existsSync(`${out}.well-known/apple-app-site-association`), 'App Links e Universal Links na raiz do domínio');
+const nat = readFileSync(`${out}native.js`, 'utf8');
+check(/^const DEV_HOSTS = new Set\(\);/m.test(nat) && !/'localhost'/.test(nat), 'no site publicado, só convidado até no localhost');
+check(/'localhost'/.test(readFileSync(`${root}native.js`, 'utf8')), 'o repositório segue completo no localhost (testes)');
+const fb = JSON.parse(readFileSync(`${root}firebase.json`, 'utf8'));
+check(fb.hosting.public === 'site-dist' && !fb.hosting.ignore.some((g) => g.includes('/.*')), 'Firebase publica site-dist/ sem ignorar o .well-known');
+check(JSON.parse(readFileSync(`${root}.firebaserc`, 'utf8')).projects.default === 'migue-impostor', 'projeto Firebase migue-impostor');
+
+console.log(fails ? `\n${fails} falha(s).` : '\nTudo certo.');
+process.exit(fails ? 1 : 0);

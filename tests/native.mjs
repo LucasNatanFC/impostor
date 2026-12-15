@@ -25,6 +25,7 @@ check((await share({ title: 'T', text: 'x', url: 'u' })) === 'cancelled', 'fecha
 delete navigator.share;
 check((await launchInvite()) === null, 'sem app, nada de link de abertura');
 check(guestOnlySite('jubartgames.github.io'), 'site público serve só pra convidado (sem criar sala nem jogar num celular só)');
+check(guestOnlySite('migue-impostor.web.app'), 'site do convite no Firebase Hosting serve só pra convidado');
 check(guestOnlySite('exemplo.test') && guestOnlySite(''), 'qualquer outro endereço também');
 check(!guestOnlySite('127.0.0.1') && !guestOnlySite('localhost') && !guestOnlySite('LOCALHOST') && !guestOnlySite('[::1]'), 'no computador de quem desenvolve o site fica completo (testes)');
 
@@ -45,6 +46,8 @@ globalThis.Capacitor = {
 check(isNative(), 'com Capacitor é app');
 check(!guestOnlySite('jubartgames.github.io') && !guestOnlySite('localhost'), 'no app tudo funciona, com as regras do grátis e do Completo');
 check(siteBase() === SITE_URL, 'convite feito no app usa o site público, nunca localhost');
+check(SITE_URL === 'https://migue-impostor.web.app/', 'convite do app aponta pro site no Firebase Hosting');
+check(inviteHash(`https://migue-impostor.web.app/#r=abcdefgh123&k=${'a'.repeat(22)}&b=s`) !== null && inviteHash('https://jubartgames.github.io/migue_impostor/#r=abcdefgh123') === null, 'só o endereço novo abre a sala no app');
 calls.length = 0;
 vibrate([300, 120, 300]);
 await wait(500);

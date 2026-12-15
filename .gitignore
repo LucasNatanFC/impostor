@@ -14,3 +14,7 @@ tools/__pycache__/
 # Configuração do Firebase: vem do segredo GOOGLE_SERVICES_JSON no CI, nunca no repositório público.
 google-services.json
 GoogleService-Info.plist
+
+# Site do convite montado por tools/build-site.mjs (Firebase Hosting)
+site-dist/
+.firebase/
