@@ -5,6 +5,13 @@ import { SITE_URL } from './config.js';
 
 const cap = () => globalThis.Capacitor;
 export const isNative = () => !!cap()?.isNativePlatform?.();
+
+// Site (navegador fora do app): serve só pra convidado entrar numa sala pelo convite.
+// Criar sala e jogar num celular só ficam no app, onde valem o grátis e o Migué Completo
+// (decisão do Lucas, 15/12/2026: pelo site dava pra jogar tudo liberado e de graça).
+// No computador de quem desenvolve (localhost) o site segue completo, pros testes automáticos.
+const DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+export const guestOnlySite = (host = globalThis.location?.hostname) => !isNative() && !DEV_HOSTS.has(String(host || '').toLowerCase());
 const plugin = (name) => (isNative() ? cap().Plugins?.[name] || null : null);
 
 // Endereço público do jogo. No app a página roda em localhost, que não serve de convite.

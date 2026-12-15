@@ -1,6 +1,6 @@
 // Ponte com o app nativo (native.js), sem celular: o Capacitor é de mentira.
 import { SITE_URL } from '../config.js';
-import { isNative, siteBase, vibrate, share, inviteHash, launchInvite, onInvite } from '../native.js';
+import { isNative, guestOnlySite, siteBase, vibrate, share, inviteHash, launchInvite, onInvite } from '../native.js';
 
 let fails = 0;
 const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
@@ -24,6 +24,9 @@ navigator.share = async () => { const e = new Error('x'); e.name = 'AbortError';
 check((await share({ title: 'T', text: 'x', url: 'u' })) === 'cancelled', 'fechar a folha de compartilhar não copia o link');
 delete navigator.share;
 check((await launchInvite()) === null, 'sem app, nada de link de abertura');
+check(guestOnlySite('jubartgames.github.io'), 'site público serve só pra convidado (sem criar sala nem jogar num celular só)');
+check(guestOnlySite('exemplo.test') && guestOnlySite(''), 'qualquer outro endereço também');
+check(!guestOnlySite('127.0.0.1') && !guestOnlySite('localhost') && !guestOnlySite('LOCALHOST') && !guestOnlySite('[::1]'), 'no computador de quem desenvolve o site fica completo (testes)');
 
 console.log('No app (Capacitor de mentira)');
 const listeners = {};
@@ -40,6 +43,7 @@ globalThis.Capacitor = {
   },
 };
 check(isNative(), 'com Capacitor é app');
+check(!guestOnlySite('jubartgames.github.io') && !guestOnlySite('localhost'), 'no app tudo funciona, com as regras do grátis e do Completo');
 check(siteBase() === SITE_URL, 'convite feito no app usa o site público, nunca localhost');
 calls.length = 0;
 vibrate([300, 120, 300]);
