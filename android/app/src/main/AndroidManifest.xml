@@ -18,6 +18,8 @@
              (só pra 13 anos ou mais, firebase.js). Nunca coleta o ID de publicidade nem o
              Android ID, e não manda dado pra anúncio personalizado (ECA Digital, menores). -->
         <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <!-- Crashlytics começa desligado e só liga pelo app depois da pergunta de idade (13+). -->
+        <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
         <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
         <meta-data android:name="google_analytics_ssaid_collection_enabled" android:value="false" />
         <meta-data android:name="google_analytics_default_allow_ad_storage" android:value="false" />

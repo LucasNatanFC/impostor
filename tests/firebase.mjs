@@ -29,7 +29,9 @@ check(firebaseState({ age: '13a17', statsOn: true }).analytics, '13 a 17: ligado
 check(firebaseState({ age: '18mais', statsOn: true }).analytics, '18 ou mais: ligado');
 check(!firebaseState({ age: '18mais', statsOn: false }).analytics && !firebaseState({ age: '18mais', statsOn: false }).crashlytics,
   '"Não enviar estatísticas" desliga Analytics e Crashlytics');
-check(firebaseState({ age: 'menos13', statsOn: true }).crashlytics, 'relatório de travamento vale pra todas as idades');
+check(!firebaseState({ age: 'menos13', statsOn: true }).crashlytics, 'menos de 13: sem relatório de travamento');
+check(!firebaseState({ age: null, statsOn: true }).crashlytics, 'sem resposta de idade: sem relatório de travamento');
+check(firebaseState({ age: '13a17', statsOn: true }).crashlytics, '13 a 17: relatório de travamento ligado');
 
 console.log('Liga e desliga nos plugins');
 {
@@ -41,6 +43,7 @@ console.log('Liga e desliga nos plugins');
   check(consent(f.calls, 'ANALYTICS_STORAGE') === 'GRANTED', 'armazenamento de estatística liberado');
   fb.sync({ age: 'menos13', statsOn: true });
   check(last(f.calls, 'an.setEnabled')?.enabled === false && consent(f.calls, 'ANALYTICS_STORAGE') === 'DENIED', 'trocou pra menos de 13: Analytics desliga');
+  check(last(f.calls, 'cr.setEnabled')?.enabled === false && f.calls.some(([n]) => n === 'cr.deleteUnsent'), 'e o Crashlytics também, descartando o que não foi');
   check(f.calls.some(([n]) => n === 'an.reset'), 'e apaga o que tinha do aparelho');
   fb.sync({ age: '18mais', statsOn: false });
   check(last(f.calls, 'cr.setEnabled')?.enabled === false && f.calls.some(([n]) => n === 'cr.deleteUnsent'), 'estatísticas desligadas: Crashlytics para e descarta o que não foi');
