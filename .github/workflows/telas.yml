@@ -1,0 +1,32 @@
+# Branch temporária: roda todos os testes no Chrome do GitHub e guarda as telas (tests/screens) pra fazer os prints da loja.
+# Não publica nada.
+name: Telas para os prints
+
+on:
+  push:
+    branches: [telas-migue]
+
+permissions:
+  contents: read
+
+jobs:
+  telas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: npm test (com Chrome)
+        run: npm test
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telas
+          path: tests/screens/
+          retention-days: 7
