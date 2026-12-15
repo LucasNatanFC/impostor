@@ -2055,7 +2055,7 @@ function viewVote(isHost) {
          <p class="muted" data-progress>${!mine.length ? '' : !multi ? 'Dá pra mudar até a revelação. '
            : full ? 'Pra trocar, toque num nome circulado. ' : `Dá pra circular mais ${limit - mine.length}. `}${progress}</p>
        </div>
-       <div class="paper"><div class="slip slip--vote">
+       <div class="paper paper--peek">${eFace('desconfiado', 'e-peek')}<div class="slip slip--vote">
          <p class="vote-q" id="vote-q">${multi ? 'Quem são os impostores?' : 'Quem é o impostor?'}</p>
          <ul class="vote-list" role="${multi ? 'group' : 'radiogroup'}" aria-labelledby="vote-q">
            ${options.map((id) => {
@@ -2117,9 +2117,35 @@ const roundOf = (isHost) => (isHost ? S.host.round : S.view.round);
 const playersOf = (isHost) => (isHost ? S.host.players : S.view.players);
 const myIdOf = (isHost) => (isHost ? S.host.id : S.me.id);
 
+// As caras do É (o mascote do ícone). A cara do resultado é a mesma pra toda a roda e só sai
+// depois que o impostor já foi revelado, então não entrega ninguém.
+const E_FACES = {
+  nervoso: [508, 776],
+  flagra: [365, 480],
+  assobiando: [278, 480],
+  rindo: [305, 480],
+  desconfiado: [266, 480],
+};
+const VERDICT_FACE = {
+  guess: 'nervoso', // a roda pegou e o impostor vai chutar a palavra
+  partial: 'nervoso',
+  caught: 'flagra',
+  missed: 'assobiando', // o migué colou
+  tie: 'assobiando',
+  stolen: 'rindo', // pego, mas acertou a palavra e roubou a vitória
+};
+
+function eFace(face, cls) {
+  const [w, h] = E_FACES[face];
+  return `<img class="${cls}" src="icons/e-${face}.png" alt="" width="${w}" height="${h}" decoding="async" data-face="${face}">`;
+}
+
 function verdictBlock(v, kind) {
   if (!v) return '';
-  return `<div class="verdict"><p class="verdict-main" data-verdict="${kind}">${esc(v[0])}</p>${v[1] ? `<p class="muted" data-verdict-sub>${esc(v[1])}</p>` : ''}</div>`;
+  const face = VERDICT_FACE[kind];
+  const txt = `<p class="verdict-main" data-verdict="${kind}">${esc(v[0])}</p>${v[1] ? `<p class="muted" data-verdict-sub>${esc(v[1])}</p>` : ''}`;
+  if (!face) return `<div class="verdict">${txt}</div>`;
+  return `<div class="verdict has-face">${eFace(face, 'e-face')}<div class="verdict-txt">${txt}</div></div>`;
 }
 
 function impostorSlip(r, players, myId) {
@@ -2522,7 +2548,7 @@ function localBallot(r, voter, q, hint) {
   const pick = S.localPick;
   const full = multi && pick.length >= limit;
   const options = r.participants.filter((id) => id !== voter);
-  return `<div class="paper"><div class="slip slip--vote">
+  return `<div class="paper paper--peek">${eFace('desconfiado', 'e-peek')}<div class="slip slip--vote">
       <p class="vote-q" id="vote-q">${q}</p>
       <ul class="vote-list" role="${multi ? 'group' : 'radiogroup'}" aria-labelledby="vote-q">
         ${options.map((id) => {
