@@ -6,15 +6,16 @@
 // Privacidade (ECA Digital e regras do Google para menores):
 // - nunca coleta o ID de publicidade nem manda sinais pra anúncio personalizado (AndroidManifest.xml);
 // - o Analytics começa desligado e só liga depois da pergunta de idade, pra quem tem 13 anos ou mais;
-// - menos de 13 anos ou sem resposta: Analytics desligado;
+// - menos de 13 anos ou sem resposta: Analytics e Crashlytics desligados (LGPD, art. 14);
 // - "Não enviar estatísticas de uso" desliga o Analytics e o Crashlytics juntos.
 // Nada aqui pode travar o jogo: plugin ausente ou com erro é ignorado.
 
 const MAX_ERRORS = 10; // erros do jogo mandados por sessão (o mesmo erro só uma vez)
 
 export function firebaseState({ age, statsOn }) {
-  const analytics = !!statsOn && (age === '13a17' || age === '18mais');
-  return { analytics, crashlytics: !!statsOn };
+  const teen = age === '13a17' || age === '18mais';
+  const on = !!statsOn && teen;
+  return { analytics: on, crashlytics: on };
 }
 
 // Pilha de erro do Chrome/WebView ("at fn (arquivo:linha:coluna)") no formato do plugin.
