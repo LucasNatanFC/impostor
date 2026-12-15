@@ -339,6 +339,23 @@ const SETTINGS = (key = 'goog_teste') => ({
   const net = createMonetize({ native: () => true, plugins: () => ({ AdMob: failing('2') }), getConfig: () => CFG, storage: mem(), settings: SETTINGS() });
   await net.start();
   eq(await net.watchForQr(), 'offline', 'erro de rede: sem internet');
+
+  // Código 2 na exibição não é rede.
+  const showFail = fakeAdMob();
+  showFail.showRewardVideoAd = async () => { const e = new Error('não estava pronto'); e.code = '2'; throw e; };
+  const ev2 = [];
+  const sf = createMonetize({ native: () => true, plugins: () => ({ AdMob: showFail }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(), track: (e, p) => ev2.push([e, p]) });
+  await sf.start();
+  eq(await sf.watchForQr(), 'unavailable', 'erro na exibição: não culpa a internet');
+  ok(ev2.some(([e, p]) => e === 'ad_reward_fail' && p.stage === 'show'), 'evento diz que foi na exibição');
+
+  // Consentimento negado: AdMob não sobe, e o evento diz o motivo.
+  const denied = fakeAdMob({ consent: { status: 'OBTAINED', canRequestAds: false } });
+  const ev3 = [];
+  const dn = createMonetize({ native: () => true, plugins: () => ({ AdMob: denied }), getConfig: () => CFG, storage: mem(), settings: SETTINGS(), track: (e, p) => ev3.push([e, p]) });
+  await dn.start();
+  eq(await dn.watchForQr(), 'unavailable', 'sem consentimento: sem vídeo');
+  ok(ev3.some(([e, p]) => e === 'ad_reward_fail' && p.code === 'consent' && p.stage === 'start'), 'evento com o motivo do consentimento');
 }
 
 // Cancelamentos e falhas não travam nada.

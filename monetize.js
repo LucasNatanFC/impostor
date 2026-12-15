@@ -220,6 +220,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
   const unlocked = new Set(); // vídeo assistido: 'qr' (sala completa) ou 'cat:festa', 'level:dificil', 'mode:judge'
   let roundsStarted = 0; //   rodadas começadas nesta sessão do app (QR e um celular juntos)
   let adsReady = false;
+  let adsFail = ''; //  por que o AdMob não subiu na última tentativa ('consent' ou 'init'), pro evento de falha
   let storeReady = false;
   const storePrices = {}; //   preço da loja por produto (priceString), nesta sessão
   const savedPrices = (() => { //  último preço que a loja deu, guardado no celular (pra abrir sem internet)
@@ -302,7 +303,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       let consent = await a.requestConsentInfo({ tagForUnderAgeOfConsent: aud.tagForUnderAgeOfConsent });
       if (consent?.isConsentFormAvailable && consent?.status === 'REQUIRED') consent = await a.showConsentForm();
       privacyRequired = consent?.privacyOptionsRequirementStatus === 'REQUIRED';
-      if (consent && consent.canRequestAds === false) return;
+      if (consent && consent.canRequestAds === false) { adsFail = 'consent'; return; }
       await a.initialize({
         initializeForTesting: testing(),
         tagForChildDirectedTreatment: aud.tagForChildDirectedTreatment,
@@ -310,6 +311,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
         ...(aud.maxAdContentRating ? { maxAdContentRating: aud.maxAdContentRating } : {}),
       });
       adsReady = true;
+      adsFail = '';
       initAudience = aud;
       // A idade mudou pra uma faixa mais restrita enquanto o initialize rodava (consentimento, internet
       // lenta): o AdMob subiu com as marcas da faixa antiga, então sem anúncio até reabrir o app.
@@ -325,7 +327,7 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
         }).catch?.(() => {});
       }
       a.prepareInterstitial(adOpts(adIds().interstitial)).catch(() => {});
-    } catch { /* sem anúncio desta vez */ }
+    } catch { if (!adsReady) adsFail = 'init'; /* sem anúncio desta vez */ }
   }
 
   async function startStore() {
@@ -400,10 +402,16 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     const a = ads();
     if (!a) return 'unavailable';
     if (!adsReady) await startAds();
-    if (!adsReady || adsPaused) return isOffline() ? 'offline' : 'unavailable';
+    if (!adsReady || adsPaused) {
+      const offline = isOffline();
+      track('ad_reward_fail', { code: adsPaused ? 'paused' : adsFail || 'not_ready', stage: 'start', offline });
+      return offline ? 'offline' : 'unavailable';
+    }
     let w = null;
+    let stage = 'load';
     try {
       await a.prepareRewardVideoAd(adOpts(adIds().rewarded));
+      stage = 'show';
       w = await closeWatcher(a, EV.reward, CLOSE_TIMEOUT_MS.reward);
       await a.showRewardVideoAd(); //  resolve quando ganha o prêmio, com o vídeo ainda aberto
       unlocked.add(what);
@@ -414,9 +422,10 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       return 'ok';
     } catch (e) {
       if (adCancelled(e)) return 'cancelled';
-      const offline = isOffline(e);
+      // Código 2 só quer dizer rede no carregamento (na exibição é outro erro).
+      const offline = isOffline(stage === 'load' ? e : null);
       // Só o código do erro (ex.: 3 = sem vídeo pra mandar), pra ver no painel por que não veio.
-      track('ad_reward_fail', { code: String(e?.code ?? '').slice(0, 12), offline });
+      track('ad_reward_fail', { code: String(e?.code ?? '').slice(0, 12), stage, offline });
       return offline ? 'offline' : 'unavailable';
     } finally {
       w?.stop();
