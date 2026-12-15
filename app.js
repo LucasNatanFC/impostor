@@ -14,7 +14,7 @@ import {
 } from './rules.js';
 import qrcode from './vendor/qrcode.js';
 import * as L from './local.js';
-import { isNative, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp, holdRoom } from './native.js';
+import { isNative, guestOnlySite, siteBase, vibrate, share, launchInvite, onInvite, followSystemBars, platform, onBackButton, exitApp, holdRoom } from './native.js';
 import { createMetrics } from './metrics.js';
 import { createMonetize, freeTier, createGuestAdTracker } from './monetize.js';
 import { SUPABASE, APP_VERSION, PLAY_URL } from './config.js';
@@ -170,6 +170,7 @@ const setConn = (status) => {
 const saveHost = () => S.host && store.set(HOST_KEY, S.host);
 
 async function hostCreate(name) {
+  if (guestOnlySite()) return render();
   const kp = await newKeyPair();
   const id = randomId(10);
   S.host = {
@@ -1298,6 +1299,7 @@ const saveLocal = () => {
 const localFor = () => ({ r: S.local?.round, who: L.holder(S.local?.round) });
 
 function localOpen() {
+  if (guestOnlySite()) return render();
   const saved = store.get(LOCAL_KEY);
   let G = saved?.kind === 'local' && Array.isArray(saved.players) ? saved : null;
   if (!G) {
@@ -1470,6 +1472,49 @@ function viewHome() {
     <div class="home-links">
       <button class="link" type="button" data-act="rules">Como jogar</button>
       ${money.canBuy() && !money.isPremium() ? '<button class="link" type="button" data-act="complete">Migué Completo</button>' : ''}
+    </div>
+  </section>`;
+}
+
+// Site fora de uma sala: o jogo é no app. Quem chegou sem convite (QR de print, link solto)
+// vê como baixar o app e como entrar na sala de alguém. Nada de criar sala nem jogar aqui.
+let siteSeen = false;
+function viewSite() {
+  const android = /Android/i.test(navigator.userAgent || '');
+  const play = android && S.config?.play_public === true;
+  if (!siteSeen) {
+    siteSeen = true;
+    track('site_view', { android, play });
+  }
+  const how = play
+    ? 'Baixe o app pra criar a sua sala e chamar a galera, ou pra jogar num celular só.'
+    : android
+      ? 'Ele chega na Play Store em breve. Criar a sua sala e jogar num celular só é pelo app.'
+      : 'Por enquanto ele é só pra Android. Criar a sua sala e jogar num celular só é pelo app.';
+  return `
+  <section class="screen screen--home screen--site">
+    <div class="hero">
+      <div class="brand">
+        <img class="brand-e" src="icons/e-nervoso.png" alt="" width="508" height="776" decoding="async">
+        <h1 class="logo">Migué</h1>
+        <p class="logo-sub">o jogo do impostor</p>
+      </div>
+      <p class="tagline">Todo mundo recebe a mesma palavra. Menos&nbsp;um.</p>
+    </div>
+    <div class="modes">
+      <section class="mode mode--qr" aria-labelledby="site-app">
+        <h2 class="mode-title" id="site-app">O Migué é um app</h2>
+        <p class="mode-sub">${how}</p>
+        ${play ? `<a class="btn btn-primary" href="${esc(PLAY_URL)}" target="_blank" rel="noopener" data-invite="site">Baixar o Migué</a>` : ''}
+      </section>
+      <section class="mode" aria-labelledby="site-join">
+        <h2 class="mode-title" id="site-join">Te chamaram pra uma sala?</h2>
+        <p class="mode-sub">Escaneie o QR code que aparece no celular de quem criou a sala. Você entra pelo navegador, sem baixar nada.</p>
+      </section>
+    </div>
+    <div class="home-links">
+      <button class="link" type="button" data-act="rules">Como jogar</button>
+      <a class="link" href="privacidade.html" target="_blank" rel="noopener">Política de privacidade</a>
     </div>
   </section>`;
 }
@@ -2480,6 +2525,8 @@ function currentView() {
   if (S.invalid) {
     return ['invalid', viewMessage('Esse convite não abre', 'Peça pra quem criou a sala mostrar o QR code de novo.', { act: 'leave', label: 'Ir pro início' })];
   }
+  // No site, fora de uma sala, só o convite pra baixar o app (nunca a sala de quem cria nem o modo de um celular).
+  if (guestOnlySite() && S.mode !== 'player') return ['site', viewSite()];
   if (S.mode === 'host') {
     const r = S.host.round;
     if (r && S.hostView === 'round') {
@@ -3230,7 +3277,7 @@ async function boot() {
   }
   const invite = parseInvite();
   const saved = store.get(HOST_KEY);
-  const alive = saved?.room && Date.now() - saved.created < ROOM_TTL;
+  const alive = !guestOnlySite() && saved?.room && Date.now() - saved.created < ROOM_TTL;
   if (saved && !alive) store.del(HOST_KEY);
 
   if (invite === 'invalid') {
@@ -3272,7 +3319,7 @@ async function boot() {
     history.replaceState(null, '', location.pathname + location.search);
   }
   if (active) forgetRoom();
-  if (!alive && !invite) {
+  if (!alive && !invite && !guestOnlySite()) {
     // Partida num celular só que ficou no meio (a tela recarregou): volta pra ela.
     const local = store.get(LOCAL_KEY);
     if (local?.kind === 'local' && local.round && local.round.phase !== 'reveal' && Date.now() - (local.touched || 0) < ROOM_TTL) {
