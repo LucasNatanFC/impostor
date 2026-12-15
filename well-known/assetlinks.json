@@ -1,10 +1,16 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.jubart.impostor",
-      "sha256_cert_fingerprints": ["TROCAR:PELA:IMPRESSAO:SHA256:DA:CHAVE:DE:ASSINATURA:DO:GOOGLE:PLAY"]
+      "sha256_cert_fingerprints": [
+        "C4:DE:21:54:18:C6:89:FA:A0:9A:40:00:5B:F1:25:83:25:EF:58:CC:D7:20:AF:22:5A:B3:2A:2A:DA:DD:69:90",
+        "9F:68:26:67:6A:3C:D8:41:A8:D1:C0:A9:03:86:58:FB:3B:B6:CA:67:0D:3B:1E:72:38:98:02:17:5E:30:3B:BE",
+        "6A:6F:40:10:39:A6:A9:C7:59:68:5A:33:2C:D4:35:56:0E:C2:0B:8C:4B:86:58:C7:1A:E9:56:23:FE:A3:E4:A4"
+      ]
     }
   }
 ]
