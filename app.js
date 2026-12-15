@@ -63,6 +63,12 @@ const OFF_GRACE_MS = 25_000;
 const activeIds = (H, now = Date.now()) => H.players
   .filter((p) => p.id === H.id || p.on !== false || (p.offAt && now - p.offAt < OFF_GRACE_MS))
   .map((p) => p.id);
+// Juiz, impostor e quem começa saem só de quem está conectado agora (quem caiu há pouco só recebe a carta).
+// Se ninguém da lista está conectado, usa a lista inteira.
+function rolePool(H, ids) {
+  const live = ids.filter((id) => id === H.id || H.players.find((p) => p.id === id)?.on !== false);
+  return live.length ? live : ids;
+}
 // Nome repetido na sala ganha um número ("Ana 2"), pra roda e votação não confundirem.
 function uniqueName(H, id, name) {
   const taken = new Set(H.players.filter((p) => p.id !== id).map((p) => normalize(p.name)));
@@ -647,7 +653,7 @@ function setSetting(key, value) {
 function drawJudge(exclude = []) {
   const H = S.host;
   H.judged ??= [];
-  const ids = activeIds(H).filter((id) => !exclude.includes(id));
+  const ids = rolePool(H, activeIds(H).filter((id) => !exclude.includes(id)));
   if (!ids.length) return null;
   let fresh = ids.filter((id) => !H.judged.includes(id));
   if (!fresh.length) {
@@ -720,12 +726,12 @@ async function finishChoosing(word, hint, impWord) {
   const nImp = Math.max(1, Math.min(H.settings.impostors, maxImpostors(players.length)));
   Object.assign(r, {
     participants,
-    impostors: shuffle(players).slice(0, nImp),
+    impostors: shuffle(rolePool(H, players)).slice(0, nImp),
     word,
     impWord: similar ? impWord : null,
     similar,
     hint: H.settings.hint && !similar ? hint || null : null,
-    first: players[randInt(players.length)],
+    first: rolePool(H, players)[randInt(rolePool(H, players).length)],
     phase: 'playing',
     at: Date.now(),
   });
@@ -774,7 +780,7 @@ async function startRoundNow() {
       const n = H.brk;
       const open = () => [...brkGuests].some(([id, b]) => b === n && H.players.some((p) => p.id === id && p.on));
       if (open()) {
-        const who = [...brkGuests].filter(([, b]) => b === n).map(([id]) => H.players.find((p) => p.id === id)?.name).filter(Boolean);
+        const who = [...brkGuests].filter(([, b]) => b === n).map(([id]) => H.players.find((p) => p.id === id && p.on)?.name).filter(Boolean);
         if (who.length) toast(`Esperando ${joinNames(who)} fechar o anúncio…`);
       }
       while (open() && Date.now() - brkAt < BREAK_MAX_MS && S.host === H) await sleep(500);
@@ -834,13 +840,13 @@ async function startRoundNow() {
   H.round = {
     n: (H.round?.n ?? 0) + 1,
     participants,
-    impostors: shuffle(participants).slice(0, nImp),
+    impostors: shuffle(rolePool(H, participants)).slice(0, nImp),
     word,
     impWord,
     similar: !!impWord,
     cat,
     hint: H.settings.hint && !impWord ? labelFor(cat) : null,
-    first: participants[randInt(participants.length)],
+    first: rolePool(H, participants)[randInt(rolePool(H, participants).length)],
     timer: H.settings.timer || 0,
     phase: 'playing',
     at: Date.now(),
