@@ -9,9 +9,14 @@ const NAMES = ['Ana', 'Bia', 'Caio', 'Duda', 'Léo'];
 try {
   const p = await phone('loja');
   await p.page.goto(s.appUrl);
+  // Rodada 1 já sorteada, com palavra curta (cabe numa linha no print) e impostor que não é o primeiro da roda.
   await p.page.evaluate(async (names) => {
     const L = await import('/local.js');
-    const G = L.newGame(names);
+    let G;
+    do {
+      G = L.newGame(names);
+      L.startRound(G);
+    } while (G.round.word.length > 10 || G.round.word.includes(' ') || G.round.impostors[0] === G.round.participants[0]);
     localStorage.setItem('impostor:celular-so', JSON.stringify(G));
   }, NAMES);
   await p.page.reload();
@@ -22,7 +27,7 @@ try {
   let shotVote = false;
 
   async function round(n, caught) {
-    await click(p, '[data-act=local-start]');
+    if (n > 1) await click(p, '[data-act=local-start]');
     await p.page.waitForSelector('[data-act=local-ready]');
     let G = await state();
     const r = G.round;
@@ -39,7 +44,7 @@ try {
       if (r.impostors.includes(id) && !shotCard) {
         await shot(p, 'loja-carta-impostor');
         shotCard = true;
-      } else if (!r.impostors.includes(id) && n === 2 && i === 0) await shot(p, 'loja-carta-palavra');
+      } else if (!r.impostors.includes(id) && n === 1 && i === 0) await shot(p, 'loja-carta-palavra');
       await p.page.touchscreen.touchEnd();
       await sleep(150);
       await click(p, '[data-act=local-seen]');
