@@ -148,9 +148,27 @@ export function freeTier(cfg) {
   };
 }
 
+// Tema da semana: um tema do Completo fica grátis por semana, em rodízio, igual em todos os celulares.
+// A semana começa na segunda à meia-noite de Brasília (UTC-3, sem horário de verão desde 2019).
+// `ids`: temas da tela, na ordem do rodízio. app_config.weekly_free = false desliga; um id fixa o tema.
+const WEEK_MS = 7 * 86400000;
+const BRT_MS = 3 * 3600000;
+export const weekNumber = (now = Date.now()) => Math.floor((now - BRT_MS + 3 * 86400000) / WEEK_MS);
+export function weeklyCat(ids, cfg, now = Date.now()) {
+  const w = cfg?.weekly_free;
+  if (w === false) return null;
+  const paid = ids.filter((id) => id !== 'tudo' && !freeTier(cfg).cats.includes(id));
+  if (typeof w === 'string' && paid.includes(w)) return w;
+  return paid.length ? paid[((weekNumber(now) % paid.length) + paid.length) % paid.length] : null;
+}
+// Fim da semana do tema (segunda que vem, 0h de Brasília), pra mostrar "até domingo".
+export const weekEnds = (now = Date.now()) => (weekNumber(now) + 1) * WEEK_MS - 3 * 86400000 + BRT_MS;
+
 // kind: 'cat' (tema), 'level' (dificuldade) ou 'mode' ('similar', 'judge'). Sem compra e sem vídeo, tranca?
-export function isLocked(kind, id, cfg, premium = false, unlocked = new Set()) {
+// `weekly`: id do tema da semana (grátis por enquanto).
+export function isLocked(kind, id, cfg, premium = false, unlocked = new Set(), weekly = null) {
   if (premium || unlocked.has(`${kind}:${id}`)) return false;
+  if (kind === 'cat' && weekly && id === weekly) return false;
   const f = freeTier(cfg);
   if (kind === 'cat') return id !== 'tudo' && !f.cats.includes(id);
   if (kind === 'level') return !f.levels.includes(id);
@@ -213,7 +231,7 @@ const SYNC_KEY = 'migue:loja-sincronizada'; // syncPurchases da primeira abertur
 
 export function createMonetize({ plugins = () => ({}), native = () => false, getConfig = () => ({}),
   track = () => {}, storage = safeStorage(), settings = MONETIZE, age = () => null, onBanner = () => {}, brazil = inBrazil,
-  onPremium = () => {} } = {}) {
+  onPremium = () => {}, themes = () => [], now = () => Date.now() } = {}) {
   const ads = () => (native() ? plugins().AdMob || null : null);
   const store = () => (native() ? plugins().Purchases || null : null);
   const read = () => { try { return storage?.getItem(PREMIUM_KEY) === '1'; } catch { return false; } };
@@ -597,7 +615,8 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     }).catch(() => {});
   }
 
-  const lockedNow = (kind, id) => native() && isLocked(kind, id, getConfig(), premium, unlocked);
+  const weekly = () => weeklyCat(themes(), getConfig(), now());
+  const lockedNow = (kind, id) => native() && isLocked(kind, id, getConfig(), premium, unlocked, weekly());
 
   return {
     start,
@@ -620,6 +639,8 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     qrMax: () => getConfig()?.qr_free_max_players ?? 5,
     // Tema, nível ou modo do Migué Completo ainda trancado nesta sessão.
     locked: lockedNow,
+    // Tema do Completo que está grátis esta semana (null no navegador, com o Completo ou desligado).
+    weeklyCat: () => (native() && !premium ? weekly() : null),
     // Temas que o "Todos os temas" pode sortear agora (null = todos).
     // Se a configuração deixar a lista vazia, usa os temas grátis padrão (nunca "todos" por engano).
     allowedCats: (ids) => {

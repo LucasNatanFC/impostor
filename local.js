@@ -3,8 +3,9 @@
 // vota escondido, e o impostor pego chuta a palavra. As regras são as mesmas do modo
 // com QR code (rules.js); aqui fica só o andamento da partida, sem tela.
 
-import { CATEGORIES, ALL, DEFAULT_LEVEL, poolFor, labelFor, levelOf } from './words.js';
+import { ALL, DEFAULT_LEVEL, poolFor, labelFor, levelOf, catSetting, selOf } from './words.js';
 import { pairsFor, pairKey } from './pairs.js';
+import { drawFresh } from './draw.js';
 import { guessMatches, guessersFor, scoreboard, awards } from './rules.js';
 import { randInt, randomId, shuffle } from './random.js';
 
@@ -20,7 +21,6 @@ const cleanText = (s, max = 30) => {
   return w && w.charAt(0).toLocaleUpperCase('pt-BR') + w.slice(1);
 };
 const sameName = (a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }) === 0;
-const catIds = new Set([ALL.id, ...CATEGORIES.map((c) => c.id)]);
 
 // ---------- jogadores e opções ----------
 
@@ -31,7 +31,7 @@ export function newGame(names = [], settings = {}) {
     created: Date.now(),
     players: [],
     settings: {
-      cat: ALL.id, level: DEFAULT_LEVEL, impostors: 1, hint: true, similar: false, timer: 0, vote: 'phone',
+      cat: ALL.id, cats: null, level: DEFAULT_LEVEL, impostors: 1, hint: true, similar: false, timer: 0, vote: 'phone',
     },
     used: [],
     usedPairs: [],
@@ -41,7 +41,8 @@ export function newGame(names = [], settings = {}) {
     scoreFrom: 0,
   };
   for (const n of names) addPlayer(G, n);
-  for (const [k, v] of Object.entries(settings)) setSetting(G, k, v);
+  for (const [k, v] of Object.entries(settings)) if (k !== 'cat' && k !== 'cats') setSetting(G, k, v);
+  setSetting(G, 'cats', selOf(settings));
   return G;
 }
 
@@ -88,7 +89,7 @@ const clampImpostors = (G) => {
 export function setSetting(G, key, value) {
   const s = G.settings;
   if (key === 'impostors') s.impostors = Math.max(1, Math.min(maxImpFor(G), Number(value) || 1));
-  else if (key === 'cat') s.cat = catIds.has(value) ? value : ALL.id;
+  else if (key === 'cat' || key === 'cats') Object.assign(s, catSetting(value));
   else if (key === 'level') s.level = levelOf(value);
   else if (key === 'timer') s.timer = TIMERS.includes(Number(value)) ? Number(value) : 0;
   else if (key === 'vote') s.vote = VOTE_MODES.includes(value) ? value : 'phone';
@@ -101,30 +102,18 @@ export const busy = (G) => !!G.round && G.round.phase !== 'reveal';
 
 // ---------- rodada ----------
 
-function drawWord(G, rand, allowed) {
+// `memo`: palavras que já saíram neste celular em outras partidas (draw.js), pra não repetir.
+function drawWord(G, rand, allowed, memo) {
   const s = G.settings;
+  const lv = levelOf(s.level);
   if (s.similar) {
-    const pool = pairsFor(s.cat, s.level, allowed);
-    let fresh = pool.filter((x) => !G.usedPairs.includes(pairKey(x.pair)));
-    if (!fresh.length) {
-      const inPool = new Set(pool.map((x) => pairKey(x.pair)));
-      G.usedPairs = G.usedPairs.filter((k) => !inPool.has(k));
-      fresh = pool;
-    }
-    const pick = fresh[rand(fresh.length)];
-    G.usedPairs.push(pairKey(pick.pair));
+    G.usedPairs ??= [];
+    const pick = drawFresh(pairsFor(selOf(s), lv, allowed), (x) => pairKey(x.pair), G.usedPairs, rand, memo, `p|${lv}|`);
     const flip = rand(2);
     return { word: pick.pair[flip], impWord: pick.pair[1 - flip], cat: pick.cat };
   }
-  const pool = poolFor(s.cat, s.level, allowed);
-  let fresh = pool.filter((w) => !G.used.includes(w.word));
-  if (!fresh.length) {
-    const inPool = new Set(pool.map((w) => w.word));
-    G.used = G.used.filter((w) => !inPool.has(w));
-    fresh = pool;
-  }
-  const pick = fresh[rand(fresh.length)];
-  G.used.push(pick.word);
+  G.used ??= [];
+  const pick = drawFresh(poolFor(selOf(s), lv, allowed), (w) => w.word, G.used, rand, memo, `${lv}|`);
   return { word: pick.word, impWord: null, cat: pick.cat };
 }
 
@@ -137,12 +126,13 @@ function archiveRound(G) {
 }
 
 // `allowed`: temas que o "Todos os temas" pode sortear (modo grátis); null = todos.
-export function startRound(G, rand = randInt, allowed = null) {
+// `memo`: memória do celular das palavras que já saíram (opcional).
+export function startRound(G, rand = randInt, allowed = null, memo = null) {
   if (!canStart(G)) return null;
   archiveRound(G);
   const participants = G.players.map((p) => p.id);
   const nImp = Math.max(1, Math.min(G.settings.impostors, maxImpostors(participants.length)));
-  const { word, impWord, cat } = drawWord(G, rand, allowed);
+  const { word, impWord, cat } = drawWord(G, rand, allowed, memo);
   G.round = {
     n: (G.round?.n ?? 0) + 1,
     participants,

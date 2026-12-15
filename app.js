@@ -7,8 +7,9 @@ import {
   newKeyPair, deriveShared, randomId, randInt, shuffle,
 } from './net.js';
 import { openRoom, isKnownServer, SUPABASE_SERVER } from './transport.js';
-import { CATEGORIES, ALL, LEVELS, DEFAULT_LEVEL, poolFor, labelFor, levelOf, isAdultCat, shownCatId } from './words.js';
+import { CATEGORIES, ALL, LEVELS, DEFAULT_LEVEL, GROUPS, poolFor, labelFor, levelOf, isAdultCat, shownCatId, chosenCats, catSetting, selOf } from './words.js';
 import { pairsFor, pairKey } from './pairs.js';
+import { drawFresh, deviceMemo } from './draw.js';
 import {
   asList, joinNames, tally, normalize, guessMatches, guessersFor, outcome, verdictText, scoreboard, awards, POINTS,
 } from './rules.js';
@@ -122,6 +123,17 @@ const store = {
   },
 };
 
+// Palavras que já saíram neste celular (em qualquer sala ou partida), pra não repetir entre uma e outra.
+const seenWords = deviceMemo((k) => store.get(k), (k, v) => store.set(k, v));
+// Última escolha de temas: a próxima sala ou partida começa com ela.
+const TEMAS_KEY = 'migue:temas';
+const savedThemes = () => {
+  // Tema que era liberado por vídeo e voltou a trancar fica de fora (os outros continuam).
+  const ids = (chosenCats(store.get(TEMAS_KEY)) || []).filter((id) => !money.locked('cat', id));
+  // O antigo tema Festa +18 guardado já volta como Festa (chosenCats troca o id).
+  return catSetting(ids.length ? ids : ALL.id);
+};
+
 // ---------- estado ----------
 
 // Eventos de uso e configuração remota. Nos testes com broker local fica desligado.
@@ -151,6 +163,8 @@ const money = createMonetize({
   // Só Android na v1: o iPhone ainda não tem o ID do AdMob nem a chave da loja configurados.
   native: () => isNative() && platform() === 'android',
   getConfig: () => S.config,
+  // Temas da tela, na ordem do rodízio do tema grátis da semana (os do grátis ficam de fora lá dentro).
+  themes: () => CATEGORIES.filter((c) => !c.adult).map((c) => c.id),
   track,
   age: () => store.get(AGE_KEY),
   // A loja avisou sozinha que a compra mudou (Pix compensou, reembolso): atualiza a tela e a sala.
@@ -242,7 +256,7 @@ async function hostCreate(name) {
     seq: 0,
     players: [{ id, name, pub: kp.pub, on: true, c: 0 }],
     kicked: [],
-    settings: { cat: ALL.id, level: DEFAULT_LEVEL, impostors: 1, hint: true, similar: false, timer: 0 },
+    settings: { ...savedThemes(), level: DEFAULT_LEVEL, impostors: 1, hint: true, similar: false, timer: 0 },
     used: [],
     round: null,
     history: [], //  rodadas reveladas, pro placar
@@ -319,6 +333,8 @@ async function publishState() {
     // Sala grátis passou do limite e ainda não foi liberada: os convidados veem que é isso que falta.
     ...(money.qrLocked(H.players.length) && (!r || r.phase === 'reveal') ? { limit: money.qrMax() } : {}),
     cat: H.settings.cat,
+    // Vários temas: a lista vai junto (quem tem versão antiga do app lê só `cat`, que fica "tudo").
+    ...(H.settings.cats ? { cats: H.settings.cats } : {}),
     level: levelOf(H.settings.level),
     hint: !!H.settings.hint && !similarOn(H),
     similar: similarOn(H),
@@ -650,7 +666,8 @@ function setSetting(key, value) {
   if (!H) return;
   if (key === 'impostors') value = Math.max(1, Math.min(maxImpFor(H), value));
   if (key === 'timer') value = L.TIMERS.includes(value) ? value : 0;
-  H.settings[key] = value;
+  if (key === 'cats') Object.assign(H.settings, catSetting(value));
+  else H.settings[key] = value;
   saveHost();
   schedulePublish();
   render();
@@ -765,7 +782,7 @@ async function startRoundNow() {
     toast(`Só ${activeIds(H).length} conectados. A rodada precisa de pelo menos ${minPlayers(H)}: quem caiu pode abrir o convite de novo.`);
     return render();
   }
-  if (!freeCheck(H.settings, (k, v) => { H.settings[k] = v; saveHost(); schedulePublish(); })) return render();
+  if (!freeCheck(H.settings, (k, v) => { if (k === 'cats') Object.assign(H.settings, catSetting(v)); else H.settings[k] = v; saveHost(); schedulePublish(); })) return render();
   if (money.qrLocked(H.players.length) && !(await unlockQr(H.players.length))) return render();
   // Quando o anúncio do anfitrião abre na tela, a roda fica sabendo do intervalo (brk) e os convidados
   // do app veem o deles. A rodada só começa depois de um intervalo mínimo, pra não começar por cima.
@@ -814,32 +831,18 @@ async function startRoundNow() {
   let word;
   let impWord = null;
   let cat;
+  const lv = levelOf(H.settings.level);
   if (similarOn(H)) {
-    // Palavra parecida: sorteia um par sem repetir e o lado de cada um.
-    const pool = pairsFor(H.settings.cat, H.settings.level, allowedCats());
+    // Palavra parecida: sorteia um par sem repetir (nem na sala nem neste celular) e o lado de cada um.
     H.usedPairs ??= [];
-    let fresh = pool.filter((x) => !H.usedPairs.includes(pairKey(x.pair)));
-    if (!fresh.length) {
-      const inPool = new Set(pool.map((x) => pairKey(x.pair)));
-      H.usedPairs = H.usedPairs.filter((k) => !inPool.has(k));
-      fresh = pool;
-    }
-    const pick = fresh[randInt(fresh.length)];
-    H.usedPairs.push(pairKey(pick.pair));
+    const pick = drawFresh(pairsFor(selOf(H.settings), lv, allowedCats()), (x) => pairKey(x.pair), H.usedPairs, randInt, seenWords, `p|${lv}|`);
     const flip = randInt(2);
     [word, impWord] = [pick.pair[flip], pick.pair[1 - flip]];
     cat = pick.cat;
   } else {
-    // Palavra sem repetir até acabarem as do tema e do nível.
-    const pool = poolFor(H.settings.cat, H.settings.level, allowedCats());
-    let fresh = pool.filter((w) => !H.used.includes(w.word));
-    if (!fresh.length) {
-      const inPool = new Set(pool.map((w) => w.word));
-      H.used = H.used.filter((w) => !inPool.has(w));
-      fresh = pool;
-    }
-    const pick = fresh[randInt(fresh.length)];
-    H.used.push(pick.word);
+    // Palavra sem repetir até acabarem as dos temas e do nível, nesta sala e nas anteriores deste celular.
+    H.used ??= [];
+    const pick = drawFresh(poolFor(selOf(H.settings), lv, allowedCats()), (w) => w.word, H.used, randInt, seenWords, `${lv}|`);
     word = pick.word;
     cat = pick.cat;
   }
@@ -1283,7 +1286,7 @@ function suggestWord() {
   let cat;
   if (imp) {
     // Palavra parecida: sugere um par inteiro.
-    const pool = pairsFor(src?.cat || ALL.id, src?.level, suggestCats(src));
+    const pool = pairsFor(selOf(src), src?.level, suggestCats(src));
     const pick = pool[randInt(pool.length)];
     const flip = randInt(2);
     word = pick.pair[flip];
@@ -1291,7 +1294,7 @@ function suggestWord() {
     imp.classList.remove('is-empty');
     cat = pick.cat;
   } else {
-    const pool = poolFor(src?.cat || ALL.id, src?.level, suggestCats(src));
+    const pool = poolFor(selOf(src), src?.level, suggestCats(src));
     const pick = pool[randInt(pool.length)];
     word = pick.word;
     cat = pick.cat;
@@ -1475,7 +1478,7 @@ function localOpen() {
   const saved = store.get(LOCAL_KEY);
   let G = saved?.kind === 'local' && Array.isArray(saved.players) ? saved : null;
   if (!G) {
-    G = L.newGame();
+    G = L.newGame([], savedThemes());
     const me = cleanName(store.get(NAME_KEY));
     if (me) L.addPlayer(G, me);
   }
@@ -1511,7 +1514,7 @@ async function localStart() {
   if ((await money.beforeRound('one_phone')) && money.takeNudge()) await nudgeOffer();
   if (S.local !== G || !L.canStart(G)) return render();
   track('round_start', roundProps('one_phone', G.players.length, G.settings));
-  L.startRound(G, undefined, allowedCats());
+  L.startRound(G, undefined, allowedCats(), seenWords);
   S.localView = 'game';
   buzz(60);
   localStep(() => true);
@@ -1774,6 +1777,119 @@ function chip(kind, id, label, pressed, attr, extra = '') {
 const lockAttr = (kind, id) => (money.locked(kind, id) ? 'data-locked' : '');
 const lockNote = (kind, id) => (money.locked(kind, id) ? ` <span class="lock-tag">${LOCK_SVG}Completo</span>` : '');
 
+// ---------- temas: uma linha nos ajustes e a grade numa folha ----------
+
+const CHECK_SVG = '<svg class="tema-check" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6.2 11.6 2.9 8.3l1.2-1.2 2.1 2.1 5.7-5.7 1.2 1.2z"/></svg>';
+
+// Resumo da escolha: "Todos os temas", "Comida e Animais", "Comida, Animais e mais 3".
+function themeSummary(st) {
+  const ids = chosenCats(selOf(st));
+  if (!ids) return 'Todos os temas';
+  const names = ids.map(labelFor);
+  return names.length <= 3 ? joinNames(names) : `${names.slice(0, 2).join(', ')} e mais ${names.length - 2}`;
+}
+
+// Linha "Temas" dos ajustes: mostra a escolha e, ao tocar, abre a grade.
+function themeRow(st) {
+  const ids = chosenCats(selOf(st));
+  const locked = (ids || []).filter((id) => money.locked('cat', id)).length;
+  const note = !locked ? '' : ids.length === 1 ? 'É do Migué Completo' : locked === 1 ? 'Um deles é do Migué Completo' : `${locked} deles são do Migué Completo`;
+  return `<div>
+        <h2 class="section-title">Temas das palavras</h2>
+        <button class="theme-row" type="button" data-act="temas" aria-haspopup="dialog" aria-label="Temas das palavras: ${esc(themeSummary(st))}. Trocar">
+          <span><span class="row-title" data-temas>${esc(themeSummary(st))}</span>${note ? `<span class="row-sub">${note}</span>` : ''}</span>
+          <span class="theme-row-go">Trocar</span>
+        </button>
+      </div>`;
+}
+
+// Um post-it da grade: escolhido (creme com visto), livre (contorno) ou trancado (cadeado, abre a oferta).
+function themeTile(id, label, on) {
+  const locked = id !== ALL.id && money.locked('cat', id);
+  const name = locked ? ` aria-label="${esc(label)}, do Migué Completo"` : '';
+  // Trancado e ainda escolhido (vídeo de uma sessão que já fechou): o toque só tira da escolha.
+  const offer = locked && !on;
+  const act = offer ? `data-ret="lock:${id}"` : `data-tema="${id}"`;
+  // Tema da semana: grátis até domingo, com uma etiqueta pra pessoa saber por que está aberto.
+  const week = id === money.weeklyCat();
+  const weekName = week ? ` aria-label="${esc(label)}, grátis esta semana"` : '';
+  return `<button class="tema${on ? ' tema--on' : ''}${locked ? ' tema--locked' : ''}${id === ALL.id ? ' tema--all' : ''}" type="button" ${act}${name || weekName}${offer ? '' : ` aria-pressed="${on}"`}>${locked ? LOCK_SVG : on ? CHECK_SVG : ''}<span>${esc(label)}${week ? '<small class="tema-tag">Grátis esta semana</small>' : ''}</span></button>`;
+}
+
+function themeGrid(draft) {
+  const all = !draft.size;
+  const groups = GROUPS.map((g) => ({ ...g, cats: g.cats.filter((id) => shownCats().some((c) => c.id === id)) })).filter((g) => g.cats.length);
+  return `${themeTile(ALL.id, 'Todos os temas', all)}
+    ${groups.map((g, i) => `<div class="tema-group" role="group" aria-labelledby="tg-${i}">
+      <h3 class="tema-group-title" id="tg-${i}">${esc(g.label)}</h3>
+      <div class="tema-grid">${g.cats.map((id) => themeTile(id, labelFor(id), draft.has(id))).join('')}</div>
+    </div>`).join('')}`;
+}
+
+// Tema nas métricas: até 3 temas vai a lista; mais que isso, "varios" (o texto tem limite de tamanho).
+const themeProp = (ids) => (!ids.length ? ALL.id : ids.length <= 3 ? ids.join('+') : 'varios');
+
+const useLabel = (draft) => (!draft.size ? 'Usar todos os temas' : draft.size === 1 ? 'Usar 1 tema' : `Usar ${draft.size} temas`);
+
+// Toque num tema da grade. "Todos os temas" fica sozinho; tirar o último volta pra todos.
+function toggleTheme(draft, id) {
+  if (id === ALL.id) return draft.clear();
+  if (draft.has(id)) draft.delete(id);
+  else draft.add(id);
+}
+
+// Uma frase sobre o tema da semana, na folha de temas (só no grátis do app).
+function weekLine() {
+  const id = money.weeklyCat();
+  return id ? ` ${esc(labelFor(id))} está grátis até domingo. Toda segunda entra outro.` : '';
+}
+
+// Folha com a grade. Devolve "ok", "lock:<tema>" (tocou num trancado) ou null (fechou sem usar).
+function themeSheet(draft, focusId = null) {
+  const done = sheet(`
+    <h2 class="sheet-title">Temas das palavras</h2>
+    <p>Escolha um ou vários. Com a dica ligada, o impostor fica sabendo o tema da palavra que saiu.${weekLine()}</p>
+    <div class="tema-list" data-tema-list>${themeGrid(draft)}</div>
+    <div class="tema-foot">
+      <button class="btn btn-primary" type="button" data-ret="ok" data-tema-use>${useLabel(draft)}</button>
+    </div>`);
+  const onTap = (e) => {
+    const b = e.target.closest('[data-tema]');
+    if (!b) return;
+    toggleTheme(draft, b.dataset.tema);
+    const top = dlg.scrollTop;
+    dlg.querySelector('[data-tema-list]').innerHTML = themeGrid(draft);
+    dlg.scrollTop = top;
+    dlg.querySelector(`[data-tema="${b.dataset.tema}"]`)?.focus();
+    dlg.querySelector('[data-tema-use]').textContent = useLabel(draft);
+  };
+  dlg.addEventListener('click', onTap);
+  if (focusId) dlg.querySelector(`[data-tema="${focusId}"]`)?.scrollIntoView({ block: 'center' });
+  return done.finally(() => dlg.removeEventListener('click', onTap));
+}
+
+// Abre a grade com a escolha atual. Tema trancado: oferta; liberado (compra ou vídeo), já entra marcado.
+async function pickThemes() {
+  const st = S.mode === 'local' ? S.local?.settings : S.host?.settings;
+  if (!st) return;
+  const draft = new Set((chosenCats(selOf(st)) || []).filter((id) => shownCats().some((c) => c.id === id)));
+  let focusId = null;
+  for (;;) {
+    const ret = await themeSheet(draft, focusId);
+    if (ret?.startsWith('lock:')) {
+      const id = ret.slice(5);
+      if ((await unlockFeature('cat', id)) && !draft.has(id)) toggleTheme(draft, id);
+      focusId = id;
+      continue;
+    }
+    if (ret !== 'ok') return render();
+    const sel = draft.size ? [...draft] : ALL.id;
+    store.set(TEMAS_KEY, sel);
+    track('themes_pick', { n_themes: draft.size, theme: themeProp([...draft]) });
+    return setSetting('cats', sel);
+  }
+}
+
 // Nome do que está trancado e a concordância ("liberado" ou "liberada").
 const LOCK_NAME = {
   cat: (id) => [`O tema ${CATEGORIES.find((c) => c.id === id)?.label || id}`, 'liberado'],
@@ -1807,9 +1923,12 @@ async function unlockFeature(kind, id) {
 // volta pra uma grátis, com aviso. Devolve false quando mudou algo, pra pessoa ver antes de começar.
 function freeCheck(st, set) {
   // Configuração antiga com o tema Festa +18: vira Festa (as palavras de bebida entram só quando a idade deixa).
-  if (isAdultCat(st.cat)) set('cat', shownCatId(st.cat));
+  if (isAdultCat(st.cat) || (Array.isArray(st.cats) && st.cats.some(isAdultCat))) set('cats', chosenCats(selOf(st)) ?? ALL.id);
   const changed = [];
-  if (money.locked('cat', st.cat)) { set('cat', ALL.id); changed.push('o tema'); }
+  // Tema liberado por vídeo numa sessão anterior: só ele sai da escolha, os outros ficam.
+  const chosen = chosenCats(selOf(st)) || [];
+  const keep = chosen.filter((id) => !money.locked('cat', id));
+  if (keep.length < chosen.length) { set('cats', keep.length ? keep : ALL.id); changed.push(chosen.length > 1 ? 'os temas' : 'o tema'); }
   if (money.locked('level', levelOf(st.level))) { set('level', freeTier(S.config).levels.includes(DEFAULT_LEVEL) ? DEFAULT_LEVEL : freeTier(S.config).levels[0] || DEFAULT_LEVEL); changed.push('a dificuldade'); }
   if (st.similar && money.locked('mode', 'similar')) { set('similar', false); changed.push('a palavra parecida'); }
   if (st.judge && money.locked('mode', 'judge')) { set('judge', false); changed.push('o modo juiz'); }
@@ -1884,12 +2003,7 @@ function viewLobby() {
     </section>` : ''}
 
     <section class="settings" aria-label="Ajustes da rodada">
-      <div>
-        <h2 class="section-title">Tema das palavras</h2>
-        <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...shownCats()].map((c) => chip('cat', c.id, c.label, shownCatId(H.settings.cat) === c.id, 'data-act="cat" data-cat')).join('')}
-        </div>
-      </div>
+      ${themeRow(H.settings)}
       <div>
         <h2 class="section-title">Dificuldade</h2>
         <div class="chips" role="group" aria-label="Dificuldade das palavras">
@@ -2438,12 +2552,7 @@ function viewLocalSetup() {
       ${scoreSlip(score, null)}
     </section>` : ''}
     <section class="settings" aria-label="Ajustes da rodada">
-      <div>
-        <h2 class="section-title">Tema das palavras</h2>
-        <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...shownCats()].map((c) => chip('cat', c.id, c.label, shownCatId(s.cat) === c.id, 'data-act="cat" data-cat')).join('')}
-        </div>
-      </div>
+      ${themeRow(s)}
       <div>
         <h2 class="section-title">Dificuldade</h2>
         <div class="chips" role="group" aria-label="Dificuldade das palavras">
@@ -2924,8 +3033,10 @@ const AGE_LABEL = { menos13: 'menos de 13 anos', '13a17': 'de 13 a 17 anos', '18
 
 // Configuração salva com o antigo tema Festa +18 vira Festa (a idade decide a cada rodada se a bebida entra).
 function dropAdultTheme() {
-  if (S.host && isAdultCat(S.host.settings.cat)) { S.host.settings.cat = shownCatId(S.host.settings.cat); saveHost(); schedulePublish(); }
-  if (S.local && isAdultCat(S.local.settings.cat)) { L.setSetting(S.local, 'cat', shownCatId(S.local.settings.cat)); saveLocal(); }
+  const old = (st) => isAdultCat(st.cat) || (Array.isArray(st.cats) && st.cats.some(isAdultCat));
+  const fixed = (st) => chosenCats(selOf(st)) ?? ALL.id;
+  if (S.host && old(S.host.settings)) { Object.assign(S.host.settings, catSetting(fixed(S.host.settings))); saveHost(); schedulePublish(); }
+  if (S.local && old(S.local.settings)) { L.setSetting(S.local, 'cats', fixed(S.local.settings)); saveLocal(); }
   render();
 }
 
@@ -3011,7 +3122,7 @@ function offerBox() {
     ${price}
     <ul class="offer-perks">
       <li>Sem anúncios, também pra quem entra na sua sala pelo app</li>
-      <li>Todos os ${shownCats().length} temas (no grátis são ${free.cats.filter((id) => shownCats().some((c) => c.id === id)).length})</li>
+      <li>Todos os ${shownCats().length} temas (no grátis são ${free.cats.filter((id) => shownCats().some((c) => c.id === id)).length}, mais um que muda toda semana)</li>
       <li>Níveis Difícil e Impossível</li>
       <li>Palavra parecida e modo juiz</li>
       <li>Sala com QR code pra mais de ${max} pessoas</li>
@@ -3314,11 +3425,7 @@ app.addEventListener('click', async (e) => {
     case 'vote': await castVote(el.dataset.id); break;
     case 'round': S.hostView = 'round'; render(); break;
     case 'lobby': S.hostView = 'lobby'; render(); break;
-    case 'cat':
-      if (isAdultCat(el.dataset.cat)) { render(); break; }
-      if (el.hasAttribute('data-locked') && !(await unlockFeature('cat', el.dataset.cat))) { render(); break; }
-      setSetting('cat', el.dataset.cat);
-      break;
+    case 'temas': await pickThemes(); break;
     case 'level':
       if (el.hasAttribute('data-locked') && !(await unlockFeature('level', levelOf(el.dataset.level)))) { render(); break; }
       setSetting('level', levelOf(el.dataset.level));
@@ -3492,7 +3599,7 @@ window.addEventListener('online', () => net?.nudge());
 // Só números e escolhas do jogo, nunca nomes nem a palavra.
 function roundProps(mode, players, st = {}) {
   return {
-    mode, players, theme: st.cat, level: st.level, impostors: st.impostors,
+    mode, players, theme: themeProp(chosenCats(selOf(st)) || []), n_themes: chosenCats(selOf(st))?.length || 0, level: st.level, impostors: st.impostors,
     similar: !!st.similar, hint: !!st.hint, timer: st.timer || 0, ...(st.vote ? { vote: st.vote } : {}), ...(st.judge ? { judge: true } : {}),
   };
 }

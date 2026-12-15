@@ -28,7 +28,7 @@ Ficam no começo de `styles.css`.
 | `--bg` | `#0e1020` | mesa (fundo) |
 | `--raise` | `#191c30` | menus que sobem de baixo |
 | `--fg` / `--fg-2` | `#f2f3fa` / `#a3a7c2` | texto principal / secundário |
-| `--cta` | `#7cff4f` | botão principal, chip marcado, interruptor ligado |
+| `--cta` | `#7cff4f` | botão principal, chip marcado (menos na grade de temas, que marca com o post-it creme e um visto, porque verde, azul e rosa já dizem a fase do jogo), interruptor ligado |
 | `--pop` | `#7cff4f` | frase do resultado ("A roda acertou!") |
 | `--danger` | `#ff5c8f` | sair, encerrar, zerar |
 | `--logo-q` | `#ff3d7a` | rosa do impostor na mesa |

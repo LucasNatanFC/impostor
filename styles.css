@@ -770,6 +770,125 @@ button {
   outline: none;
 }
 
+/* Linha "Temas" dos ajustes: a escolha atual; o toque abre a grade numa folha. */
+.theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.6rem 1rem;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+
+.theme-row:active {
+  background: var(--press);
+}
+
+.theme-row-go {
+  flex: none;
+  font: 700 0.9375rem/1.1 var(--ui);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+/* Grade de temas: post-its creme quando escolhidos (com visto), contorno quando não.
+   Creme e não verde/azul/rosa: essas cores já dizem a fase do jogo. */
+.tema-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.tema-group-title {
+  margin: 0 0 0.5rem;
+  font: 700 0.875rem/1.2 var(--ui);
+  color: var(--fg-2);
+}
+
+.tema-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.tema {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 3rem;
+  padding: 0.55rem 0.75rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: 700 0.9375rem/1.15 var(--ui);
+  text-align: left;
+  overflow-wrap: anywhere;
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+
+.tema--all {
+  width: 100%;
+}
+
+.tema:active {
+  background: var(--press);
+}
+
+.tema--on,
+.tema--on:active {
+  background: var(--n-creme);
+  color: var(--ink);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.tema--locked {
+  color: var(--fg-2);
+  box-shadow: none;
+  outline: 2px dashed var(--line);
+  outline-offset: -2px;
+}
+
+/* Trancado que ficou escolhido (liberado por vídeo numa sessão que já fechou): sai ao começar. */
+.tema--locked.tema--on {
+  color: var(--ink);
+  outline: none;
+}
+
+.tema-tag {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.tema-check {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  fill: currentColor;
+}
+
+/* Botão "Usar N temas" fica sempre à vista, mesmo com a grade rolando. */
+.tema-foot {
+  position: sticky;
+  bottom: 0;
+  margin: 0 calc(-1 * var(--gutter)) calc(-1 * (env(safe-area-inset-bottom) + 1.25rem));
+  padding: 0.75rem var(--gutter) calc(env(safe-area-inset-bottom) + 1rem);
+  background: var(--raise);
+  display: flex;
+  flex-direction: column;
+}
+
 .lock {
   flex: none;
   width: 0.95em;

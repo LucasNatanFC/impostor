@@ -5,7 +5,7 @@
 // Impossível: quase a mesma coisa (saudade e nostalgia).
 // Para adicionar, inclua um par [palavra, parecida] no tema e no nível.
 
-import { CATEGORIES, levelOf, shownCatId, extrasFor } from './words.js';
+import { CATEGORIES, levelOf, shownCatId, extrasFor, chosenCats } from './words.js';
 
 export const PAIRS = {
   comida: {
@@ -310,20 +310,139 @@ export const PAIRS = {
       ['Infinito', 'Eternidade'], ['Telepatia', 'Intuição'], ['Fuso horário', 'Horário de verão'],
     ],
   },
+  escola: {
+    facil: [
+      ['Prova', 'Trabalho'], ['Lousa', 'Quadro branco'], ['Giz', 'Canetão'], ['Recreio', 'Intervalo'],
+      ['Merenda', 'Lanche'], ['Uniforme', 'Farda'], ['Boletim', 'Caderneta'],
+      ['Fila do lanche', 'Fila da cantina'], ['Aula de educação física', 'Aula de artes'],
+      ['Lição de casa', 'Trabalho em grupo'], ['Chamada', 'Lista de presença'],
+      ['Sala de aula', 'Biblioteca'], ['Estojo', 'Lancheira'],
+    ],
+    medio: [
+      ['Vestibular', 'Concurso'], ['Calouro', 'Veterano'], ['Trote', 'Semana de recepção'],
+      ['Apostila', 'Livro didático'], ['Recuperação', 'Prova final'], ['Feira de ciências', 'Gincana'],
+      ['Matrícula', 'Rematrícula'], ['Coordenador', 'Diretor'], ['Inspetor', 'Porteiro'],
+      ['Simulado', 'Prova'], ['Redação', 'Resumo'], ['Seminário', 'Palestra'], ['Bandejão', 'Cantina'],
+      ['Grêmio estudantil', 'Centro acadêmico'], ['Monitoria', 'Aula de reforço'],
+    ],
+    dificil: [
+      ['TCC', 'Monografia'], ['Orientador', 'Coorientador'], ['Banca', 'Júri'], ['Diploma', 'Certificado'],
+      ['Ementa', 'Programa da disciplina'], ['Estágio', 'Primeiro emprego'], ['Mestrado', 'Doutorado'],
+      ['Reitoria', 'Secretaria'], ['Campus', 'Cidade universitária'], ['Atlética', 'Bateria universitária'],
+      ['Jubilar', 'Trancar matrícula'], ['Plágio', 'Cópia'], ['Bibliografia', 'Referência'],
+      ['Conselho de classe', 'Reunião de pais'], ['Iniciação científica', 'Monitoria'],
+    ],
+    impossivel: [
+      ['Decoreba', 'Memória fotográfica'], ['Estudar na véspera', 'Virar a noite'],
+      ['Branco na prova', 'Nervoso de prova'], ['Vocação', 'Talento'], ['Didática', 'Oratória'],
+      ['Pedagogia', 'Psicologia'], ['Aprendizado', 'Conhecimento'], ['Sede de saber', 'Curiosidade'],
+      ['Ano letivo', 'Semestre'], ['Tese', 'Dissertação'], ['Ponto extra', 'Nota de corte'],
+      ['Segunda chamada', 'Prova substitutiva'], ['Método de estudo', 'Cronograma de estudos'],
+    ],
+  },
+  filmes: {
+    facil: [
+      ['Vilão', 'Mocinho'], ['Super-herói', 'Herói mascarado'], ['Comédia', 'Drama'], ['Filme de terror', 'Suspense'],
+      ['Desenho animado', 'Animação'], ['Vampiro', 'Lobisomem'], ['Fantasma', 'Assombração'],
+      ['Bruxa', 'Feiticeira'], ['Pirata', 'Marinheiro'], ['Espião', 'Detetive'],
+      ['Alienígena', 'Astronauta'], ['Trailer', 'Propaganda'], ['Final feliz', 'Final triste'],
+      ['Princesa', 'Rainha'],
+    ],
+    medio: [
+      ['Temporada', 'Episódio'], ['Legenda', 'Dublagem'], ['Figurante', 'Dublê'],
+      ['Roteiro', 'Sinopse'], ['Continuação', 'Remake'], ['Estreia', 'Pré-estreia'],
+      ['Bilheteria', 'Audiência'], ['Novela', 'Série'], ['Documentário', 'Reportagem'], ['Musical', 'Show'],
+      ['Elenco', 'Equipe'], ['Flashback', 'Sonho'], ['Tapete vermelho', 'Premiação'],
+      ['Bastidores', 'Camarim'],
+    ],
+    dificil: [
+      ['Plano-sequência', 'Corte seco'], ['Câmera lenta', 'Câmera acelerada'],
+      ['Trilha sonora', 'Música tema'], ['Efeitos especiais', 'Computação gráfica'],
+      ['Tela verde', 'Cenário'], ['Storyboard', 'Roteiro'], ['Making of', 'Erro de gravação'],
+      ['Figurinista', 'Maquiador'], ['Roteiro adaptado', 'Roteiro original'], ['Spin-off', 'Prequela'],
+      ['Sitcom', 'Novela'], ['Faroeste', 'Filme de guerra'], ['Ficção científica', 'Fantasia'],
+      ['Voz original', 'Narrador'],
+    ],
+    impossivel: [
+      ['Quarta parede', 'Bastidores'], ['Clichê', 'Lugar-comum'], ['Anti-herói', 'Vilão'],
+      ['Final aberto', 'Gancho de temporada'], ['Furo de roteiro', 'Erro de continuidade'],
+      ['Catarse', 'Emoção'], ['Melodrama', 'Tragédia'], ['Narrativa', 'Trama'],
+      ['Metalinguagem', 'Referência'], ['Verossimilhança', 'Realismo'], ['Canastrão', 'Exagerado'],
+      ['Universo expandido', 'Franquia'], ['Arco do personagem', 'Jornada do herói'],
+    ],
+  },
+  internet: {
+    facil: [
+      ['Meme', 'Figurinha'], ['Print', 'Foto'], ['Live', 'Vídeo gravado'], ['Story', 'Post'],
+      ['Curtida', 'Comentário'], ['Seguidor', 'Amigo'], ['Áudio', 'Mensagem de texto'], ['Emoji', 'Carinha'],
+      ['Senha', 'Código'], ['Download', 'Upload'], ['Notificação', 'Alarme'],
+      ['Chamada de vídeo', 'Ligação'], ['Grupo da família', 'Grupo da escola'],
+      ['Modo avião', 'Modo silencioso'],
+    ],
+    medio: [
+      ['Trend', 'Desafio viral'], ['Hashtag', 'Arroba'], ['Comentário fixado', 'Resposta'],
+      ['Podcast', 'Programa de rádio'], ['Streaming', 'TV a cabo'], ['Nuvem', 'Pen drive'],
+      ['Bloquear', 'Silenciar'], ['Visualizado', 'Não lido'], ['Textão', 'Desabafo'], ['Spam', 'Corrente'],
+      ['Perfil fake', 'Golpista'], ['Notícia falsa', 'Boato'], ['Pop-up', 'Propaganda'],
+      ['Tutorial', 'Manual'], ['Modo escuro', 'Modo noturno'],
+    ],
+    dificil: [
+      ['Engajamento', 'Alcance'], ['Cancelamento', 'Polêmica'], ['Hater', 'Troll'],
+      ['Caça-clique', 'Manchete'], ['Lag', 'Travamento'], ['Servidor', 'Banco de dados'],
+      ['Backup', 'Cópia de segurança'], ['Criptografia', 'Senha'], ['Aba anônima', 'Histórico'],
+      ['Navegador', 'Buscador'], ['Moderador', 'Administrador'], ['Bot', 'Robô'], ['Banimento', 'Suspensão'],
+      ['Avatar', 'Foto de perfil'],
+    ],
+    impossivel: [
+      ['Hype', 'Expectativa'], ['Climão no grupo', 'Constrangimento'],
+      ['Medo de ficar de fora', 'Ansiedade'], ['Pegada digital', 'Rastro'], ['Privacidade', 'Anonimato'],
+      ['Desinformação', 'Mentira'], ['Tempo de tela', 'Vício em celular'], ['Detox digital', 'Férias'],
+      ['Nativo digital', 'Geração'], ['Identidade digital', 'Perfil'],
+      ['Bolha de filtro', 'Câmara de eco'], ['Zoeira', 'Trollagem'], ['Indireta', 'Recado'],
+    ],
+  },
+  brasil: {
+    facil: [
+      ['Saci', 'Curupira'], ['Iara', 'Sereia'], ['Boitatá', 'Mula sem cabeça'], ['Cuca', 'Bicho-papão'],
+      ['Amazônia', 'Pampa'], ['Cerrado', 'Caatinga'], ['Mata Atlântica', 'Floresta'],
+      ['Bandeira do Brasil', 'Hino nacional'], ['Rio São Francisco', 'Rio Amazonas'],
+      ['Banho de rio', 'Banho de cachoeira'], ['Sertão', 'Interior'], ['Lenda urbana', 'Mito'],
+      ['Fita do Bonfim', 'Pulseira'],
+    ],
+    medio: [
+      ['Frevo', 'Maracatu'], ['Axé', 'Pagode'], ['Bossa nova', 'MPB'], ['Pororoca', 'Onda gigante'],
+      ['Vitória-régia', 'Ipê-amarelo'], ['Literatura de cordel', 'Repente'], ['Xilogravura', 'Gravura'],
+      ['Carranca', 'Máscara'], ['Cangaceiro', 'Vaqueiro'], ['Gaúcho', 'Peão'], ['Mandacaru', 'Cacto'],
+      ['Pau-brasil', 'Seringueira'], ['Renda de bilro', 'Crochê'], ['Quilombo', 'Aldeia'],
+    ],
+    dificil: [
+      ['Maculelê', 'Capoeira'], ['Jongo', 'Ciranda'], ['Carimbó', 'Lundu'], ['Catira', 'Fandango'],
+      ['Caboclo de lança', 'Maracatu rural'], ['Tambor de crioula', 'Coco de roda'], ['Figa', 'Amuleto'],
+      ['Muiraquitã', 'Cerâmica marajoara'], ['Jalapão', 'Deserto'], ['Chapada Diamantina', 'Serra'],
+      ['Cataratas do Iguaçu', 'Cachoeira'], ['Encontro das Águas', 'Pororoca'], ['Marujada', 'Congada'],
+      ['Caiçara', 'Ribeirinho'],
+    ],
+    impossivel: [
+      ['Jeitinho brasileiro', 'Malandragem'], ['Gambiarra', 'Improviso'], ['Cafuné', 'Carinho'],
+      ['Xodó', 'Paixão'], ['Arretado', 'Bravo'], ['Oxente', 'Uai'], ['Bairrismo', 'Orgulho'],
+      ['Sincretismo', 'Mistura'], ['Antropofagia', 'Tropicália'], ['Ginga', 'Rebolado'],
+      ['Complexo de vira-lata', 'Autoestima'], ['Calor humano', 'Simpatia'], ['Brasilidade', 'Identidade'],
+    ],
+  },
 };
 
-// Lista de { pair: [a, b], cat } pro tema e nível ("tudo" junta todos os temas).
+// Lista de { pair: [a, b], cat } pros temas e nível ("tudo" junta todos os temas; `sel` como no poolFor).
 // `allowed` (lista de ids): no "Todos os temas", só sorteia desses (temas liberados no modo grátis).
 // Pares +18 só entram dentro do tema deles (Festa), escolhido sozinho, quando estão em `allowed`, como no poolFor.
-export function pairsFor(catId, level, allowed = null) {
+export function pairsFor(sel, level, allowed = null) {
   const lv = levelOf(level);
-  const id = shownCatId(catId);
   const open = (c) => (allowed ? allowed.includes(c.id) : !c.adult);
   // "Tudo" nunca sorteia par +18.
   const all = CATEGORIES.filter((c) => open(c) && !c.adult).map((c) => c.id);
   const safe = CATEGORIES.filter((c) => !c.adult).map((c) => c.id);
-  const one = PAIRS[id] && CATEGORIES.some((c) => c.id === id && !c.adult);
-  const cats = one ? [id, ...extrasFor(id, allowed).map((c) => c.id)] : all.length ? all : safe;
+  const picked = (chosenCats(sel) || []).filter((id) => PAIRS[id]);
+  const extras = picked.length === 1 ? extrasFor(picked[0], allowed).map((c) => c.id) : [];
+  const cats = picked.length ? [...picked, ...extras] : all.length ? all : safe;
   const out = [];
   for (const cat of cats) for (const pair of PAIRS[cat]?.[lv] || []) out.push({ pair, cat: shownCatId(cat) });
   return out;

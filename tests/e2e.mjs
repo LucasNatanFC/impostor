@@ -293,7 +293,14 @@ try {
   await join(edu, invite);
   await waitText(host, '.screen--lobby .count', '6');
   await click(host, '[data-act=imp][data-d="1"]');
-  await click(host, '[data-act=cat][data-cat=animais]');
+  await click(host, '[data-act=temas]');
+  await sleep(350); // a folha sobe (0,22 s) antes do toque nos temas
+  await click(host, '[data-tema=animais]');
+  await click(host, '[data-tema=comida]');
+  check(await host.page.$eval('[data-tema-use]', (b) => b.textContent.trim()) === 'Usar 2 temas', 'a grade conta 2 temas escolhidos');
+  await click(host, '[data-tema=comida]');
+  await click(host, '[data-tema-use]');
+  await waitText(host, '[data-temas]', 'Animais');
   await click(host, '[data-act=level][data-level=impossivel]');
   await waitText(host, '[data-level-note]', 'Ideias abstratas e coisas raras. Boa sorte.');
   check(await host.page.$eval('[data-act=level][data-level=impossivel]', (b) => b.getAttribute('aria-pressed') === 'true'), 'dá pra escolher a dificuldade "Impossível"');

@@ -328,6 +328,137 @@ export const CATEGORIES = [
       ],
     },
   },
+  // Temas novos (dez/2026): todos do Migué Completo, sem nome de marca, pessoa ou personagem e sem bebida.
+  {
+    id: 'escola',
+    label: 'Escola e facul',
+    words: {
+      facil: [
+        'Estojo', 'Recreio', 'Prova', 'Chamada', 'Lousa', 'Giz', 'Lição de casa', 'Uniforme', 'Merenda',
+        'Sala de aula', 'Diretoria', 'Boletim', 'Férias escolares', 'Fila do lanche',
+        'Aula de educação física', 'Cola', 'Nota', 'Sinal da escola', 'Carteira escolar', 'Quadra da escola',
+        'Trabalho em grupo', 'Material escolar', 'Lancheira', 'Bilhete para os pais',
+      ],
+      medio: [
+        'Apostila', 'Grêmio estudantil', 'Monitoria', 'Vestibular', 'Calouro', 'Veterano', 'Trote',
+        'Bolsa de estudos', 'Recuperação', 'Feira de ciências', 'Excursão escolar', 'Matrícula',
+        'Coordenador', 'Inspetor', 'Simulado', 'Redação', 'Seminário', 'Intervalo',
+        'Carteirinha de estudante', 'Professor substituto', 'Grade horária', 'Reunião de pais', 'Gabarito',
+        'Bandejão', 'Cantina', 'República de estudantes',
+      ],
+      dificil: [
+        'TCC', 'Orientador', 'Banca', 'Diploma', 'Ementa', 'Estágio', 'Iniciação científica', 'Mestrado',
+        'Doutorado', 'Reitoria', 'Campus', 'Centro acadêmico', 'Atlética', 'Semana de recepção', 'Jubilar', 'Plágio',
+        'Bibliografia', 'Conselho de classe', 'Lista de presença', 'Trancar matrícula',
+        'Bateria universitária', 'Monografia', 'Rematrícula',
+      ],
+      impossivel: [
+        'Decoreba', 'Estudar na véspera', 'Branco na prova', 'Nervoso de prova', 'Matéria acumulada',
+        'Vocação', 'Didática', 'Pedagogia', 'Método de estudo', 'Memória fotográfica', 'Aprendizado',
+        'Sede de saber', 'Ano letivo', 'Semestre', 'Tese', 'Dissertação', 'Ponto extra', 'Nota de corte',
+        'Segunda chamada', 'Pós-graduação', 'Erudição', 'Cronograma de estudos',
+      ],
+    },
+  },
+  {
+    id: 'filmes',
+    label: 'Filmes e séries',
+    words: {
+      facil: [
+        'Vilão', 'Mocinho', 'Super-herói', 'Desenho animado', 'Final feliz', 'Trailer', 'Robô gigante',
+        'Comédia', 'Filme de terror', 'Filme de ação', 'Aventura', 'Pirata', 'Alienígena', 'Vampiro',
+        'Lobisomem', 'Espião', 'Princesa', 'Monstro', 'Fantasma', 'Bruxa', 'Varinha mágica', 'Capa de herói',
+        'Filme de romance', 'Caça ao tesouro',
+        'Novela',
+      ],
+      medio: [
+        'Spoiler', 'Temporada', 'Legenda', 'Dublagem', 'Figurante', 'Roteiro', 'Episódio', 'Continuação',
+        'Remake', 'Elenco', 'Bilheteria', 'Estreia', 'Cena pós-créditos', 'Reviravolta', 'Cena de luta',
+        'Claquete', 'Bastidores', 'Musical', 'Documentário', 'Animação', 'Capítulo final',
+        'Flashback', 'Sinopse', 'Tapete vermelho', 'Pré-estreia',
+        'Câmera lenta', 'Trilha sonora', 'Efeitos especiais', 'Suspense',
+      ],
+      dificil: [
+        'Plano-sequência', 'Tela verde', 'Storyboard',
+        'Making of', 'Figurinista', 'Roteiro adaptado', 'Diretor de fotografia', 'Spin-off', 'Prequela',
+        'Série limitada', 'Sitcom', 'Faroeste', 'Ficção científica', 'Voz original',
+        'Cena deletada', 'Erro de gravação', 'Corte final', 'Figurino',
+        'Curta-metragem', 'Longa-metragem', 'Teste de elenco', 'Lanterninha',
+      ],
+      impossivel: [
+        'Quarta parede', 'Clichê', 'Arco do personagem', 'Anti-herói', 'Catarse', 'Final aberto',
+        'Universo expandido', 'Narrativa', 'Metalinguagem', 'Verossimilhança', 'Furo de roteiro',
+        'Gancho de temporada', 'Canastrão', 'Melodrama', 'Trama paralela', 'Ponto de vista',
+        'Vilão carismático', 'Jornada do herói', 'Erro de continuidade', 'Referência escondida',
+        'Química entre atores',
+      ],
+    },
+  },
+  {
+    id: 'internet',
+    label: 'Internet',
+    words: {
+      facil: [
+        'Meme', 'Figurinha', 'Print', 'Live', 'Story', 'Senha', 'Emoji', 'Vídeo curto', 'Foto de perfil',
+        'Áudio', 'Curtida', 'Comentário', 'Seguidor', 'Notificação', 'Grupo da família', 'Mensagem',
+        'Download', 'Site', 'Modo avião', 'Chamada de vídeo', 'Sem sinal', 'Link', 'Rede social',
+        'Visualização',
+      ],
+      medio: [
+        'Trend', 'Algoritmo', 'Hashtag', 'Comentário fixado', 'Viralizar', 'Desafio viral', 'Podcast',
+        'Streaming', 'Nuvem', 'Bloquear', 'Visualizado', 'Textão', 'Atualização', 'Spam', 'Perfil fake',
+        'Notícia falsa', 'Pop-up', 'Tutorial', 'Vídeo de reação', 'Arroba', 'Modo escuro', 'Seguir de volta',
+        'Corrente', 'Upload',
+        'Navegador', 'Histórico', 'Avatar',
+      ],
+      dificil: [
+        'Engajamento', 'Cancelamento', 'Hater', 'Caça-clique', 'Lag', 'Servidor', 'Backup', 'Criptografia',
+        'Verificação em duas etapas', 'Aba anônima', 'Moderador', 'Bot',
+        'Inteligência artificial', 'Banimento', 'Golpe por mensagem', 'Vírus de computador',
+        'Comunidade', 'Fórum', 'Buscador',
+        'Código-fonte', 'Senha vazada', 'Conta hackeada',
+      ],
+      impossivel: [
+        'Hype', 'Climão no grupo', 'Medo de ficar de fora', 'Pegada digital', 'Privacidade', 'Desinformação',
+        'Tempo de tela', 'Detox digital', 'Vício em celular', 'Nativo digital', 'Identidade digital',
+        'Realidade virtual', 'Bolha de filtro', 'Indireta', 'Zoeira', 'Trollagem', 'Anonimato',
+        'Algoritmo viciante', 'Rolar o feed', 'Era digital',
+      ],
+    },
+  },
+  {
+    id: 'brasil',
+    label: 'Brasil',
+    words: {
+      facil: [
+        'Saci', 'Cuca', 'Curupira', 'Iara', 'Boitatá', 'Mula sem cabeça', 'Bandeira do Brasil',
+        'Hino nacional', 'Rio São Francisco', 'Amazônia', 'Pampa', 'Cerrado', 'Caatinga',
+        'Mata Atlântica', 'Sertão', 'Banho de rio', 'Fita do Bonfim', 'Lenda urbana', 'Bicho-papão',
+        'Coqueiro', 'Folclore', 'Sotaque', 'Rio Amazonas',
+        'Litoral',
+      ],
+      medio: [
+        'Frevo', 'Maracatu', 'Axé', 'Bossa nova', 'Pororoca', 'Vitória-régia', 'Literatura de cordel',
+        'Repente', 'Xilogravura', 'Carranca', 'Cangaceiro', 'Gaúcho', 'Vaqueiro', 'Mandacaru', 'Ipê-amarelo',
+        'Pau-brasil', 'Seringueira', 'Quilombo', 'Aldeia', 'Chapéu de couro', 'Baiana do acarajé',
+        'Garimpo',
+        'Mutirão', 'Rede de pesca',
+      ],
+      dificil: [
+        'Maculelê', 'Jongo', 'Ciranda', 'Coco de roda', 'Carimbó', 'Lundu', 'Catira', 'Fandango', 'Marujada',
+        'Tambor de crioula', 'Caboclo de lança', 'Figa', 'Muiraquitã', 'Cerâmica marajoara', 'Jalapão',
+        'Chapada Diamantina', 'Cataratas do Iguaçu', 'Encontro das Águas', 'Pantaneiro', 'Ribeirinho',
+        'Caiçara', 'Sanfoneiro',
+        'Embolada', 'Renda de bilro',
+      ],
+      impossivel: [
+        'Jeitinho brasileiro', 'Malandragem', 'Gambiarra', 'Cafuné', 'Xodó', 'Arretado', 'Oxente',
+        'Bairrismo', 'Sincretismo', 'Antropofagia', 'Tropicália', 'Brasilidade', 'Ginga',
+        'Complexo de vira-lata', 'Calor humano', 'Malemolência', 'Pindorama', 'Uai', 'Hospitalidade',
+        'Diversidade',
+      ],
+    },
+  },
 ];
 
 export const ALL = { id: 'tudo', label: 'Tudo' };
@@ -346,19 +477,44 @@ export const labelFor = (id) => (id === ALL.id ? ALL.label : byId[id]?.label ?? 
 export const levelOf = (id) => (levelIds.has(id) ? id : DEFAULT_LEVEL);
 export const levelLabel = (id) => LEVELS.find((l) => l.id === levelOf(id)).label;
 
-// Lista de { word, cat } para o tema e o nível escolhidos ("tudo" junta todos os temas, sem repetir palavra).
+// Temas escolhidos: "tudo", um id ou uma lista de ids (vários temas). Devolve a lista de ids, ou null (todos).
+// Só temas da tela: um id antigo de lista +18 (festa18) vira o tema onde ela entra (festa).
+export function chosenCats(sel) {
+  const ids = (Array.isArray(sel) ? sel : [sel]).filter((id) => typeof id === 'string' && byId[id]).map(shownCatId);
+  const out = [...new Set(ids)].filter((id) => byId[id] && !byId[id].adult);
+  return out.length ? out : null;
+}
+
+// Como os ajustes guardam a escolha: `cat` é um tema só (ou "tudo"), e `cats` a lista quando são vários.
+// `cat` continua existindo pra quem está com uma versão antiga do app na sala.
+export function catSetting(sel) {
+  const ids = chosenCats(sel);
+  return { cat: ids?.length === 1 ? ids[0] : ALL.id, cats: ids && ids.length > 1 ? ids : null };
+}
+export const selOf = (s) => (Array.isArray(s?.cats) && s.cats.length ? s.cats : s?.cat ?? ALL.id);
+
+// Grupos da tela de temas (só pra organizar a grade; todo tema está em um grupo).
+export const GROUPS = [
+  { label: 'Dia a dia', cats: ['comida', 'objetos', 'animais', 'profissoes', 'escola'] },
+  { label: 'Rolê', cats: ['festa', 'lazer', 'filmes', 'internet'] },
+  { label: 'Por aí', cats: ['lugares', 'transporte', 'brasil'] },
+  { label: 'Pra pensar', cats: ['ideias'] },
+];
+
+// Lista de { word, cat } para os temas e o nível escolhidos ("tudo" junta todos os temas, sem repetir palavra).
+// `sel`: "tudo", um tema ou uma lista de temas (ver chosenCats).
 // `allowed` (lista de ids): no "Todos os temas", só sorteia desses (temas liberados no modo grátis).
 // Palavras +18 só entram dentro do tema delas (Festa), escolhido sozinho, e só quando estão em `allowed`.
 // Saem com o id do tema da tela (cat: 'festa'), então ninguém vê "+18" na carta.
-export function poolFor(catId, level = DEFAULT_LEVEL, allowed = null) {
+export function poolFor(sel, level = DEFAULT_LEVEL, allowed = null) {
   const lv = levelOf(level);
-  const id = shownCatId(catId);
   const open = (c) => (allowed ? allowed.includes(c.id) : !c.adult);
   const safe = CATEGORIES.filter((c) => !c.adult);
   // "Tudo" nunca sorteia palavra +18.
   const all = CATEGORIES.filter((c) => open(c) && !c.adult);
-  const one = byId[id] && !byId[id].adult ? byId[id] : null;
-  const cats = one ? [one, ...extrasFor(one.id, allowed)] : all.length ? all : safe;
+  const picked = (chosenCats(sel) || []).map((id) => byId[id]);
+  const extras = picked.length === 1 ? extrasFor(picked[0].id, allowed) : [];
+  const cats = picked.length ? [...picked, ...extras] : all.length ? all : safe;
   const seen = new Set();
   const pool = [];
   for (const c of cats) {

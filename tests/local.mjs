@@ -8,6 +8,8 @@ import {
   scoreTable, resetScore, maxImpFor, LOCAL_MAX,
 } from '../local.js';
 import { outcome, tally } from '../rules.js';
+import { deviceMemo } from '../draw.js';
+import { poolFor } from '../words.js';
 
 let fails = 0;
 const check = (cond, msg) => {
@@ -173,6 +175,46 @@ console.log('\nPalavra parecida');
     seen.add(nx.word + nx.impWord);
   }
   check(!repeated, 'pares não se repetem em 25 rodadas');
+}
+
+console.log('\nPalavras sem repetir entre partidas (memória do celular)');
+{
+  const disk = new Map();
+  const memo = () => deviceMemo((k) => (disk.has(k) ? JSON.parse(disk.get(k)) : null), (k, v) => disk.set(k, JSON.stringify(v)));
+  const pool = poolFor('animais', 'facil').map((w) => w.word);
+  const seen = [];
+  const rand = seeded(3);
+  // Várias partidas novas (cada uma começa com used vazio), lendo a memória de novo a cada uma.
+  while (seen.length < pool.length) {
+    const G = newGame(['Ana', 'Bia', 'Caio'], { cat: 'animais', level: 'facil' });
+    const m = memo();
+    for (let i = 0; i < 3 && seen.length < pool.length; i++) {
+      seen.push(startRound(G, rand, null, m).word);
+      G.round.phase = 'reveal'; // rodada encerrada, pra próxima poder começar
+    }
+  }
+  check(new Set(seen).size === pool.length, `${pool.length} rodadas em partidas diferentes sem repetir palavra`);
+  const G = newGame(['Ana', 'Bia', 'Caio'], { cat: 'animais', level: 'facil' });
+  const next = startRound(G, rand, null, memo()).word;
+  check(pool.includes(next), 'quando acabam, recomeça com as do tema');
+  const after = JSON.parse(disk.get('migue:usadas'));
+  check(after.filter((k) => k.startsWith('facil|')).length === 1, 'ao recomeçar, a memória do tema e nível zera (fica só a que acabou de sair)');
+  const G2 = newGame(['Ana', 'Bia', 'Caio'], { cats: ['comida', 'objetos'], level: 'facil', similar: true });
+  const r2 = startRound(G2, rand, null, memo());
+  check(['comida', 'objetos'].includes(r2.cat) && r2.impWord, 'palavra parecida com vários temas sai de um deles');
+  check(JSON.parse(disk.get('migue:usadas')).some((k) => k.startsWith('p|facil|')), 'par sorteado também fica na memória');
+  const big = deviceMemo(() => null, () => {}, 'x', 3);
+  for (const k of ['a', 'b', 'c', 'd']) big.add(k);
+  check(!big.has('a') && big.has('d'), 'memória tem limite: a mais antiga sai');
+}
+
+{
+  const G = newGame([], { cats: ['comida', 'animais'] });
+  check(G.settings.cat === 'tudo' && G.settings.cats.join() === 'comida,animais', 'partida nova guarda vários temas (cat fica "tudo" pra versão antiga)');
+  setSetting(G, 'cats', ['festa18', 'comida']);
+  check(G.settings.cat === 'tudo' && G.settings.cats?.join() === 'festa,comida', 'id antigo do Festa +18 vira Festa na escolha');
+  setSetting(G, 'cats', 'tudo');
+  check(G.settings.cat === 'tudo' && !G.settings.cats, 'volta pra todos os temas');
 }
 
 console.log('\nFunciona sem internet');

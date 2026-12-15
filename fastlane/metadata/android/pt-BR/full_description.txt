@@ -15,11 +15,13 @@ Sem sinal na praia ou no sítio? Escreve o nome de todo mundo e passa o celular.
 
 SEM ASSINATURA
 Dá pra jogar sem comprar nada. O anúncio aparece entre as partidas e nas telas de montar a sala, nunca no meio da rodada.
-O Migué Completo é uma compra única: tira os anúncios e libera todos os temas, os níveis Difícil e Impossível, a palavra parecida, o modo juiz e a sala com QR pra mais de 5 pessoas. Sem a compra, um vídeo curto libera um tema, um nível, um modo ou a sala cheia até você fechar o app.
+O Migué Completo é uma compra única: tira os anúncios e libera todos os temas, os níveis Difícil e Impossível, a palavra parecida, o modo juiz e a sala com QR sem limite de pessoas. Sem a compra, um vídeo curto libera um tema, um nível, um modo ou a sala cheia até você fechar o app.
 A sala com QR precisa de internet e do servidor do jogo no ar. O modo de um celular só funciona sem internet, e a compra continua valendo offline.
 
 PALAVRAS, NÍVEIS E MODOS
-• Quase mil palavras em 9 temas: comida, lugares, animais, objetos, festa, profissões, esportes e lazer, transportes, sentimentos e ideias. Os 5 primeiros vêm liberados.
+• Mais de mil palavras em 13 temas: comida, lugares, animais, objetos, festa, profissões, esportes e lazer, transportes, sentimentos e ideias, internet, Brasil, escola e facul, filmes e séries. Os 5 primeiros vêm liberados, e toda semana mais um tema do Completo fica liberado, em rodízio.
+• Marca um tema, vários ou todos os liberados de uma vez.
+• O celular guarda as palavras que já saíram, pra demorar mais a repetir.
 • 4 níveis: fácil e médio liberados, difícil e impossível no Completo.
 • Palavra parecida: o impostor recebe "ônibus" quando a roda tem "carro" e nem sabe que é o impostor. Aí o migué sai sem querer.
 • Dica opcional pro impostor: ele fica sabendo o tema da palavra.
@@ -40,5 +42,5 @@ Jogo de roda a partir de 3 pessoas: no intervalo da escola, na viagem, no churra
 
 Sem cadastro: o jogo não pede conta, e-mail nem localização.
 
-Junta a galera e descobre quem tá de migué.
+Junta a galera pro jogo do impostor e descobre quem tá dando o migué.
 É de Migué. Um jogo da JuBart Games.

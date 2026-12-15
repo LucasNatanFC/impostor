@@ -1,7 +1,7 @@
 // Anúncios e compra única (monetize.js) com plugins falsos do AdMob e da RevenueCat, sem rede.
 //   node tests/monetize.mjs
 import assert from 'node:assert/strict';
-import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText, adAudience, offerState, isLocked, freeTier, createGuestAdTracker } from '../monetize.js';
+import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText, adAudience, offerState, isLocked, freeTier, createGuestAdTracker, FREE_DEFAULT, weeklyCat, weekNumber, weekEnds } from '../monetize.js';
 
 let checks = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); checks += 1; };
@@ -50,6 +50,7 @@ eq(priceText('9,90 €', 19.9, false), '9,90 €', 'preço da loja em euro, fora
 {
   ok(!isLocked('cat', 'comida', {}) && !isLocked('cat', 'festa', {}), 'temas grátis');
   ok(isLocked('cat', 'transporte', {}) && isLocked('cat', 'ideias', {}), 'temas do Completo');
+  ok(['escola', 'filmes', 'internet', 'brasil'].every((id) => isLocked('cat', id, {})), 'temas novos são do Completo');
   ok(!isLocked('cat', 'tudo', {}), '"Todos os temas" nunca tranca');
   ok(!isLocked('level', 'medio', {}) && isLocked('level', 'dificil', {}) && isLocked('level', 'impossivel', {}), 'níveis');
   ok(isLocked('mode', 'similar', {}) && isLocked('mode', 'judge', {}), 'modos do Completo');
@@ -129,6 +130,39 @@ const SETTINGS = (key = 'goog_teste') => ({
   admob: { testing: true, test: { interstitial: 'teste-int', rewarded: 'teste-rew' }, live: { interstitial: '', rewarded: '' } },
   revenuecat: { androidKey: key, product: 'impostor_completo', promoProduct: 'impostor_completo_promo', entitlement: 'completo' },
 });
+
+// Tema da semana: um tema do Completo grátis por semana, em rodízio, virando na segunda 0h de Brasília.
+{
+  const ids = ['comida', 'lugares', 'animais', 'objetos', 'festa', 'profissoes', 'lazer', 'ideias', 'transporte', 'escola', 'filmes', 'internet', 'brasil'];
+  const paid = ids.filter((id) => !FREE_DEFAULT.cats.includes(id));
+  const at = (iso) => Date.parse(iso);
+  eq(weekNumber(at('2026-12-14T02:59:00Z')) + 1, weekNumber(at('2026-12-14T03:00:00Z')), 'semana vira na segunda 0h de Brasília');
+  eq(weekNumber(at('2026-12-14T03:00:00Z')), weekNumber(at('2026-12-20T23:59:00-03:00')), 'domingo à noite ainda é a mesma semana');
+  eq(new Date(weekEnds(at('2026-12-16T12:00:00Z'))).toISOString(), '2026-12-21T03:00:00.000Z', 'fim da semana: segunda 0h');
+  const seen = new Set();
+  for (let w = 0; w < paid.length; w += 1) {
+    const id = weeklyCat(ids, {}, at('2026-12-14T12:00:00Z') + w * 7 * 86400000);
+    ok(paid.includes(id), `semana ${w}: tema do Completo (${id})`);
+    seen.add(id);
+  }
+  eq(seen.size, paid.length, 'em 8 semanas passam os 8 temas do Completo, sem repetir');
+  const now = at('2026-12-16T12:00:00Z');
+  const wk = weeklyCat(ids, {}, now);
+  eq(weeklyCat(ids, {}, now), weeklyCat(ids, {}, now + 3600000), 'mesmo tema durante a semana');
+  ok(!isLocked('cat', wk, {}, false, new Set(), wk), 'tema da semana não tranca');
+  ok(paid.filter((id) => id !== wk).every((id) => isLocked('cat', id, {}, false, new Set(), wk)), 'os outros continuam trancados');
+  ok(isLocked('level', 'dificil', {}, false, new Set(), wk), 'nível continua trancado');
+  eq(weeklyCat(ids, { weekly_free: false }, now), null, 'configuração desliga o rodízio');
+  eq(weeklyCat(ids, { weekly_free: 'filmes' }, now), 'filmes', 'configuração fixa um tema');
+  eq(weeklyCat(ids, { weekly_free: 'comida' }, now), wk, 'tema grátis fixado não vale: segue o rodízio');
+  eq(weeklyCat(['comida', 'festa'], {}, now), null, 'sem tema pago: nenhum');
+  const app = createMonetize({ native: () => true, getConfig: () => ({}), storage: mem(), settings: SETTINGS(), themes: () => ids, now: () => now });
+  eq(app.weeklyCat(), wk, 'app: tema da semana');
+  ok(!app.locked('cat', wk) && app.locked('cat', paid.find((id) => id !== wk)), 'app: só o da semana abre');
+  ok(app.allowedCats(ids).includes(wk), 'app: "Todos os temas" do grátis sorteia o da semana');
+  const web = createMonetize({ native: () => false, getConfig: () => ({}), storage: mem(), settings: SETTINGS(), themes: () => ids, now: () => now });
+  eq(web.weeklyCat(), null, 'site: sem tema da semana (lá nada tranca)');
+}
 
 // No navegador nada acontece.
 {
