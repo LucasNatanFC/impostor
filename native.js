@@ -57,8 +57,11 @@ export function inviteHash(url) {
   try {
     const u = new URL(url);
     const site = new URL(SITE_URL);
-    // Compara o caminho sem diferenciar maiúsculas, para um link digitado com letra trocada ainda abrir.
-    if (u.origin !== site.origin || !u.pathname.toLowerCase().startsWith(site.pathname.replace(/\/$/, '').toLowerCase())) return null;
+    // Só a página do jogo: a raiz do site (ou /index.html). Compara sem diferenciar maiúsculas,
+    // para um link digitado com letra trocada ainda abrir.
+    const base = site.pathname.replace(/\/$/, '').toLowerCase();
+    const path = u.pathname.toLowerCase().replace(/\/index\.html$/, '').replace(/\/$/, '');
+    if (u.origin !== site.origin || path !== base) return null;
     return u.hash.length > 1 ? u.hash : null;
   } catch {
     return null;

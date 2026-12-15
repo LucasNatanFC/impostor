@@ -48,6 +48,8 @@ check(!guestOnlySite('jubartgames.github.io') && !guestOnlySite('localhost'), 'n
 check(siteBase() === SITE_URL, 'convite feito no app usa o site público, nunca localhost');
 check(SITE_URL === 'https://migue-impostor.web.app/', 'convite do app aponta pro site no Firebase Hosting');
 check(inviteHash(`https://migue-impostor.web.app/#r=abcdefgh123&k=${'a'.repeat(22)}&b=s`) !== null && inviteHash('https://jubartgames.github.io/migue_impostor/#r=abcdefgh123') === null, 'só o endereço novo abre a sala no app');
+check(inviteHash(`https://migue-impostor.web.app/index.html#r=abcdefgh123&k=${'a'.repeat(22)}`) !== null, 'convite com /index.html também abre a sala');
+check(inviteHash('https://migue-impostor.web.app/privacidade.html#r=abcdefgh123') === null, 'outra página do site não vira convite');
 calls.length = 0;
 vibrate([300, 120, 300]);
 await wait(500);

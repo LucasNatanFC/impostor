@@ -61,7 +61,7 @@ jobs:
         if: steps.chave.outputs.ok == '1'
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
-        run: npx --yes firebase-tools@14 deploy --only hosting --project migue-impostor --non-interactive --message "site ${GITHUB_SHA::7}"
+        run: npx --yes firebase-tools@15.39.0 deploy --only hosting --project migue-impostor --non-interactive --message "site ${GITHUB_SHA::7}"
       - name: Apagar a chave do runner
         if: always()
         run: rm -f "$RUNNER_TEMP/sa.json"
