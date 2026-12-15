@@ -4,7 +4,7 @@
 import puppeteer from 'puppeteer-core';
 import { setup } from './lib.mjs';
 
-const { s, browser, check, phone, click, createRoom, join, waitCard, finish } = await setup();
+const { s, browser, check, phone, click, waitText, createRoom, join, waitCard, finish } = await setup();
 
 const SITE = 'http://migue.test:8080';
 const toSite = (url) => url.replace(/^http:\/\/127\.0\.0\.1:8080/, SITE);
@@ -23,14 +23,14 @@ async function sitePhone(name, errors) {
   return { name, ctx, page };
 }
 
-const hasCreate = (p) => p.page.$('form[data-form=create], [data-act=local], .screen--lobby, .screen--local').then(Boolean);
+const hasCreate = (p) => p.page.$('form[data-form=create], [data-act=local], .screen--lobby').then(Boolean);
 
 try {
   site = await puppeteer.launch({
     executablePath: process.env.CHROME_PATH || browser.process()?.spawnfile,
     headless: true,
     args: [
-      '--no-sandbox', '--disable-dev-shm-usage',
+      '--no-sandbox', '--disable-dev-shm-usage', '--no-proxy-server',
       '--host-resolver-rules=MAP migue.test 127.0.0.1',
       `--unsafely-treat-insecure-origin-as-secure=${SITE}`,
     ],
@@ -65,6 +65,7 @@ try {
   check(true, 'convidado do site entra na sala pelo QR');
   const bia = await phone('Bia');
   await join(bia, invite);
+  await waitText(host, '.screen--lobby .count', '3');
   await click(host, '[data-act=start]');
   const card = await waitCard(ana, 1);
   check(!!card, 'convidado do site recebe a carta da rodada');

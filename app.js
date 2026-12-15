@@ -1674,7 +1674,7 @@ function viewSite() {
       </section>
       <section class="mode" aria-labelledby="site-join">
         <h2 class="mode-title" id="site-join">Te chamaram pra uma sala?</h2>
-        <p class="mode-sub">Escaneie o QR code que aparece no celular de quem criou a sala. Você entra pelo navegador, sem baixar nada.</p>
+        <p class="mode-sub">Escaneie o QR code no celular de quem criou a sala, ou abra o link que te mandaram. Você entra pelo navegador, sem baixar nada.</p>
       </section>
     </div>
     <div class="home-links">
