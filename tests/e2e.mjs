@@ -318,7 +318,7 @@ try {
   await click(host, '[data-act=reveal]');
   for (const p of everyone) {
     const v = await verdictOf(p);
-    const expected = imps4.includes(p.name) ? 'Você enganou a roda!' : 'Os impostores enganaram a roda!';
+    const expected = imps4.includes(p.name) ? 'Seu migué colou!' : 'Os impostores deram o migué!';
     check(v?.kind === 'missed' && v.text === expected, `${p.name} vê "${v?.text}"`);
   }
   const t4 = await tallyOf(host);
@@ -377,7 +377,7 @@ try {
   await guess(p1Phone, 'Nada a ver');
   for (const p of everyone) {
     const v = await verdictOf(p);
-    const expected = p.name === P1 ? 'Pegaram você!' : p.name === P2 ? 'Você escapou!' : 'A roda pegou 1 de 2 impostores.';
+    const expected = p.name === P1 ? 'Pegaram você!' : p.name === P2 ? 'Seu migué colou!' : 'A roda pegou 1 de 2 impostores.';
     check(v?.kind === 'partial' && v.text === expected, `${p.name} vê "${v?.text}"`);
   }
   check((await verdictNow(civ5)).sub === `${P1} chutou “Nada a ver” e errou. Um escapou.`, 'a frase conta o chute errado e que um escapou');

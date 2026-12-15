@@ -1000,7 +1000,7 @@ function inviteUrl() {
 
 async function shareInvite() {
   const url = inviteUrl();
-  const done = await share({ title: 'Migué', text: 'Entra na minha sala do Migué, o jogo do impostor:', url });
+  const done = await share({ title: 'Migué', text: 'Bora ver quem dá o migué? Entra na minha sala do Migué, o jogo do impostor:', url });
   if (done !== 'unavailable') return;
   try {
     await navigator.clipboard.writeText(url);
@@ -1951,7 +1951,7 @@ function secretSlip(card, n, players) {
     face = `<span class="face face--imp">
          <span class="imp" data-fit>${card.multi ? 'Você é um dos impostores' : 'Você é o impostor'}</span>
          ${card.hint ? `<span class="hint">Tema: ${esc(card.hint)}</span>` : ''}
-         <span class="face-note">Descubra a palavra sem se entregar.</span>
+         <span class="face-note">Dá o migué: descubra a palavra sem se entregar.</span>
        </span>`;
   } else {
     face = `<span class="face face--word">
@@ -2856,7 +2856,7 @@ const RULES = `
   <h2 class="sheet-title">Como jogar</h2>
   <ol class="rules">
     <li>Quem cria a sala mostra o QR code. Cada pessoa aponta a câmera do celular e entra com o nome.</li>
-    <li>A cada rodada, todo mundo recebe a mesma palavra. Menos o impostor, que só fica sabendo que é o impostor.</li>
+    <li>A cada rodada, todo mundo recebe a mesma palavra. Menos o impostor, que só fica sabendo que é o impostor. Ele dá o migué: finge que sabe a palavra pra não ser pego.</li>
     <li>Começando por quem o app indicar e seguindo a roda, cada um fala uma palavra ligada à sua, sem entregar demais.</li>
     <li>Depois de uma ou duas voltas, quem criou a sala abre a votação e cada um vota no celular em quem acha que é o impostor. Com 2 ou mais impostores, dá pra circular até esse número de nomes. Os votos ficam secretos até a revelação.</li>
     <li>Os mais votados (um por impostor) são os acusados. Se o acusado for o impostor, a roda acertou. Empate é ponto pro impostor.</li>

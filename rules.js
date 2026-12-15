@@ -120,7 +120,7 @@ export function verdictText(r, o, myId, nameOf, phase = 'reveal') {
     if (!o.verdict) return ['Hora do palpite', tryLine];
     if (gotMe) return ['Pegaram você!', tryLine];
     if (o.verdict === 'caught') return [multi ? 'A roda pegou os impostores!' : 'A roda acertou!', tryLine];
-    if (imIt) return ['Você escapou!', tryLine];
+    if (imIt) return [r.similar ? 'Você escapou!' : 'Seu migué colou!', tryLine];
     return [`A roda pegou ${o.caught.length} de ${k} impostores.`, tryLine];
   }
 
@@ -144,12 +144,14 @@ export function verdictText(r, o, myId, nameOf, phase = 'reveal') {
     const got = o.caught.length;
     const free = k - got;
     if (gotMe) return ['Pegaram você!', `${misses} ${free === 1 ? 'Mas um impostor escapou.' : `Mas ${free} impostores escaparam.`}`];
-    if (imIt) return ['Você escapou!', got === 1 ? 'Pegaram um impostor, mas não você.' : `Pegaram ${got} impostores, mas não você.`];
+    if (imIt) return [r.similar ? 'Você escapou!' : 'Seu migué colou!', got === 1 ? 'Pegaram um impostor, mas não você.' : `Pegaram ${got} impostores, mas não você.`];
     return [`A roda pegou ${got} de ${k} impostores.`, `${misses} ${free === 1 ? 'Um escapou.' : `${free} escaparam.`}`];
   }
   if (o.verdict === 'missed') {
-    if (imIt) return ['Você enganou a roda!', 'A roda votou em quem não era. Ponto pro impostor.'];
-    return [multi ? 'Os impostores enganaram a roda!' : 'O impostor enganou a roda!', 'A roda votou em quem não era.'];
+    // Na palavra parecida o impostor nem sabia que era: o migué dele não foi de propósito.
+    if (imIt) return [r.similar ? 'Você enganou a roda!' : 'Seu migué colou!', 'A roda votou em quem não era. Ponto pro impostor.'];
+    if (r.similar) return [multi ? 'Os impostores enganaram a roda!' : 'O impostor enganou a roda!', 'A roda votou em quem não era.'];
+    return [multi ? 'Os impostores deram o migué!' : 'O impostor deu o migué na roda!', 'A roda votou em quem não era.'];
   }
   if (imIt) return ['Deu empate. Você escapou!', 'Ponto pro impostor.'];
   return ['Deu empate na votação.', multi ? 'Os impostores escaparam.' : 'O impostor escapou.'];
