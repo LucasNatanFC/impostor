@@ -57,6 +57,19 @@ function cleanWord(s, max = 30) {
 // Modo juiz: alguém fica de fora a cada rodada, então a sala precisa de uma pessoa a mais.
 const judgeOn = (H) => !!H?.settings?.judge;
 const minPlayers = (H) => MIN_PLAYERS + (judgeOn(H) ? 1 : 0);
+// Quem está na rodada nova: só quem está conectado (quem caiu volta tocando no nome e entra na próxima).
+const activeIds = (H) => H.players.filter((p) => p.id === H.id || p.on !== false).map((p) => p.id);
+// Nome repetido na sala ganha um número ("Ana 2"), pra roda e votação não confundirem.
+function uniqueName(H, id, name) {
+  const taken = new Set(H.players.filter((p) => p.id !== id).map((p) => normalize(p.name)));
+  if (!taken.has(normalize(name))) return name;
+  for (let i = 2; i < 100; i++) {
+    const tail = ` ${i}`;
+    const alt = name.slice(0, 20 - tail.length).trimEnd() + tail;
+    if (!taken.has(normalize(alt))) return alt;
+  }
+  return name;
+}
 const maxImpFor = (H) => maxImpostors(H.players.length - (judgeOn(H) ? 1 : 0));
 const inPlay = (r) => r.participants.filter((id) => id !== r.judge);
 const similarOn = (H) => !!H?.settings?.similar;
@@ -107,6 +120,8 @@ const metrics = createMetrics({
   key: testBroker ? '' : SUPABASE.key,
   platform: platform(),
   version: APP_VERSION,
+  // Menos de 13 anos (resposta do app): estatísticas de uso não saem do celular.
+  blocked: () => store.get(AGE_KEY) === 'menos13',
 });
 const track = (event, props) => { try { metrics.track(event, props); } catch { /* nunca trava o jogo */ } };
 
@@ -128,6 +143,12 @@ const money = createMonetize({
   getConfig: () => S.config,
   track,
   age: () => store.get(AGE_KEY),
+  // A loja avisou sozinha que a compra mudou (Pix compensou, reembolso): atualiza a tela e a sala.
+  onPremium: (on) => {
+    if (on) toast('Pronto! O Migué Completo está ativo neste celular.');
+    if (S.mode === 'host') schedulePublish();
+    render();
+  },
   // Altura do banner (fica por cima da página, embaixo): a página e a barra de botões sobem esse tanto.
   onBanner: (h) => document.documentElement.style.setProperty('--ad-banner', `${Math.round(h) || 0}px`),
 });
@@ -173,6 +194,8 @@ let hostKey = null; //   jogador: chave compartilhada com o anfitrião
 let hostPubSeen = null;
 const guestAds = createGuestAdTracker();
 const BREAK_MIN_MS = 8000; // intervalo mínimo de anúncio antes da rodada (o dos convidados pode durar mais que o do anfitrião)
+const BREAK_MAX_MS = 35_000; // no máximo isso esperando o anúncio de um convidado fechar
+const brkGuests = new Map(); // anfitrião: convidado -> número do intervalo em que o anúncio dele está aberto
 let pendingCard = null;
 let lastHello = 0;
 const cid = randomId(6); // id desta aba (separa avisos de queda antigos dos novos)
@@ -455,6 +478,9 @@ async function hostHello(m) {
   }
   const name = cleanName(m.name) || 'Jogador';
   let p = H.players.find((x) => x.id === m.id);
+  // Mesmo id com outra chave: não é o aparelho dessa pessoa (quem tem só o link não pega a carta de ninguém).
+  // Quem trocou de celular de verdade volta pelo pedido de lugar abaixo, que o anfitrião confirma.
+  if (p && p.pub && p.pub !== m.pub) return;
   // Voltando por outro caminho (outro navegador, app reinstalado): pega o lugar que ficou vago.
   if (!p && typeof m.seat === 'string' && seatFor(m.seat)) {
     const a = seatAsks.get(m.seat);
@@ -467,14 +493,15 @@ async function hostHello(m) {
     // Recusado: entra como pessoa nova.
   }
   const wasLocked = money.qrLocked(H.players.length);
-  if (p) Object.assign(p, { name, pub: m.pub, on: true, cid: m.cid });
-  else H.players.push((p = { id: m.id, name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
+  const shown = p && p.raw === name && p.name ? p.name : uniqueName(H, m.id, name);
+  if (p) Object.assign(p, { name: shown, raw: name, pub: m.pub, on: true, cid: m.cid });
+  else H.players.push((p = { id: m.id, name: shown, raw: name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
   if (!wasLocked && money.qrLocked(H.players.length)) {
     toast(`${name} entrou e a sala passou do limite grátis de ${money.qrMax()} pessoas.`);
     buzz(40);
   }
   H.names ??= {};
-  H.names[m.id] = name;
+  H.names[m.id] = shown;
   saveHost();
   if (H.round?.participants.includes(m.id)) await publishCard(m.id);
   schedulePublish();
@@ -509,8 +536,26 @@ async function hostOnMessage(kind, text) {
         }
       }, 10_000);
     }
+  } else if (m.t === 'brk') {
+    // Convidado avisando que o anúncio dele do intervalo abriu (on) ou fechou.
+    if (Number.isInteger(m.n) && m.n === H.brk && m.on === true) brkGuests.set(m.id, m.n);
+    else brkGuests.delete(m.id);
   } else if (m.t === 'bye') {
-    removePlayer(m.id, false);
+    // Só sai da roda quem prova que é a pessoa (caixa com a chave só dela e do anfitrião).
+    // Sem prova (versão antiga do site ou mensagem forjada), fica só como "sem conexão".
+    const p = H.players.find((x) => x.id === m.id);
+    if (!p) return;
+    let ok = false;
+    if (typeof m.box === 'string') {
+      try { ok = (await unseal(await sharedFor(p), m.box))?.t === 'bye'; } catch {}
+    }
+    if (ok) removePlayer(m.id, false);
+    else if (p.on) {
+      p.on = false;
+      saveHost();
+      schedulePublish();
+      render();
+    }
   } else if (m.t === 'vote' && typeof m.box === 'string') {
     const r = H.round;
     const p = H.players.find((x) => x.id === m.id);
@@ -592,7 +637,7 @@ function setSetting(key, value) {
 function drawJudge(exclude = []) {
   const H = S.host;
   H.judged ??= [];
-  const ids = H.players.map((p) => p.id).filter((id) => !exclude.includes(id));
+  const ids = activeIds(H).filter((id) => !exclude.includes(id));
   if (!ids.length) return null;
   let fresh = ids.filter((id) => !H.judged.includes(id));
   if (!fresh.length) {
@@ -611,7 +656,7 @@ async function startChoosing() {
   archiveRound();
   H.round = {
     n: (H.round?.n ?? 0) + 1,
-    participants: H.players.map((p) => p.id),
+    participants: activeIds(H),
     judge: drawJudge(),
     draw: 1,
     impostors: [],
@@ -638,7 +683,7 @@ async function redrawJudge() {
   if (next) {
     r.judge = next;
     r.draw += 1;
-    r.participants = H.players.map((p) => p.id);
+    r.participants = activeIds(H);
     saveHost();
   }
   await publishState();
@@ -652,7 +697,8 @@ async function finishChoosing(word, hint, impWord) {
   if (r?.phase !== 'choosing' || !word) return;
   // Palavra parecida: o juiz escreve as duas. Sem a segunda (ou igual à primeira), vira rodada clássica.
   const similar = similarOn(H) && !!impWord && normalize(impWord) !== normalize(word);
-  const participants = H.players.map((p) => p.id); // inclui quem chegou enquanto o juiz escrevia
+  // Inclui quem chegou enquanto o juiz escrevia; quem caiu fica pra próxima. O juiz sempre está.
+  const participants = [...new Set([...activeIds(H), r.judge])];
   const players = participants.filter((id) => id !== r.judge);
   if (!players.length) return;
   const nImp = Math.max(1, Math.min(H.settings.impostors, maxImpostors(players.length)));
@@ -686,6 +732,10 @@ async function startRound() {
 async function startRoundNow() {
   const H = S.host;
   if (!H || H.players.length < minPlayers(H)) return;
+  if (activeIds(H).length < minPlayers(H)) {
+    toast(`Só ${activeIds(H).length} conectados. A rodada precisa de pelo menos ${minPlayers(H)}: quem caiu pode abrir o convite de novo.`);
+    return render();
+  }
   if (!freeCheck(H.settings, (k, v) => { H.settings[k] = v; saveHost(); schedulePublish(); })) return render();
   if (money.qrLocked(H.players.length) && !(await unlockQr(H.players.length))) return render();
   // Quando o anúncio do anfitrião abre na tela, a roda fica sabendo do intervalo (brk) e os convidados
@@ -703,6 +753,13 @@ async function startRoundNow() {
     });
   } finally {
     if (brkAt) await sleep(Math.max(0, BREAK_MIN_MS - (Date.now() - brkAt)));
+    // Convidado com anúncio aberto: a rodada espera ele fechar (com um limite), pra carta não chegar por baixo.
+    if (brkAt) {
+      const n = H.brk;
+      const open = () => [...brkGuests].some(([id, b]) => b === n && H.players.some((p) => p.id === id && p.on));
+      while (open() && Date.now() - brkAt < BREAK_MAX_MS && S.host === H) await sleep(500);
+      brkGuests.clear();
+    }
     if (H.brk) {
       delete H.brk;
       if (S.host === H) schedulePublish();
@@ -710,11 +767,11 @@ async function startRoundNow() {
   }
   if (S.host !== H) return render();
   if (adShown && money.takeNudge()) await nudgeOffer();
-  if (!S.host || S.host.players.length < minPlayers(S.host)) return render();
+  if (!S.host || activeIds(S.host).length < minPlayers(S.host)) return render();
   track('round_start', roundProps('qr', H.players.length, H.settings));
   if (judgeOn(H)) return startChoosing();
   archiveRound();
-  const participants = H.players.map((p) => p.id);
+  const participants = activeIds(H);
   const nImp = Math.max(1, Math.min(H.settings.impostors, maxImpostors(participants.length)));
 
   let word;
@@ -1215,14 +1272,22 @@ function playerAdCheck(st) {
   const n = guestAds.onState(st, S.me?.joined ? S.me.id : null);
   if (n === null || !isNative()) return;
   if (document.visibilityState !== 'visible' || dlg?.open) return;
-  money.beforeRound('qr_player', { guest: true, atBreak: true, played: guestAds.played() }).catch(() => {});
+  // Avisa o anfitrião quando o anúncio abre e quando fecha: a rodada espera (até um limite).
+  const tell = async (on) => {
+    try { if (net && S.me) net.send('inbox', await seal(roomKey, { t: 'brk', id: S.me.id, n, on })); } catch { /* segue */ }
+  };
+  let told = false;
+  money.beforeRound('qr_player', {
+    guest: true, atBreak: true, played: guestAds.played(),
+    onShow: () => { told = true; return tell(true); },
+  }).catch(() => {}).finally(() => { if (told) tell(false); });
 }
 
 // Convite pra baixar o app, só pra convidado no navegador do Android (no iPhone ainda não há app).
 let inviteSeen = false;
 const canInstallApp = () => !isNative() && /Android/i.test(navigator.userAgent || '');
 function appInvite(from) {
-  if (!canInstallApp()) return '';
+  if (!canInstallApp() || S.config?.play_public !== true) return '';
   if (!inviteSeen) {
     inviteSeen = true;
     track('guest_invite_view', { from });
@@ -1264,7 +1329,8 @@ async function playerOnMessage(kind, text) {
         saveMe();
       }
       // O anfitrião reconectou ou ainda não nos viu: avisa que estamos aqui.
-      if ((!listed || st.hs !== prevSession) && Date.now() - lastHello > 1500) sendHello();
+      const offHere = st.players?.some((p) => p.id === S.me.id && !p.on);
+      if ((!listed || offHere || st.hs !== prevSession) && Date.now() - lastHello > 1500) sendHello();
       // Votei (ou escrevi a palavra), mas o anfitrião não recebeu: manda de novo.
       if (votePending() && Date.now() - lastVote > 2000) sendVote();
       if (wordPending() && Date.now() - lastWord > 2000) sendWord();
@@ -1322,7 +1388,8 @@ async function playerLeave(tellHost = true) {
   forgetRoom();
   if (S.me) {
     if (tellHost && S.me.joined && net?.connected) {
-      net.send('inbox', await seal(roomKey, { t: 'bye', id: S.me.id }));
+      const box = hostKey ? await seal(hostKey, { t: 'bye' }) : undefined;
+      net.send('inbox', await seal(roomKey, { t: 'bye', id: S.me.id, ...(box ? { box } : {}) }));
     }
     S.me.joined = false;
     saveMe();
@@ -1546,7 +1613,7 @@ function viewAge() {
   <section class="screen screen--msg screen--age">
     <div class="paper tilt-l"><div class="slip slip--msg">
       <h1 class="slip-big" tabindex="-1" data-focus>Qual a sua idade?</h1>
-      <span class="slip-small">É só pra mostrar anúncios certos pra sua idade. Fica só neste celular.</span>
+      <span class="slip-small">Serve pra ajustar anúncios, estatísticas e o tema +18 à sua idade. Fica só neste celular.</span>
     </div></div>
     <div class="actions">
       <button class="btn btn-ghost" type="button" data-act="age" data-age="menos13">Menos de 13 anos</button>
@@ -1666,7 +1733,7 @@ function freeCheck(st, set) {
   if (st.similar && money.locked('mode', 'similar')) { set('similar', false); changed.push('a palavra parecida'); }
   if (st.judge && money.locked('mode', 'judge')) { set('judge', false); changed.push('o modo juiz'); }
   if (!changed.length) return true;
-  toast(`Sem o Migué Completo, mudei ${changed.join(', ')}. Confira e comece de novo.`);
+  toast(`Sem o Migué Completo, mudei ${joinNames(changed)}. Confira e comece de novo.`);
   return false;
 }
 
@@ -1891,7 +1958,7 @@ function viewVote(isHost) {
   const progress = !missing.length
     ? 'Todo mundo já votou.'
     : missing.length <= 3
-      ? `${done.length} de ${voters.length} votaram. Falta ${esc(joinNames(missing))}.`
+      ? `${done.length} de ${voters.length} votaram. ${missing.length > 1 ? 'Faltam' : 'Falta'} ${esc(joinNames(missing))}.`
       : `${done.length} de ${voters.length} votaram.`;
 
   const ballot = iJudge
@@ -2652,8 +2719,8 @@ function renderBanner() {
     } else if (away >= HOST_AWAY_GRACE) {
       const phase = S.view.round?.phase;
       msg = phase === 'playing' || phase === 'voting' || phase === 'guess'
-        ? `O celular de ${host} está sem conexão (tela apagada ou internet fraca). Podem seguir com as dicas: votos e palpites chegam quando ele voltar.`
-        : `O celular de ${host} está sem conexão (tela apagada ou internet fraca). O jogo segue quando ele voltar.`;
+        ? `O celular de ${host} está sem conexão (tela apagada ou internet fraca). Podem seguir com as dicas: votos e palpites chegam quando o celular voltar.`
+        : `O celular de ${host} está sem conexão (tela apagada ou internet fraca). O jogo segue quando o celular voltar.`;
     }
   }
   bannerEl.hidden = !msg;
@@ -2666,7 +2733,8 @@ function toast(msg) {
   toastEl.textContent = msg;
   toastEl.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toastEl.hidden = true), 2800);
+  // Frase longa fica mais tempo na tela (uns 15 caracteres por segundo).
+  toastTimer = setTimeout(() => (toastEl.hidden = true), Math.min(7000, Math.max(2800, String(msg).length * 65)));
 }
 
 // ---------- folhas (menus e confirmações) ----------
@@ -2757,13 +2825,14 @@ async function changeAge() {
   const cur = store.get(AGE_KEY);
   const ret = await sheet(`
     <h2 class="sheet-title">Faixa de idade</h2>
-    <p>Usada só pra escolher anúncios e estatísticas certos pra sua idade.${AGE_LABEL[cur] ? ` Agora: ${AGE_LABEL[cur]}.` : ''}</p>
+    <p>Usada só pra ajustar anúncios, estatísticas e o tema +18 à sua idade.${AGE_LABEL[cur] ? ` Agora: ${AGE_LABEL[cur]}.` : ''}</p>
     <div class="stack">
       ${Object.entries(AGE_LABEL).map(([id, label]) => `<button class="btn btn-paper" type="button" data-ret="${id}">${label[0].toUpperCase()}${label.slice(1)}</button>`).join('')}
       <button class="link link--paper" type="button" data-ret="close">Fechar</button>
     </div>`);
   if (AGE_LABEL[ret]) {
     store.set(AGE_KEY, ret);
+    if (ret === 'menos13') metrics.drop();
     syncFirebase();
     dropAdultTheme();
     toast(money.ageChanged()
@@ -2793,7 +2862,8 @@ function completeBlock() {
   const choices = `${money.needsAdChoices() ? '<button class="link" type="button" data-ret="adchoices">Opções de anúncios</button>' : ''}
   <button class="link" type="button" data-ret="age">Mudar a faixa de idade</button>`;
   if (money.isPremium()) {
-    return `<p data-complete><strong>Migué Completo:</strong> ativo neste celular. Sem anúncios, com todos os temas, níveis e modos, e sala com QR code sem limite. Obrigado!</p>`;
+    return `<p data-complete><strong>Migué Completo:</strong> ativo neste celular. Sem anúncios, com todos os temas, níveis e modos, e sala com QR code sem limite. Obrigado!</p>
+  <button class="link" type="button" data-ret="age">Mudar a faixa de idade</button>`;
   }
   // Enquanto a loja não estiver ligada (versão de teste), não oferece compra nem restaurar.
   if (!money.canBuy()) return choices;
@@ -2876,15 +2946,19 @@ async function buyComplete(from = 'menu', ret = '') {
   if (res === 'ok') toast('Pronto! O Migué Completo está ativo neste celular.');
   else if (res === 'changed') toast(money.price() ? `O preço mudou agora: o Migué Completo está por ${money.price()}. Confira e toque de novo.` : 'O preço mudou agora. Confira e toque de novo.');
   else if (res === 'pending') toast('Pagamento em análise na loja. O Migué Completo libera sozinho quando a loja confirmar.');
+  else if (res === 'paid') toast('Pagamento recebido, mas o Completo ainda não liberou. Toque em Restaurar compra daqui a pouco; se não der, escreva pra jubart.contato@gmail.com.');
   else if (res === 'unavailable') toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
+  if (res === 'ok' && S.mode === 'host') schedulePublish(); // convidados param de esperar a sala liberar
   render();
   return res === 'ok';
 }
 
 async function restoreComplete() {
   const res = await money.restore();
-  if (res === 'ok') toast('Compra restaurada. O Migué Completo está ativo.');
-  else if (res === 'none') toast('Não achamos uma compra nesta conta da loja.');
+  if (res === 'ok') {
+    toast('Compra restaurada. O Migué Completo está ativo.');
+    if (S.mode === 'host') schedulePublish();
+  } else if (res === 'none') toast('Não achamos uma compra nesta conta da loja.');
   else toast('Não deu pra falar com a loja agora. Tente de novo com internet.');
   render();
 }
@@ -3185,6 +3259,7 @@ app.addEventListener('click', async (e) => {
     case 'complete': showComplete(); break;
     case 'age':
       store.set(AGE_KEY, el.dataset.age);
+      if (el.dataset.age === 'menos13') metrics.drop();
       S.ageAsk = false;
       ageDone();
       render();
@@ -3226,11 +3301,17 @@ const openSlip = (el) => {
   clearTimeout(holdTimer);
   el.classList.add('is-open');
   el.setAttribute('aria-pressed', 'true');
+  // Leitor de tela (TalkBack): com a carta aberta, o rótulo vira o que está escrito nela.
+  const face = el.querySelector('.face, .slip-face, [data-face]');
+  if (!el.dataset.label) el.dataset.label = el.getAttribute('aria-label') || '';
+  const said = (face || el).textContent.replace(/\s+/g, ' ').trim();
+  if (face && said) el.setAttribute('aria-label', said);
 };
 const closeSlip = (el) => {
   clearTimeout(holdTimer);
   el.classList.remove('is-open');
   el.setAttribute('aria-pressed', 'false');
+  if (el.dataset.label) el.setAttribute('aria-label', el.dataset.label);
 };
 
 app.addEventListener('pointerdown', (e) => {

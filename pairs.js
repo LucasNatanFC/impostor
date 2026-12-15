@@ -318,7 +318,8 @@ export const PAIRS = {
 export function pairsFor(catId, level, allowed = null) {
   const lv = levelOf(level);
   const open = (c) => (allowed ? allowed.includes(c.id) : !c.adult);
-  const all = CATEGORIES.filter(open).map((c) => c.id);
+  // "Tudo" nunca sorteia o tema +18: ele só entra quando é escolhido sozinho.
+  const all = CATEGORIES.filter((c) => open(c) && !c.adult).map((c) => c.id);
   const safe = CATEGORIES.filter((c) => !c.adult).map((c) => c.id);
   const one = PAIRS[catId] && CATEGORIES.some((c) => c.id === catId && (!c.adult || open(c)));
   const cats = one ? [catId] : all.length ? all : safe;

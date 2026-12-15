@@ -121,5 +121,18 @@ check(again.config().qr_free_max_players === 4, 'sem internet, usa a última con
 const cfgCall = sb2.calls.find((c) => c.url.includes('app_config'));
 check(cfgCall.url.endsWith('/rest/v1/app_config?select=key,value') && !cfgCall.opts.method, 'configuração só é lida (GET), nunca escrita');
 
+
+// Menos de 13 anos: nada sai do celular.
+let kid = false;
+const sb3 = fakeSupabase();
+const mk = createMetrics({ url: URL_, key: KEY, storage: memStorage(), fetch: sb3.fetch, flushMs: 1, blocked: () => kid });
+mk.track('app_open', {});
+kid = true;
+check(mk.track('round_start', {}) === false, 'com menos de 13, o evento não entra na fila');
+await mk.flush();
+check(!sb3.calls.some((c) => c.url.includes('app_events')), 'com menos de 13, nada é enviado');
+mk.drop();
+check(mk.pending() === 0, 'a fila de antes da resposta é apagada');
+
 console.log(fails ? `\n${fails} falha(s).` : '\nTudo certo.');
 process.exit(fails ? 1 : 0);

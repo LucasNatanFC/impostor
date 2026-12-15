@@ -637,4 +637,35 @@ const SETTINGS = (key = 'goog_teste') => ({
   eq(m.takeNudge(), false, 'anúncios vistos como convidado não puxam o lembrete de compra');
 }
 
+
+// Correções do QA do teste fechado: aviso da loja, primeira abertura e pagamento sem direito.
+{
+  const cfg = {};
+  const rc = fakePurchases();
+  let listener = null;
+  let synced = 0;
+  rc.addCustomerInfoUpdateListener = async (cb) => { listener = cb; return 'id'; };
+  rc.syncPurchases = async () => { synced += 1; };
+  const changes = [];
+  const store1 = mem();
+  const m = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc }), getConfig: () => cfg, storage: store1, settings: SETTINGS(), onPremium: (on) => changes.push(on) });
+  await m.start();
+  ok(typeof listener === 'function', 'a loja avisa sozinha quando a compra muda');
+  eq(synced, 1, 'primeira abertura sincroniza as compras da conta, sem tela');
+  listener({ entitlements: { active: { completo: { isActive: true } } } });
+  ok(m.isPremium(), 'Pix que compensou libera pelo aviso da loja');
+  eq(changes, [true], 'a tela é avisada uma vez');
+  listener({ entitlements: { active: {} } });
+  ok(!m.isPremium(), 'reembolso pelo aviso tira o Completo');
+  const m2 = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc }), getConfig: () => cfg, storage: store1, settings: SETTINGS() });
+  await m2.start();
+  eq(synced, 1, 'a sincronização sem tela acontece uma vez só por instalação');
+
+  const rc3 = fakePurchases();
+  rc3.purchaseStoreProduct = async ({ product }) => ({ customerInfo: { entitlements: { active: {} }, allPurchasedProductIdentifiers: [product.identifier] } });
+  const m3 = createMonetize({ native: () => true, plugins: () => ({ Purchases: rc3 }), getConfig: () => cfg, storage: mem(), settings: SETTINGS() });
+  await m3.start();
+  eq(await m3.buy('menu'), 'paid', 'pagou e o direito não veio: avisa que o pagamento chegou, não "sem conexão"');
+}
+
 console.log(`monetize: ${checks} checagens. Tudo certo.`);

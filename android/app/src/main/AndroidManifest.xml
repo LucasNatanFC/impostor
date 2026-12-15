@@ -50,7 +50,11 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
                 <data android:host="jubartgames.github.io" />
-                <data android:pathPrefix="/migue_impostor" />
+                <!-- Só a página do jogo (o convite vem nela, depois do #). A política de privacidade
+                     e outras páginas do site abrem no navegador, não no app. -->
+                <data android:path="/migue_impostor" />
+                <data android:path="/migue_impostor/" />
+                <data android:path="/migue_impostor/index.html" />
             </intent-filter>
 
         </activity>

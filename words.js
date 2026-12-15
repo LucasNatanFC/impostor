@@ -348,7 +348,8 @@ export function poolFor(catId, level = DEFAULT_LEVEL, allowed = null) {
   const lv = levelOf(level);
   const open = (c) => (allowed ? allowed.includes(c.id) : !c.adult);
   const safe = CATEGORIES.filter((c) => !c.adult);
-  const all = CATEGORIES.filter(open);
+  // "Tudo" nunca sorteia o tema +18: ele só entra quando é escolhido sozinho.
+  const all = CATEGORIES.filter((c) => open(c) && !c.adult);
   const one = byId[catId] && (!byId[catId].adult || open(byId[catId])) ? byId[catId] : null;
   const cats = one ? [one] : all.length ? all : safe;
   const seen = new Set();

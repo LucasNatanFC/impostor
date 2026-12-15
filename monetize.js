@@ -209,8 +209,11 @@ async function closeWatcher(a, names, ms) {
   };
 }
 
+const SYNC_KEY = 'migue:loja-sincronizada'; // syncPurchases da primeira abertura já feito
+
 export function createMonetize({ plugins = () => ({}), native = () => false, getConfig = () => ({}),
-  track = () => {}, storage = safeStorage(), settings = MONETIZE, age = () => null, onBanner = () => {}, brazil = inBrazil } = {}) {
+  track = () => {}, storage = safeStorage(), settings = MONETIZE, age = () => null, onBanner = () => {}, brazil = inBrazil,
+  onPremium = () => {} } = {}) {
   const ads = () => (native() ? plugins().AdMob || null : null);
   const store = () => (native() ? plugins().Purchases || null : null);
   const read = () => { try { return storage?.getItem(PREMIUM_KEY) === '1'; } catch { return false; } };
@@ -330,13 +333,34 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
     } catch { if (!adsReady) adsFail = 'init'; /* sem anúncio desta vez */ }
   }
 
-  async function startStore() {
+  // Uma inicialização da loja por vez (um toque em comprar durante a abertura espera a mesma).
+  let storeStarting = null;
+  function startStore() {
+    storeStarting ??= startStoreOnce().finally(() => { storeStarting = null; });
+    return storeStarting;
+  }
+  async function startStoreOnce() {
     const s = store();
     const key = settings.revenuecat.androidKey;
-    if (!s || !key) return;
+    if (!s || !key || storeReady) return;
     try {
       await s.configure({ apiKey: key });
       storeReady = true;
+      // A loja avisa sozinha quando a compra muda (Pix compensou, reembolso, compra em outro aparelho).
+      try {
+        await s.addCustomerInfoUpdateListener((info) => {
+          if (storeBusy) return; // a compra ou a restauração aberta cuida do resultado
+          const was = premium;
+          const on = setPremium(info);
+          if (on && !was) { track('purchase_confirmed', { via: 'listener' }); removeBanner(); }
+          if (on !== was) onPremium(on);
+        });
+      } catch { /* versão sem o aviso: fica a conferência ao voltar pro app */ }
+      // Primeira abertura depois de instalar (ou de apagar os dados): traz a compra já feita nesta
+      // conta da Play sem a pessoa precisar tocar em Restaurar. Sem tela da loja.
+      if (!read() && !storage?.getItem?.(SYNC_KEY)) {
+        try { await s.syncPurchases(); storage?.setItem?.(SYNC_KEY, '1'); } catch { /* tenta na próxima abertura */ }
+      }
       const { customerInfo } = await s.getCustomerInfo();
       setPremium(customerInfo);
       const { products } = await s.getProducts({ productIdentifiers: productIds(), type: 'NON_SUBSCRIPTION' });
@@ -463,8 +487,16 @@ export function createMonetize({ plugins = () => ({}), native = () => false, get
       if (ok) {
         track('purchase', { product: id, promo: id !== rc().product, ...(from ? { from } : {}) });
         removeBanner();
+        return 'ok';
       }
-      return ok ? 'ok' : 'unavailable';
+      // A loja cobrou, mas o direito "Completo" não veio (produto sem ligação ao direito na
+      // RevenueCat, ou atraso). Não é "sem conexão": a pessoa pagou.
+      const bought = [
+        ...(customerInfo?.allPurchasedProductIdentifiers || []),
+        ...(customerInfo?.nonSubscriptionTransactions || []).map((t) => t?.productIdentifier),
+      ].some((x) => typeof x === 'string' && (x === id || x.startsWith(`${id}:`)));
+      if (bought) { track('purchase_no_entitlement', { product: id }); return 'paid'; }
+      return 'unavailable';
     } catch (e) {
       if (alreadyOwned(e)) return (await restore()) === 'ok' ? 'ok' : 'unavailable';
       if (paymentPending(e)) { track('purchase_pending', { product: id }); return 'pending'; }

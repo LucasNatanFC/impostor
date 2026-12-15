@@ -48,7 +48,9 @@ for (const { id } of LEVELS) {
     if (poolFor(a, id).some((w) => w.cat === a)) fail(`${a} / ${id}: tema +18 escolhido sem liberar`);
     if (pairsFor(a, id).some((p) => p.cat === a)) fail(`pares ${a} / ${id}: tema +18 escolhido sem liberar`);
     if (!poolFor(a, id, [a]).every((w) => w.cat === a)) fail(`${a} / ${id}: liberado não sorteia só dele`);
-    if (!poolFor(ALL.id, id, ['comida', a]).some((w) => w.cat === a)) fail(`Tudo / ${id}: liberado e não entrou`);
+    if (poolFor(ALL.id, id, ['comida', a]).some((w) => w.cat === a)) fail(`Tudo / ${id}: +18 liberado entrou no Tudo (só escolhido sozinho)`);
+    if (pairsFor(ALL.id, id, ['comida', a]).some((p) => p.cat === a)) fail(`pares Tudo / ${id}: +18 liberado entrou no Tudo`);
+    if (!pairsFor(a, id, [a]).every((p) => p.cat === a)) fail(`pares ${a} / ${id}: liberado não sorteia só dele`);
   }
   const leak = poolFor(ALL.id, id).filter((w) => BEBIDA.test(w.word)).map((w) => w.word);
   const leakP = pairsFor(ALL.id, id).filter((p) => p.pair.some((x) => BEBIDA.test(x)));
