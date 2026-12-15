@@ -21,6 +21,7 @@
     a { color: var(--fg); font-weight: 700; text-underline-offset: 0.15em; }
     ul { padding-left: 1.25rem; }
     li + li { margin-top: 0.4rem; }
+    .draft { background: var(--note); color: var(--note-ink); padding: 0.75rem 1rem; border-radius: 0.25rem; font-weight: 700; }
     table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
     th, td { text-align: left; vertical-align: top; padding: 0.5rem 0.5rem 0.5rem 0; border-bottom: 1px solid var(--line); }
   </style>
@@ -52,17 +53,20 @@
     <tr><td>O que aconteceu no jogo</td><td>abriu o app, criou uma sala, começou uma rodada com 6 pessoas no tema Comida, quem venceu a rodada</td></tr>
   </table>
   <p>Não registramos nomes, as palavras do jogo, e-mail, localização nem o identificador de publicidade. Esses registros ficam no Supabase, em São Paulo, por até 13 meses e depois são apagados.</p>
-  <p>Pra quem respondeu que tem menos de 13 anos, essas estatísticas não são enviadas.</p>
+  <p>No app, pra quem respondeu que tem menos de 13 anos, essas estatísticas não são enviadas.</p>
   <p>Pra desligar: no jogo, abra <strong>Como jogar</strong> e toque em <strong>Não enviar estatísticas de uso</strong>.</p>
 
   <h2>Relatórios de erro e estatísticas do Firebase (app para Android)</h2>
   <p>O app usa dois serviços do Google Firebase. O Firebase Crashlytics manda um relatório quando o app trava ou dá erro. O relatório leva o modelo do celular, as versões do Android e do app, onde o erro aconteceu e um identificador aleatório da instalação. O Firebase Analytics conta instalações, quem volta e por quanto tempo o app fica aberto, com o mesmo tipo de identificador aleatório. Ele fica desligado pra quem tem menos de 13 anos ou não respondeu a idade. Nenhum dos dois recebe nomes, as palavras do jogo nem o identificador de publicidade, e nada disso é usado pra anúncios. Quem trata esses dados é o Google, que pode guardá-los fora do Brasil, conforme a <a href="https://policies.google.com/privacy?hl=pt-BR">política de privacidade do Google</a>. Pra desligar os dois: no jogo, abra <strong>Como jogar</strong> e toque em <strong>Não enviar estatísticas de uso</strong>.</p>
 
   <h2>Anúncios</h2>
-  <p>A versão gratuita do app para Android mostra anúncios pelo Google AdMob: um anúncio de tela cheia entre as partidas (nunca no meio da rodada) e uma faixa pequena (banner) nas telas de montar a sala. Quem quiser também pode assistir a um vídeo com prêmio, só quando escolhe, pra liberar por um tempo um tema, um nível, um modo ou a sala com QR code pra mais pessoas; o que o vídeo libera vale até o app ser fechado. Onde a lei pede (por exemplo, na Europa), o app pergunta antes se você aceita anúncios personalizados, e dá pra mudar a resposta depois em "Como jogar", no botão "Opções de anúncios". O AdMob pode usar o identificador de publicidade do aparelho, o endereço IP (que dá uma ideia aproximada da cidade) e dados técnicos do aparelho, conforme a <a href="https://policies.google.com/privacy?hl=pt-BR" rel="noopener">política de privacidade do Google</a>.</p>
+  <p>A versão gratuita do app para Android mostra anúncios pelo Google AdMob: um anúncio entre as partidas, nunca no meio da rodada, e um banner nas telas de configuração e da sala. Quem quiser também pode assistir a um vídeo com prêmio, só quando escolhe, para liberar a sala com QR code para mais pessoas ou um tema, nível ou modo de jogo até fechar o app. Onde a lei pede (por exemplo, na Europa), o app pergunta antes se você aceita anúncios personalizados, e dá pra mudar a resposta depois em "Como jogar", no botão "Opções de anúncios". O AdMob pode usar o identificador de publicidade do aparelho, o endereço IP (que dá uma ideia aproximada da cidade) e dados técnicos do aparelho, conforme a <a href="https://policies.google.com/privacy?hl=pt-BR" rel="noopener">política de privacidade do Google</a>.</p>
 
   <h2>Compra da versão completa</h2>
   <p>O pagamento é feito pela Google Play; o Migué não recebe os dados do seu cartão. Pra saber se a compra foi feita e liberá-la em outro aparelho seu, usamos o RevenueCat, que recebe um identificador anônimo do app e o recibo da loja e pode guardar esses dados fora do Brasil, conforme a <a href="https://www.revenuecat.com/privacy" rel="noopener">política de privacidade do RevenueCat</a>.</p>
+
+  <h2>Modo online e disponibilidade</h2>
+  <p>A sala com QR code depende de internet e de um servidor mantido pela JuBart Games. Esse serviço pode ficar fora do ar, mudar ou ser encerrado no futuro. Se isso for acontecer, vamos avisar no app e nesta página, com antecedência sempre que possível. O modo de um celular só funciona sem internet e sem esse servidor. O Migué Completo é uma compra única, sem assinatura, registrada na sua conta Google. O que ele libera (todos os temas, os níveis Difícil e Impossível, a palavra parecida, o modo juiz e o fim dos anúncios) fica no seu celular e não depende desse servidor. Para recuperar a compra num celular novo, use Restaurar compra, com internet.</p>
 
   <h2>Idade</h2>
   <p>O Migué é feito pra quem tem 13 anos ou mais. Na primeira vez que o app abre, ele pergunta a faixa de idade (menos de 13, de 13 a 17 ou 18 ou mais), sem pedir nome nem data de nascimento; a resposta fica só no celular e dá pra mudar em "Como jogar". O tema Festa +18, com palavras de bebida, só aparece pra quem respondeu 18 anos ou mais; numa sala com QR code vale a idade de quem criou a sala. Pra quem tem menos de 18 anos, ou não respondeu, os anúncios não usam perfil (não são personalizados) e seguem as regras do Google para menores de idade. Se alguém com menos de 13 anos usar o app, ele avisa o Google que o público é infantil, pede só anúncios de classificação livre e não envia estatísticas de uso.</p>

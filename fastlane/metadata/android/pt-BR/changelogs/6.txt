@@ -1,1 +1,0 @@
-Versão para o teste fechado: quem caiu da sala não entra no sorteio da rodada seguinte, nomes repetidos ganham número, a compra libera sozinha quando a loja confirma e textos de idade e privacidade mais claros.

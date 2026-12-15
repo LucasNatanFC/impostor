@@ -57,6 +57,8 @@ try {
   await caio.ctx.close();
   await click(host, '[data-act=lobby]');
   await host.page.waitForFunction(() => document.querySelector('.screen--lobby')?.innerText.includes('sem conexão'), { timeout: 30000 });
+  // Queda curta (tela que apagou) ainda entra; depois de 25 s fora, fica pra próxima.
+  await sleep(26_000);
   await click(host, '[data-act=start]');
   await host.page.waitForSelector('.screen--round[data-round="2"]');
   const H = await lsHost(host);

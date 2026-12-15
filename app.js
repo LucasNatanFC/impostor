@@ -57,8 +57,12 @@ function cleanWord(s, max = 30) {
 // Modo juiz: alguém fica de fora a cada rodada, então a sala precisa de uma pessoa a mais.
 const judgeOn = (H) => !!H?.settings?.judge;
 const minPlayers = (H) => MIN_PLAYERS + (judgeOn(H) ? 1 : 0);
-// Quem está na rodada nova: só quem está conectado (quem caiu volta tocando no nome e entra na próxima).
-const activeIds = (H) => H.players.filter((p) => p.id === H.id || p.on !== false).map((p) => p.id);
+// Quem está na rodada nova: quem está conectado, mais quem caiu há pouco (tela que apagou e já volta).
+// Quem está fora há mais de OFF_GRACE_MS fica pra próxima (volta tocando no nome).
+const OFF_GRACE_MS = 25_000;
+const activeIds = (H, now = Date.now()) => H.players
+  .filter((p) => p.id === H.id || p.on !== false || (p.offAt && now - p.offAt < OFF_GRACE_MS))
+  .map((p) => p.id);
 // Nome repetido na sala ganha um número ("Ana 2"), pra roda e votação não confundirem.
 function uniqueName(H, id, name) {
   const taken = new Set(H.players.filter((p) => p.id !== id).map((p) => normalize(p.name)));
@@ -494,10 +498,10 @@ async function hostHello(m) {
   }
   const wasLocked = money.qrLocked(H.players.length);
   const shown = p && p.raw === name && p.name ? p.name : uniqueName(H, m.id, name);
-  if (p) Object.assign(p, { name: shown, raw: name, pub: m.pub, on: true, cid: m.cid });
+  if (p) Object.assign(p, { name: shown, raw: name, pub: m.pub, on: true, offAt: 0, cid: m.cid });
   else H.players.push((p = { id: m.id, name: shown, raw: name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players) }));
   if (!wasLocked && money.qrLocked(H.players.length)) {
-    toast(`${name} entrou e a sala passou do limite grátis de ${money.qrMax()} pessoas.`);
+    toast(`${shown} entrou e a sala passou do limite grátis de ${money.qrMax()} pessoas.`);
     buzz(40);
   }
   H.names ??= {};
@@ -522,6 +526,7 @@ async function hostOnMessage(kind, text) {
     // Ignora aviso de queda de uma aba antiga quando a pessoa já voltou por outra.
     if (p && p.on && (!m.cid || !p.cid || m.cid === p.cid)) {
       p.on = false;
+      p.offAt = Date.now();
       saveHost();
       schedulePublish();
       render();
@@ -547,11 +552,16 @@ async function hostOnMessage(kind, text) {
     if (!p) return;
     let ok = false;
     if (typeof m.box === 'string') {
-      try { ok = (await unseal(await sharedFor(p), m.box))?.t === 'bye'; } catch {}
+      try {
+        const b = await unseal(await sharedFor(p), m.box);
+        // A caixa leva o id da aba: um "tchau" antigo reenviado não tira quem já voltou por outra aba.
+        ok = b?.t === 'bye' && !!b.cid && b.cid === p.cid;
+      } catch {}
     }
     if (ok) removePlayer(m.id, false);
     else if (p.on) {
       p.on = false;
+      p.offAt = Date.now();
       saveHost();
       schedulePublish();
       render();
@@ -698,7 +708,13 @@ async function finishChoosing(word, hint, impWord) {
   // Palavra parecida: o juiz escreve as duas. Sem a segunda (ou igual à primeira), vira rodada clássica.
   const similar = similarOn(H) && !!impWord && normalize(impWord) !== normalize(word);
   // Inclui quem chegou enquanto o juiz escrevia; quem caiu fica pra próxima. O juiz sempre está.
-  const participants = [...new Set([...activeIds(H), r.judge])];
+  let participants = [...new Set([...activeIds(H), r.judge])];
+  // Se a tela de alguns apagou enquanto o juiz escrevia e a roda ficou pequena demais,
+  // mantém quem estava na escolha: a carta chega quando a pessoa voltar.
+  if (participants.length < minPlayers(H)) {
+    const still = r.participants.filter((id) => H.players.some((p) => p.id === id));
+    participants = [...new Set([...participants, ...still])];
+  }
   const players = participants.filter((id) => id !== r.judge);
   if (!players.length) return;
   const nImp = Math.max(1, Math.min(H.settings.impostors, maxImpostors(players.length)));
@@ -757,6 +773,10 @@ async function startRoundNow() {
     if (brkAt) {
       const n = H.brk;
       const open = () => [...brkGuests].some(([id, b]) => b === n && H.players.some((p) => p.id === id && p.on));
+      if (open()) {
+        const who = [...brkGuests].filter(([, b]) => b === n).map(([id]) => H.players.find((p) => p.id === id)?.name).filter(Boolean);
+        if (who.length) toast(`Esperando ${joinNames(who)} fechar o anúncio…`);
+      }
       while (open() && Date.now() - brkAt < BREAK_MAX_MS && S.host === H) await sleep(500);
       brkGuests.clear();
     }
@@ -767,7 +787,11 @@ async function startRoundNow() {
   }
   if (S.host !== H) return render();
   if (adShown && money.takeNudge()) await nudgeOffer();
-  if (!S.host || activeIds(S.host).length < minPlayers(S.host)) return render();
+  if (!S.host) return render();
+  if (activeIds(S.host).length < minPlayers(S.host)) {
+    toast(`Só ${activeIds(S.host).length} conectados. A rodada precisa de pelo menos ${minPlayers(S.host)}: quem caiu pode abrir o convite de novo.`);
+    return render();
+  }
   track('round_start', roundProps('qr', H.players.length, H.settings));
   if (judgeOn(H)) return startChoosing();
   archiveRound();
@@ -1273,9 +1297,11 @@ function playerAdCheck(st) {
   if (n === null || !isNative()) return;
   if (document.visibilityState !== 'visible' || dlg?.open) return;
   // Avisa o anfitrião quando o anúncio abre e quando fecha: a rodada espera (até um limite).
-  const tell = async (on) => {
+  // Os dois avisos saem em ordem (o "fechou" nunca chega antes do "abriu").
+  let line = Promise.resolve();
+  const tell = (on) => (line = line.then(async () => {
     try { if (net && S.me) net.send('inbox', await seal(roomKey, { t: 'brk', id: S.me.id, n, on })); } catch { /* segue */ }
-  };
+  }));
   let told = false;
   money.beforeRound('qr_player', {
     guest: true, atBreak: true, played: guestAds.played(),
@@ -1388,7 +1414,7 @@ async function playerLeave(tellHost = true) {
   forgetRoom();
   if (S.me) {
     if (tellHost && S.me.joined && net?.connected) {
-      const box = hostKey ? await seal(hostKey, { t: 'bye' }) : undefined;
+      const box = hostKey ? await seal(hostKey, { t: 'bye', cid }) : undefined;
       net.send('inbox', await seal(roomKey, { t: 'bye', id: S.me.id, ...(box ? { box } : {}) }));
     }
     S.me.joined = false;

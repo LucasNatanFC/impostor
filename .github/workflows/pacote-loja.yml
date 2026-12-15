@@ -146,10 +146,9 @@ jobs:
           fi
           grep -q "androidKey: 'goog_" "$RUNNER_TEMP/config.js" || { echo "::error::Falta a chave pública da RevenueCat."; exit 1; }
           # IDs de exemplo do Google (ca-app-pub-3940256099942544) só servem pra teste: nunca no pacote da loja.
-          if node -e "const s=require('fs').readFileSync(process.argv[1],'utf8');const m=s.match(/live:\s*\{[\s\S]*?\}/);process.exit(m&&!m[0].includes('3940256099942544')?1:0)" "$RUNNER_TEMP/config.js"; then
-            echo "::error::Os blocos de anúncio da loja estão vazios ou com IDs de exemplo do Google."; exit 1
-          fi
-          unzip -p "$aab" base/manifest/AndroidManifest.xml | strings | grep -q 3940256099942544 && { echo "::error::O ID do app no AdMob é o de exemplo do Google."; exit 1; } || true
+          node tools/check-admob-ids.mjs "$RUNNER_TEMP/config.js" || { echo "::error::Os blocos de anúncio da loja estão vazios ou com IDs de exemplo do Google."; exit 1; }
+          grep -Eq '<string name="admob_app_id">ca-app-pub-[0-9]+~[0-9]+</string>' android/app/src/main/res/values/strings.xml || { echo "::error::Falta o ID do app no AdMob."; exit 1; }
+          if grep -q 3940256099942544 android/app/src/main/res/values/strings.xml; then echo "::error::O ID do app no AdMob é o de exemplo do Google."; exit 1; fi
           manifestos=$(find android/app/build/intermediates -path '*release*' -name AndroidManifest.xml)
           echo "Permissões do pacote:"
           grep -ho 'uses-permission[^>]*android:name="[^"]*"' $manifestos | sed 's/.*android:name=//' | sort -u
