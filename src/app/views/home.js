@@ -5,7 +5,7 @@ import { PLAY_URL } from '../../services/config.js';
 import { NAME_KEY, esc, pcStyle, store } from '../core.js';
 import { S, money, track } from '../state.js';
 import { openSeats } from '../player.js';
-import { LANG_BUTTON } from '../sheets.js';
+import { LANG_BUTTON, privacyPage } from '../sheets.js';
 import { t } from '../../i18n/index.js';
 
 const MENU_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="19" cy="12" r="2.2" fill="currentColor"/></svg>`;
@@ -100,7 +100,7 @@ function viewSite() {
     <div class="home-links">
       <button class="link" type="button" data-act="rules">${t('Como jogar')}</button>
       ${LANG_BUTTON}
-      <a class="link" href="privacidade.html" target="_blank" rel="noopener">${t('Política de privacidade')}</a>
+      <a class="link" href="${privacyPage()}" target="_blank" rel="noopener">${t('Política de privacidade')}</a>
     </div>
   </section>`;
 }

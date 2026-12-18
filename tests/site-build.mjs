@@ -11,7 +11,7 @@ const out = `${root}site-dist/`;
 execFileSync(process.execPath, [`${root}tools/build-site.mjs`], { stdio: 'ignore' });
 console.log('Site do convite');
 check(existsSync(`${out}index.html`) && existsSync(`${out}src/main.js`) && existsSync(`${out}sw.js`), 'página do jogo pro convidado');
-check(existsSync(`${out}privacidade.html`), 'política de privacidade no mesmo endereço');
+check(existsSync(`${out}privacidade.html`) && existsSync(`${out}privacy.html`), 'política de privacidade no mesmo endereço, em português e inglês');
 check(existsSync(`${out}.well-known/assetlinks.json`) && existsSync(`${out}.well-known/apple-app-site-association`), 'App Links e Universal Links na raiz do domínio');
 const nat = readFileSync(`${out}src/services/native.js`, 'utf8');
 check(/^const DEV_HOSTS = new Set\(\);/m.test(nat) && !/'localhost'/.test(nat), 'no site publicado, só convidado até no localhost');

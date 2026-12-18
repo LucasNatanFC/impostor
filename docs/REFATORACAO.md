@@ -167,5 +167,5 @@ Continua igual, e de propósito: **sem build e sem framework**. O jogo segue sen
 
 ## Próximos passos
 
-1. **Inglês:** feito nesta mesma branch: `src/i18n/` com `t('frase')`, seletor de idioma no menu e na tela inicial, palavras e pares em `content/pt/` e `content/en/` (veja "Idiomas" em ARQUITETURA.md). Faltam revisar as listas em inglês e colocar a loja, a privacidade e a prévia do link em inglês.
+1. **Inglês:** feito nesta mesma branch: `src/i18n/` com `t('frase')`, seletor de idioma no menu e na tela inicial, palavras e pares em `content/pt/` e `content/en/` (veja "Idiomas" em ARQUITETURA.md). Loja, privacidade e prévia do link também já têm inglês; falta a revisão por alguém fluente antes de publicar.
 2. Os itens de boas práticas ainda pendentes, em ordem, estão no fim de [ARQUITETURA.md](ARQUITETURA.md).

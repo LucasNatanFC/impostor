@@ -1,5 +1,6 @@
 // Confere o inglês: toda frase do código tem tradução, as traduções mantêm {marcadores}, HTML
 // e espaços, e as listas de palavras em inglês têm os mesmos temas e níveis das em português.
+import { readFileSync, existsSync } from 'node:fs';
 import { scan } from '../tools/i18n-keys.mjs';
 import EN from '../src/i18n/en.js';
 import { t, joinList, langOf, deviceLang, getLang } from '../src/i18n/index.js';
@@ -94,6 +95,27 @@ check(enPool.length > 100 && enPool.filter((w) => ptWords.has(w.word)).length < 
 check(poolFor(ALL.id, 'facil').some((w) => w.word === 'Coxinha'), 'sem idioma, o sorteio continua em português');
 check(labelFor('comida', 'en') === 'Food' && labelFor('comida') === 'Comida' && labelFor(ALL.id, 'en') === 'Everything', 'nome do tema (a dica do impostor) no idioma da sala');
 check(pairsFor('animais', 'facil', null, 'en').every((p) => p.cat === 'animais'), 'pares em inglês saem com o id do tema');
+
+console.log('\nLoja e privacidade');
+const store = (f) => readFileSync(new URL(`../fastlane/metadata/${f}`, import.meta.url), 'utf8').trim();
+const LIMITS = {
+  'android/en-US/title.txt': 30, 'android/en-US/short_description.txt': 80, 'android/en-US/full_description.txt': 4000,
+  'en-US/name.txt': 30, 'en-US/subtitle.txt': 30, 'en-US/promotional_text.txt': 170, 'en-US/description.txt': 4000, 'en-US/release_notes.txt': 4000,
+};
+for (const [f, max] of Object.entries(LIMITS)) {
+  const pt = f.replace('en-US', 'pt-BR');
+  const len = [...store(f)].length;
+  check(len > 0 && len <= max, `loja ${f}: ${len} caracteres (máximo ${max})`);
+  check(existsSync(new URL(`../fastlane/metadata/${pt}`, import.meta.url)), `loja ${f}: existe também em português`);
+}
+check(Buffer.byteLength(store('en-US/keywords.txt')) <= 100, 'palavras-chave da App Store com até 100 bytes');
+check(store('en-US/privacy_url.txt').endsWith('/privacy.html'), 'loja em inglês aponta pra privacidade em inglês');
+const priv = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+check(priv('privacy.html').includes('href="privacidade.html"') && priv('privacidade.html').includes('href="privacy.html"'), 'as duas páginas de privacidade apontam uma pra outra');
+const h2 = (f) => (priv(f).match(/<h2>/g) || []).length;
+check(h2('privacy.html') === h2('privacidade.html'), 'privacidade em inglês com as mesmas seções do português');
+const mails = (f) => (priv(f).match(/href="(https?:|mailto:)[^"]*"/g) || []).map((x) => x.replace(/\?hl=\w+(-\w+)?/, '')).join();
+check(mails('privacy.html') === mails('privacidade.html'), 'privacidade em inglês com os mesmos links e contatos');
 
 console.log(`  ${oks} conferências`);
 console.log(fails ? `\n${fails} falha(s).` : '\nTudo certo.');

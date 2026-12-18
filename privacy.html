@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Privacy policy · Migué</title>
+  <meta name="description" content="What Migué: The Impostor Game collects, why, and how to ask for deletion.">
+  <link rel="icon" href="icons/favicon-32.png?v=2" sizes="32x32" type="image/png">
+  <style>
+    @font-face { font-family: 'Atkinson'; src: url(fonts/atkinson-hyperlegible-next.woff2) format('woff2'); font-weight: 200 800; font-display: swap; }
+    @font-face { font-family: 'Shantell'; src: url(fonts/shantell-sans.woff2) format('woff2'); font-weight: 300 800; font-display: swap; }
+    :root { --bg: #0e1020; --fg: #f2f3fa; --fg-2: #a3a7c2; --line: rgba(242, 243, 250, 0.28); --pop: #7cff4f; --note: #7cff4f; --note-ink: #0e1020; color-scheme: dark; }
+    html { background: var(--bg); color: var(--fg); font: 400 1.0625rem/1.6 Atkinson, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+    body { margin: 0 auto; max-width: 42rem; padding: calc(env(safe-area-inset-top) + 1.5rem) 1.25rem calc(env(safe-area-inset-bottom) + 3rem); }
+    h1, h2 { font-family: Shantell, Atkinson, sans-serif; line-height: 1.2; }
+    h1 { font-size: 2rem; margin: 0 0 0.25rem; }
+    h2 { font-size: 1.3rem; margin: 2rem 0 0.5rem; color: var(--pop); }
+    p, li { color: var(--fg); }
+    .muted { color: var(--fg-2); }
+    a { color: var(--fg); font-weight: 700; text-underline-offset: 0.15em; }
+    ul { padding-left: 1.25rem; }
+    li + li { margin-top: 0.4rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+    th, td { text-align: left; vertical-align: top; padding: 0.5rem 0.5rem 0.5rem 0; border-bottom: 1px solid var(--line); }
+    .lang { float: right; font-size: 0.95rem; }
+  </style>
+</head>
+<body>
+  <a class="lang" href="privacidade.html" hreflang="pt-BR" lang="pt-BR">Português</a>
+  <h1>Privacy policy</h1>
+  <p class="muted">Migué: The Impostor Game, by JuBart Games. Last updated: December 18, 2026. This is a translation of the <a href="privacidade.html" hreflang="pt-BR">Portuguese version</a>, which prevails if the two differ.</p>
+
+  <p>Migué was made for playing in a group without signing up. You do not create an account, you do not give an email address, and the game does not ask for your location, your contacts or your camera. This page explains the little that is shared, why, and how to ask for deletion.</p>
+
+  <h2>Who is responsible</h2>
+  <p>JuBart Games, run by Lucas Natan França Carmo, who publishes Migué. Contact: <a href="mailto:jubart.contato@gmail.com">jubart.contato@gmail.com</a>.</p>
+
+  <h2>What stays on your phone</h2>
+  <ul>
+    <li>The names you type, the score, the room options and the language you pick are stored on the device itself, so the game can continue if the screen reloads. Clearing the app's or the browser's data erases all of it.</li>
+    <li>In the one-phone mode, nothing leaves the device except the usage stats described below.</li>
+  </ul>
+
+  <h2>QR code games</h2>
+  <p>The phones in a room exchange messages through a real-time service (Supabase, with servers in São Paulo, Brazil, and, if it fails, public MQTT servers). These messages, which include the name each person typed, the cards and the votes, are end-to-end encrypted with a key that exists only in the room's QR code. The service relays the messages without being able to read them. Supabase does not store the messages; on the backup MQTT servers, the last message of each room may be kept, always encrypted.</p>
+
+  <h2>Usage stats</h2>
+  <p>To know what to improve, the game records usage without knowing who you are:</p>
+  <table>
+    <tr><th>What</th><th>Example</th></tr>
+    <tr><td>A random number created on the device</td><td>used to count how many devices come back the next day; it is not linked to your name, phone number or account</td></tr>
+    <tr><td>System and app version</td><td>Android or browser; version 1.0.0</td></tr>
+    <tr><td>What happened in the game</td><td>opened the app, created a room, started a round with 6 players in the Food theme, who won the round, changed the language</td></tr>
+  </table>
+  <p>We do not record names, the game words, email, location or the advertising ID. These records are kept on Supabase, in São Paulo, for up to 13 months and then deleted.</p>
+  <p>In the app, for anyone who answered that they are under 13, these stats are not sent.</p>
+  <p>To turn them off: in the game, open <strong>How to play</strong> and tap <strong>Do not send usage stats</strong>.</p>
+
+  <h2>Crash reports and Firebase stats (Android app)</h2>
+  <p>The app uses two Google Firebase services. Firebase Crashlytics sends a report when the app crashes or hits an error. The report includes the phone model, the Android and app versions, where the error happened and a random installation ID. Firebase Analytics counts installs, returning users and how long the app stays open, with the same kind of random ID. Both are off for anyone under 13 or who did not answer the age question. Neither receives names, the game words or the advertising ID, and none of it is used for ads. This data is handled by Google, which may store it outside Brazil, under the <a href="https://policies.google.com/privacy?hl=en">Google privacy policy</a>. To turn both off: in the game, open <strong>How to play</strong> and tap <strong>Do not send usage stats</strong>.</p>
+
+  <h2>Ads</h2>
+  <p>The free version of the Android app shows ads through Google AdMob: one ad between games, never in the middle of a round, and a banner on the settings and room screens. You can also choose to watch a rewarded video, only when you decide to, to unlock the QR code room for more players or a theme, level or game mode until you close the app. Where the law requires it (for example, in Europe), the app first asks whether you accept personalized ads, and you can change your answer later in "How to play", with the "Ad options" button. AdMob may use the device's advertising ID, the IP address (which gives a rough idea of the city) and technical device data, under the <a href="https://policies.google.com/privacy?hl=en" rel="noopener">Google privacy policy</a>.</p>
+
+  <h2>Buying the full version</h2>
+  <p>Payment is handled by Google Play; Migué does not receive your card details. To know whether the purchase was made and to unlock it on another device of yours, we use RevenueCat, which receives an anonymous app ID and the store receipt and may store this data outside Brazil, under the <a href="https://www.revenuecat.com/privacy" rel="noopener">RevenueCat privacy policy</a>.</p>
+
+  <h2>Online mode and availability</h2>
+  <p>QR code rooms depend on the internet and on a server run by JuBart Games. This service may go down, change or be shut down in the future. If that is going to happen, we will announce it in the app and on this page, in advance whenever possible. The one-phone mode works without internet and without this server. Migué Complete is a one-time purchase, not a subscription, tied to your Google account. What it unlocks (every theme, the Hard and Impossible levels, similar word, judge mode and no ads) stays on your phone and does not depend on this server. To get your purchase back on a new phone, use Restore purchase, with internet.</p>
+
+  <h2>Age</h2>
+  <p>Migué is made for people 13 and older. The first time the app opens, it asks for an age range (under 13, 13 to 17, or 18 or older), without asking for a name or date of birth; the answer stays on the phone only and can be changed in "How to play". In the Android app, the game also checks the age range Google Play reports, only to know whether the person is 18 or older. This information is not stored: the phone only tells the room creator's phone, along with the name, whether the person is 18 or older. Drinking words in the Party theme only show up for people who are 18 or older according to Google Play and who also answered 18 or older; in a QR code room, only when everyone in the room is on the app and is 18 or older according to Google Play. Anyone who joins through the website plays Party without drinking words. For anyone under 18, or who did not answer, ads do not use a profile (they are not personalized) and follow Google's rules for minors. If someone under 13 uses the app, it tells Google the audience is a child, asks only for ads rated for all ages and does not send usage stats or crash reports.</p>
+
+  <h2>Your rights</h2>
+  <p>Under Brazil's General Data Protection Law (LGPD), and under the privacy laws where you live, you can ask for access to, correction of or deletion of your data. Since the stats do not carry your name, the simplest way to stop the collection is to turn off sending in the game or delete the app. For any request, write to <a href="mailto:jubart.contato@gmail.com">jubart.contato@gmail.com</a>; we reply within 15 days.</p>
+
+  <h2>Changes to this policy</h2>
+  <p>If what the game collects changes, this page changes first, with the new date at the top.</p>
+</body>
+</html>

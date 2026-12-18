@@ -1,0 +1,1 @@
+First release of Migué: QR code rooms, a one-phone mode that works offline, around a thousand words and a scoreboard with awards. Now in English and Portuguese.

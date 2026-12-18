@@ -17,7 +17,7 @@ Não há servidor próprio: o celular de quem cria a sala faz o papel de servido
 
 ```
 index.html, styles.css, sw.js,          a página (servida da raiz: GitHub Pages, Firebase Hosting e o app)
-manifest.webmanifest, privacidade.html
+manifest.webmanifest, privacidade.html, privacy.html
 src/
   main.js        entrada: abre o jogo no modo certo e liga o botão voltar do Android
   app/           interface e fluxo do jogo (usa o DOM)
@@ -102,13 +102,14 @@ O app abre no idioma do celular (português se o celular estiver em português, 
 - **Frase nova ou mudada:** acrescente o inglês em `en.js`. `node tools/i18n-keys.mjs --faltando` lista as que faltam, e `tests/i18n.mjs` falha se faltar alguma, se sobrar alguma ou se um marcador, HTML ou espaço não bater.
 - **Palavras do jogo:** `src/game/content/<idioma>/words.js` e `pairs.js`, com os mesmos ids de tema e nível. `poolFor`, `pairsFor` e `labelFor` recebem o idioma por último; sem ele, português.
 - **Idioma da sala:** numa sala com QR code as palavras são sorteadas no celular de quem criou, no idioma dele, e cada pessoa vê os botões no próprio idioma. O estado da sala leva `lang`, para o juiz convidado sugerir palavras no idioma certo. O placar leva `key` e `n` de cada prêmio, e cada celular escreve o prêmio no seu idioma.
+- **Fora do jogo:** a política de privacidade tem `privacidade.html` e `privacy.html` (o jogo abre a do idioma da tela) e a loja tem textos em `fastlane/metadata/` nas pastas `pt-BR` e `en-US`. A prévia do link (`index.html`) é lida sem rodar o jogo, então vai nos dois idiomas.
 - **Textos montados na abertura** (como os rótulos do cronômetro) ficam certos porque trocar o idioma recarrega o app.
 
 ## Próximos passos de boas práticas
 
 Em ordem de prioridade:
 
-1. **Idiomas, o que falta.** Telas e palavras já têm inglês (veja "Idiomas" acima). Faltam a loja (`fastlane/` em inglês), a política de privacidade e a prévia do link (`index.html`) em inglês, e a revisão das listas por alguém fluente.
+1. **Idiomas, o que falta.** Telas, palavras, loja (`fastlane/metadata/*/en-US`), privacidade (`privacy.html`) e prévia do link já têm inglês. Falta a revisão por alguém fluente das listas de palavras e dos textos da loja e da privacidade antes de publicar.
 2. **Protocolo da sala num lugar só.** Um `services/protocol.js` com cada tipo de mensagem (`card`, `hello`, voto, palpite), como montar e como validar, e um número de versão. Na Play cada pessoa pode estar numa versão diferente do app.
 3. **Tipos aos poucos.** Ligar `// @ts-check` primeiro nas regras puras (`game/rules.js`, `game/local.js`, `game/words.js`, `game/pairs.js`) e descrever `Round`, `Settings` e `Card` com `@typedef`.
 4. **Telas sem estado global.** Fazer as `view*()` receberem os dados por parâmetro em vez de ler `S`, para testar telas no Node.

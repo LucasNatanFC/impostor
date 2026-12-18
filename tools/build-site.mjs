@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'site-dist');
 
-const FILES = ['index.html', 'styles.css', 'manifest.webmanifest', 'privacidade.html', 'sw.js'];
+const FILES = ['index.html', 'styles.css', 'manifest.webmanifest', 'privacidade.html', 'privacy.html', 'sw.js'];
 const DIRS = ['src', 'fonts', 'icons'];
 
 rmSync(out, { recursive: true, force: true });

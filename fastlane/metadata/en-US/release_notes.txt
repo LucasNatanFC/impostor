@@ -1,0 +1,1 @@
+First release of Impostor: QR code rooms, a one-phone mode that works offline, around a thousand words in 9 themes and a scoreboard with awards. In English and Portuguese.

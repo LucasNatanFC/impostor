@@ -130,8 +130,8 @@ npm run cap:ios       # o mesmo pro Xcode
 | `tools/build-web.mjs` | junta a página e `src/` em `www/` pro app nativo |
 | `capacitor.config.json`, `android/`, `ios/` | app nativo (Capacitor) |
 | `well-known/` | modelos dos arquivos que fazem o QR abrir o app |
-| `privacidade.html` | política de privacidade (rascunho: faltam a data da publicação, o tempo de guarda e onde fica a opção de anúncios) |
-| `fastlane/metadata/` | textos das lojas em português: título, descrições, palavras-chave e notas da versão (pasta `android/` pra Google Play, `pt-BR/` pra App Store) |
+| `privacidade.html`, `privacy.html` | política de privacidade em português e em inglês; o jogo abre a do idioma da tela. Mudou uma, mude a outra (o teste `i18n.mjs` confere seções, links e contatos) |
+| `fastlane/metadata/` | textos das lojas em português e inglês: título, descrições, palavras-chave e notas da versão (pasta `android/pt-BR` e `android/en-US` pra Google Play, `pt-BR/` e `en-US/` pra App Store; o teste `i18n.mjs` confere os limites de tamanho do inglês) |
 
 ## Rodar e testar no computador
 

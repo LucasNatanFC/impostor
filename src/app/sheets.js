@@ -62,7 +62,9 @@ const rulesHtml = () => `
 `;
 
 // Política de privacidade: no site é a página ao lado; no app, a do site público (abre no navegador).
-const privacyUrl = () => new URL('privacidade.html', siteBase().replace(/[?#].*$/, '')).href;
+const privacyUrl = () => new URL(privacyPage(), siteBase().replace(/[?#].*$/, '')).href;
+/** Página da política no idioma da tela. */
+export const privacyPage = () => (getLang() === 'en' ? 'privacy.html' : 'privacidade.html');
 
 async function showRules() {
   const on = metrics.isOn();
