@@ -111,7 +111,7 @@ Feita com instalação limpa (`rm -rf node_modules && npm ci`):
 
 | Verificação | Resultado |
 | --- | --- |
-| `npm run lint` (ESLint) | 0 erros, 1 aviso já existente (`firebase.js`, nome repetido em escopo interno) |
+| `npm run lint` (ESLint) | 0 erros, 1 aviso já existente (`firebase.js`, nome repetido em escopo interno); o aviso foi corrigido logo depois |
 | `npm run typecheck` | ok (`src/game/random.js` e `src/services/config.js` com `// @ts-check`) |
 | `npm test` (16 arquivos) | todos passaram; `npm run check` completo em 68 s |
 | `node tools/build-web.mjs` (app) | ok: `www/` com `index.html` e `src/` |

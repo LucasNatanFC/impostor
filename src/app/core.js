@@ -1,5 +1,5 @@
 // Constantes, elementos da página e utilitários sem estado.
-import { normalize } from '../game/rules.js';
+import { cleanName, cleanWord, maxImpostors, normalize } from '../game/rules.js';
 import { vibrate } from '../services/native.js';
 
 const MIN_PLAYERS = 3;
@@ -27,14 +27,6 @@ const dlg = document.getElementById('dlg');
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
-const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 20);
-const maxImpostors = (n) => (n >= 9 ? 3 : n >= 6 ? 2 : 1);
-
-// Palavra escrita pelo juiz: espaços arrumados e a primeira letra maiúscula, como as da lista.
-function cleanWord(s, max = 30) {
-  const w = String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-  return w && w.charAt(0).toLocaleUpperCase('pt-BR') + w.slice(1);
-}
 
 // Modo juiz: alguém fica de fora a cada rodada, então a sala precisa de uma pessoa a mais.
 const judgeOn = (H) => !!H?.settings?.judge;

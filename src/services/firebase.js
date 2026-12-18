@@ -47,8 +47,8 @@ export function createFirebase({ plugins = () => ({}), native = () => false, sta
   const sent = new Set();
 
   // Liga ou desliga conforme a faixa de idade e a escolha de enviar estatísticas.
-  function sync({ age, statsOn }) {
-    const st = firebaseState({ age, statsOn });
+  function sync({ age, statsOn: stats }) {
+    const st = firebaseState({ age, statsOn: stats });
     const an = get('FirebaseAnalytics');
     if (an) {
       // Modo de consentimento: nada de dado pra anúncio, pra ninguém.

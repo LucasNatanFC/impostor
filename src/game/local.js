@@ -5,20 +5,16 @@
 
 import { CATEGORIES, ALL, DEFAULT_LEVEL, poolFor, labelFor, levelOf } from './words.js';
 import { pairsFor, pairKey } from './pairs.js';
-import { guessMatches, guessersFor, scoreboard, awards } from './rules.js';
+import { guessMatches, guessersFor, scoreboard, awards, cleanName, cleanWord, maxImpostors } from './rules.js';
 import { randInt, randomId, shuffle } from './random.js';
+
+export { maxImpostors };
 
 export const LOCAL_MIN = 3;
 export const LOCAL_MAX = 20;
 export const TIMERS = [0, 60, 120, 180, 300]; // segundos; 0 = sem cronômetro
 export const VOTE_MODES = ['phone', 'point']; // votar no celular | apontar o dedo
 
-export const maxImpostors = (n) => (n >= 9 ? 3 : n >= 6 ? 2 : 1);
-const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 20);
-const cleanText = (s, max = 30) => {
-  const w = String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-  return w && w.charAt(0).toLocaleUpperCase('pt-BR') + w.slice(1);
-};
 const sameName = (a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }) === 0;
 const catIds = new Set([ALL.id, ...CATEGORIES.map((c) => c.id)]);
 
@@ -253,7 +249,7 @@ function endVoting(r) {
 // Chute do impostor da vez (uma chance só). Quando todos chutaram, a palavra aparece.
 export function takeGuess(r, id, text) {
   if (r?.phase !== 'guess' || holder(r) !== id) return false;
-  const t = cleanText(text);
+  const t = cleanWord(text);
   if (!t) return false;
   r.guesses[id] = { text: t, ok: guessMatches(t, r.word) };
   r.at++;

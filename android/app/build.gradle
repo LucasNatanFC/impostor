@@ -13,10 +13,11 @@ android {
     defaultConfig {
         applicationId "com.jubart.impostor"
         minSdkVersion rootProject.ext.minSdkVersion
-        // O pacote da loja passa -PversionCode (número da execução do CI, sobe a cada envio)
-        // e -PversionName. Sem eles (APK de teste), fica 1 / 1.0.
+        // O pacote da loja passa -PversionCode (número da execução do CI, sobe a cada envio).
+        // O nome da versão vem sempre de APP_VERSION em src/services/config.js, a fonte única.
+        def appVersion = (file('../../src/services/config.js').text =~ /APP_VERSION = '([^']+)'/)[0][1]
         versionCode((project.findProperty('versionCode') ?: '1') as int)
-        versionName((project.findProperty('versionName') ?: '1.0') as String)
+        versionName((project.findProperty('versionName') ?: appVersion) as String)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

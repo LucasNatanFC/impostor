@@ -22,7 +22,9 @@ export const SITE_URL = 'https://migue-impostor.web.app/';
 // todo mundo depois que o app for publicado na loja.
 export const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.jubart.impostor';
 
-// Versão do jogo que vai junto nos eventos de uso. Suba a cada versão nas lojas.
+// Versão do jogo: fonte única. Vai nos eventos de uso e vira o versionName do Android
+// (build.gradle lê daqui). package.json e o projeto do iOS são conferidos por tests/versao.mjs.
+// Suba a cada versão nas lojas.
 export const APP_VERSION = '1.0.0';
 
 // Anúncios (AdMob) e compra única (RevenueCat), só no app nativo.

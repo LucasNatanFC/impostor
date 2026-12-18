@@ -1,6 +1,19 @@
 // Regras do jogo que não dependem da tela: contagem de votos, palpite do impostor,
 // resultado da rodada, pontos do placar e prêmios. Tudo aqui é testável no Node.
 
+// Nome de jogador: espaços arrumados, no máximo 20 letras.
+export const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 20);
+
+// Palavra escrita à mão (juiz, palpite, tema): espaços arrumados e a primeira letra
+// maiúscula, como as da lista.
+export function cleanWord(s, max = 30) {
+  const w = String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return w && w.charAt(0).toLocaleUpperCase('pt-BR') + w.slice(1);
+}
+
+// Quantos impostores cabem numa rodada com n pessoas jogando.
+export const maxImpostors = (n) => (n >= 9 ? 3 : n >= 6 ? 2 : 1);
+
 export const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 
 export function joinNames(names) {

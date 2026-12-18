@@ -103,4 +103,10 @@ Em ordem de prioridade:
 6. **Segurança do WebView.** Content-Security-Policy no `index.html` (só `self`, Supabase e os brokers), mantendo o `esc()` em todo texto vindo de jogador.
 7. **Acessibilidade.** Conferir com TalkBack e VoiceOver: rótulos dos botões de ícone, foco ao abrir folhas e anúncios do resultado com `aria-live`.
 8. **Desempenho em celular fraco.** Medir com o Chrome DevTools em modo Android lento; `render()` troca o HTML inteiro, então vale atualizar só o que mudou nas telas que redesenham a cada segundo (cronômetro).
-9. **Versão do app.** `APP_VERSION` em `services/config.js` como única fonte, com notas de versão no `fastlane/` a cada envio para a loja.
+9. **Notas de versão.** A versão já tem fonte única (`APP_VERSION` em `services/config.js`, lida pelo Android e conferida por `tests/versao.mjs`); falta escrever as notas no `fastlane/` a cada envio para a loja.
+
+### Já feito depois da reorganização
+
+- **Aviso do lint zerado:** `firebase.js` tinha um nome repetido em escopo interno.
+- **Versão num lugar só:** `APP_VERSION` em `src/services/config.js`. O `build.gradle` lê dali o nome da versão do Android, e `tests/versao.mjs` confere que `package.json` e o projeto do iOS têm o mesmo número.
+- **Sem código repetido nas regras:** `cleanName`, `cleanWord` e `maxImpostors` existiam iguais em `app/core.js` e `game/local.js`; agora ficam só em `game/rules.js`.
