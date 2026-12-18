@@ -14,6 +14,7 @@ import { freeCheck } from './views/limits.js';
 import { render, toast } from './render.js';
 import { closeSheet, sheet } from './sheets.js';
 import { nudgeOffer, unlockQr } from './premium.js';
+import { getLang, t } from '../i18n/index.js';
 
 const saveHost = () => S.host && store.set(HOST_KEY, S.host);
 
@@ -109,6 +110,8 @@ async function publishState() {
     ...(H.brk ? { brk: H.brk } : {}),
     // Sala grátis passou do limite e ainda não foi liberada: os convidados veem que é isso que falta.
     ...(money.qrLocked(H.players.length) && (!r || r.phase === 'reveal') ? { limit: money.qrMax() } : {}),
+    // Idioma das palavras da sala: o de quem criou. O juiz convidado sugere palavras nele.
+    lang: getLang(),
     cat: H.settings.cat,
     level: levelOf(H.settings.level),
     hint: !!H.settings.hint && !similarOn(H),
@@ -217,7 +220,7 @@ function takeSeat(m) {
   old.id = to;
   // O celular antigo (se ainda estiver aberto) não entra de novo sozinho como pessoa nova duplicada.
   H.moved = [...(H.moved || []).filter((x) => x !== from), from].slice(-30);
-  toast(`${old.name} voltou pra rodada.`);
+  toast(t('{nome} voltou pra rodada.', { nome: old.name }));
   return old;
 }
 
@@ -241,11 +244,11 @@ async function askSeat(m) {
   // Se quem caiu voltar pelo próprio celular enquanto a folha está aberta, ela fecha sozinha.
   const watch = setInterval(() => { if (!S.host || !seatFor(m.seat)) closeSheet?.(null); }, 1000);
   const ret = await sheet(`
-    <h2 class="sheet-title">${esc(old.name)} quer voltar pra rodada</h2>
-    <p>Pediu pra voltar por outro celular, com a mesma carta. Se não for ${esc(old.name)}, toque em Não: entra como pessoa nova na próxima rodada.</p>
+    <h2 class="sheet-title">${t('{nome} quer voltar pra rodada', { nome: esc(old.name) })}</h2>
+    <p>${t('Pediu pra voltar por outro celular, com a mesma carta. Se não for {nome}, toque em Não: entra como pessoa nova na próxima rodada.', { nome: esc(old.name) })}</p>
     <div class="stack">
-      <button class="btn btn-primary" type="button" data-ret="yes">Deixar voltar</button>
-      <button class="link link--paper" type="button" data-ret="no">Não</button>
+      <button class="btn btn-primary" type="button" data-ret="yes">${t('Deixar voltar')}</button>
+      <button class="link link--paper" type="button" data-ret="no">${t('Não')}</button>
     </div>`);
   clearInterval(watch);
   a.showing = false;
@@ -283,7 +286,7 @@ async function hostHello(m) {
     if (!m.rejoin && !(typeof m.seat === 'string' && seatFor(m.seat))) return schedulePublish();
     H.moved = H.moved.filter((x) => x !== m.id);
   }
-  const name = cleanName(m.name) || 'Jogador';
+  const name = cleanName(m.name) || t('Jogador');
   let p = H.players.find((x) => x.id === m.id);
   // Mesmo id com outra chave: não é o aparelho dessa pessoa (quem tem só o link não pega a carta de ninguém).
   // Quem trocou de celular de verdade volta pelo pedido de lugar abaixo, que o anfitrião confirma.
@@ -305,7 +308,7 @@ async function hostHello(m) {
   if (p) Object.assign(p, { name: shown, raw: name, pub: m.pub, on: true, offAt: 0, cid: m.cid, adult });
   else H.players.push((p = { id: m.id, name: shown, raw: name, pub: m.pub, on: true, cid: m.cid, c: nextColor(H.players), adult }));
   if (!wasLocked && money.qrLocked(H.players.length)) {
-    toast(`${shown} entrou e a sala passou do limite grátis de ${money.qrMax()} pessoas.`);
+    toast(t('{nome} entrou e a sala passou do limite grátis de {max} pessoas.', { nome: shown, max: money.qrMax() }));
     buzz(40);
   }
   H.names ??= {};
@@ -341,7 +344,7 @@ async function hostOnMessage(kind, text) {
         const q = S.host?.players.find((x) => x.id === id);
         const r = S.host?.round;
         if (q && !q.on && r && r.phase !== 'reveal' && r.participants.includes(id)) {
-          toast(`${q.name} caiu da rodada. Pra voltar, é só abrir o convite de novo e tocar no nome.`);
+          toast(t('{nome} caiu da rodada. Pra voltar, é só abrir o convite de novo e tocar no nome.', { nome: q.name }));
         }
       }, 10_000);
     }
@@ -379,7 +382,7 @@ async function hostOnMessage(kind, text) {
     try { v = await unseal(await sharedFor(p), m.box); } catch { return; }
     if (v?.n !== r.n) return;
     const targets = [...new Set(Array.isArray(v.targets) ? v.targets : asList(v.target))];
-    const valid = (t) => t !== m.id && t !== r.judge && r.participants.includes(t);
+    const valid = (x) => x !== m.id && x !== r.judge && r.participants.includes(x);
     if (targets.length > voteLimit(r) || !targets.every(valid)) return;
     const seq = Number.isFinite(v.seq) ? v.seq : 0;
     r.vseq ??= {};
@@ -553,7 +556,7 @@ async function startRoundNow() {
   const H = S.host;
   if (!H || H.players.length < minPlayers(H)) return;
   if (activeIds(H).length < minPlayers(H)) {
-    toast(`Só ${activeIds(H).length} conectados. A rodada precisa de pelo menos ${minPlayers(H)}: quem caiu pode abrir o convite de novo.`);
+    toast(t('Só {n} conectados. A rodada precisa de pelo menos {min}: quem caiu pode abrir o convite de novo.', { n: activeIds(H).length, min: minPlayers(H) }));
     return render();
   }
   if (!freeCheck(H.settings, (k, v) => { H.settings[k] = v; saveHost(); schedulePublish(); })) return render();
@@ -579,7 +582,7 @@ async function startRoundNow() {
       const open = () => [...brkGuests].some(([id, b]) => b === n && H.players.some((p) => p.id === id && p.on));
       if (open()) {
         const who = [...brkGuests].filter(([, b]) => b === n).map(([id]) => H.players.find((p) => p.id === id && p.on)?.name).filter(Boolean);
-        if (who.length) toast(`Esperando ${joinNames(who)} fechar o anúncio…`);
+        if (who.length) toast(t('Esperando {nomes} fechar o anúncio…', { nomes: joinNames(who) }));
       }
       while (open() && Date.now() - brkAt < BREAK_MAX_MS && S.host === H) await sleep(500);
       brkGuests.clear();
@@ -593,7 +596,7 @@ async function startRoundNow() {
   if (adShown && money.takeNudge()) await nudgeOffer();
   if (!S.host) return render();
   if (activeIds(S.host).length < minPlayers(S.host)) {
-    toast(`Só ${activeIds(S.host).length} conectados. A rodada precisa de pelo menos ${minPlayers(S.host)}: quem caiu pode abrir o convite de novo.`);
+    toast(t('Só {n} conectados. A rodada precisa de pelo menos {min}: quem caiu pode abrir o convite de novo.', { n: activeIds(S.host).length, min: minPlayers(S.host) }));
     return render();
   }
   track('round_start', roundProps('qr', H.players.length, H.settings));
@@ -607,7 +610,7 @@ async function startRoundNow() {
   let cat;
   if (similarOn(H)) {
     // Palavra parecida: sorteia um par sem repetir e o lado de cada um.
-    const pool = pairsFor(H.settings.cat, H.settings.level, allowedCats());
+    const pool = pairsFor(H.settings.cat, H.settings.level, allowedCats(), getLang());
     H.usedPairs ??= [];
     let fresh = pool.filter((x) => !H.usedPairs.includes(pairKey(x.pair)));
     if (!fresh.length) {
@@ -622,7 +625,7 @@ async function startRoundNow() {
     cat = pick.cat;
   } else {
     // Palavra sem repetir até acabarem as do tema e do nível.
-    const pool = poolFor(H.settings.cat, H.settings.level, allowedCats());
+    const pool = poolFor(H.settings.cat, H.settings.level, allowedCats(), getLang());
     let fresh = pool.filter((w) => !H.used.includes(w.word));
     if (!fresh.length) {
       const inPool = new Set(pool.map((w) => w.word));
@@ -643,7 +646,7 @@ async function startRoundNow() {
     impWord,
     similar: !!impWord,
     cat,
-    hint: H.settings.hint && !impWord ? labelFor(cat) : null,
+    hint: H.settings.hint && !impWord ? labelFor(cat, getLang()) : null,
     first: rolePool(H, participants)[randInt(rolePool(H, participants).length)],
     timer: H.settings.timer || 0,
     phase: 'playing',
@@ -689,9 +692,9 @@ async function revealRound() {
 async function takeGuess(id, text) {
   const r = S.host?.round;
   if (r?.phase !== 'guess' || !r.guessers.includes(id) || r.guesses[id]) return;
-  const t = cleanWord(text);
+  const txt = cleanWord(text);
   if (!t) return;
-  r.guesses[id] = { text: t, ok: guessMatches(t, r.word) };
+  r.guesses[id] = { text: txt, ok: guessMatches(txt, r.word) };
   saveHost();
   if (!(await maybeFinishGuess())) {
     await publishState();
@@ -759,7 +762,7 @@ function scoreFor(H) {
     .filter((id) => here.has(id) || total[id])
     .map((id) => ({ id, name: nameOf(id), pts: total[id] || 0, delta: delta[id] || 0, c: colorOf(H.players, id) }))
     .sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name, 'pt-BR'));
-  const aw = awards(stats).map((a) => ({ title: a.title, desc: a.desc, names: a.ids.map(nameOf) }));
+  const aw = awards(stats).map((a) => ({ key: a.key, n: a.n, title: a.title, desc: a.desc, names: a.ids.map(nameOf) }));
   return { rounds: all.length, rows, awards: aw };
 }
 
@@ -796,13 +799,13 @@ function inviteUrl() {
 
 async function shareInvite() {
   const url = inviteUrl();
-  const done = await share({ title: 'Migué', text: 'Bora ver quem dá o migué? Entra na minha sala do Migué, o jogo do impostor:', url });
+  const done = await share({ title: 'Migué', text: t('Bora ver quem dá o migué? Entra na minha sala do Migué, o jogo do impostor:'), url });
   if (done !== 'unavailable') return;
   try {
     await navigator.clipboard.writeText(url);
-    toast('Link copiado. É só mandar pra galera.');
+    toast(t('Link copiado. É só mandar pra galera.'));
   } catch {
-    window.prompt('Copie o link da sala:', url);
+    window.prompt(t('Copie o link da sala:'), url);
   }
 }
 

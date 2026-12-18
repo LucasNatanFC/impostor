@@ -11,10 +11,11 @@ import { localConfirmVote, localFor, localOpen, localPick, localSetting, localSt
 import { startHostTimer } from './timer.js';
 import { unlockFeature } from './views/limits.js';
 import { render, toast } from './render.js';
-import { showComplete, showRules } from './sheets.js';
+import { showComplete, showLanguage, showRules } from './sheets.js';
 import { unlockQr } from './premium.js';
 import { confirmKick, showMenu } from './menus.js';
 import { ageDone } from './age.js';
+import { t } from '../i18n/index.js';
 
 app.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -42,7 +43,7 @@ app.addEventListener('submit', async (e) => {
     const why = L.addPlayer(S.local, input?.value);
     if (why === 'empty') return empty(input);
     if (why === 'duplicate') {
-      toast('Esse nome já está na roda.');
+      toast(t('Esse nome já está na roda.'));
       return empty(input);
     }
     if (why) return; // roda cheia ou rodada no meio: a tela já avisa
@@ -76,7 +77,7 @@ app.addEventListener('submit', async (e) => {
   if (!name) {
     input?.focus();
     input?.classList.add('is-empty');
-    toast('Escreva seu nome pra entrar na roda.');
+    toast(t('Escreva seu nome pra entrar na roda.'));
     return;
   }
   const button = form.querySelector('button[type=submit]');
@@ -103,6 +104,7 @@ app.addEventListener('click', async (e) => {
   if (!el || el.disabled) return;
   switch (el.dataset.act) {
     case 'rules': showRules(); break;
+    case 'lang': showLanguage(); break;
     case 'menu': showMenu(); break;
     case 'share': shareInvite(); break;
     case 'start': el.disabled = true; await startRound(); if (el.isConnected) el.disabled = false; break;
@@ -280,7 +282,7 @@ document.addEventListener('visibilitychange', () => {
   // Pagamento que estava em análise pode ter compensado (ou a compra foi feita em outro aparelho).
   money.refresh().then((on) => {
     if (!on) return;
-    toast('Pronto! O Migué Completo está ativo neste celular.');
+    toast(t('Pronto! O Migué Completo está ativo neste celular.'));
     if (S.mode === 'host') schedulePublish();
     render();
   }).catch(() => {});

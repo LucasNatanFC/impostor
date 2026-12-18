@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 export const GROUPS = {
   // Regras, conteúdo, build e serviços com falsos locais. Sem Chrome; segundos.
-  unit: ['versao', 'contrast', 'words', 'rules', 'local', 'native', 'site-build', 'metrics', 'monetize', 'firebase', 'transport', 'transport-supabase'],
+  unit: ['versao', 'i18n', 'contrast', 'words', 'rules', 'local', 'native', 'site-build', 'metrics', 'monetize', 'firebase', 'transport', 'transport-supabase'],
   // O jogo inteiro no Chrome, com um anfitrião e vários jogadores.
   e2e: ['e2e', 'sala-queda', 'juiz', 'parecida', 'site'],
 };

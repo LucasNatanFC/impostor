@@ -4,8 +4,9 @@ import { app, buzz } from './core.js';
 import { S } from './state.js';
 import { publishState, saveHost } from './host.js';
 import { render } from './render.js';
+import { t } from '../i18n/index.js';
 
-const TIMER_LABEL = { 0: 'Sem', 60: '1 min', 120: '2 min', 180: '3 min', 300: '5 min' };
+const TIMER_LABEL = { 0: t('Sem'), 60: '1 min', 120: '2 min', 180: '3 min', 300: '5 min' }; // o app recarrega ao trocar o idioma
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 function timerRound() {
@@ -20,11 +21,11 @@ function timerBlock(r, startAct) {
   if (!r?.timer) return '';
   if (!r.timerEnds) {
     return startAct
-      ? `<button class="btn btn-ghost" type="button" data-act="${startAct}">Começar cronômetro (${TIMER_LABEL[r.timer]})</button>`
-      : `<p class="muted" data-timer-wait>Esta rodada tem cronômetro de ${TIMER_LABEL[r.timer]}.</p>`;
+      ? `<button class="btn btn-ghost" type="button" data-act="${startAct}">${t('Começar cronômetro ({tempo})', { tempo: TIMER_LABEL[r.timer] })}</button>`
+      : `<p class="muted" data-timer-wait>${t('Esta rodada tem cronômetro de {tempo}.', { tempo: TIMER_LABEL[r.timer] })}</p>`;
   }
   const left = L.timeLeft(r);
-  return `<div class="paper"><div class="slip slip--msg slip--timer"><span class="slip-small">${left ? 'Tempo' : 'O tempo acabou'}</span><span class="slip-big" data-timer aria-live="off">${clock(left)}</span></div></div>`;
+  return `<div class="paper"><div class="slip slip--msg slip--timer"><span class="slip-small">${left ? t('Tempo') : t('O tempo acabou')}</span><span class="slip-big" data-timer aria-live="off">${clock(left)}</span></div></div>`;
 }
 
 // Atualiza só o número na tela e vibra uma vez quando acaba.

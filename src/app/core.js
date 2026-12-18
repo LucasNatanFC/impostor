@@ -1,6 +1,7 @@
 // Constantes, elementos da página e utilitários sem estado.
 import { cleanName, cleanWord, maxImpostors, normalize } from '../game/rules.js';
 import { vibrate } from '../services/native.js';
+import { t } from '../i18n/index.js';
 
 const MIN_PLAYERS = 3;
 const ROOM_TTL = 12 * 60 * 60 * 1000; // a sala do anfitrião é retomada por até 12h
@@ -60,7 +61,7 @@ const similarOn = (H) => !!H?.settings?.similar;
 
 // Em quantos nomes cada um pode votar: um por impostor da rodada.
 const voteLimit = (r) => Math.max(1, r?.imps ?? r?.impostors?.length ?? 1);
-const nameIn = (players, id) => players.find((p) => p.id === id)?.name ?? 'alguém';
+const nameIn = (players, id) => players.find((p) => p.id === id)?.name ?? t('alguém');
 
 // Cor de cada jogador (bolinha ao lado do nome): índice 0–7, escolhido quando a pessoa entra.
 const PLAYER_COLORS = 8;

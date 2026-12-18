@@ -3,6 +3,7 @@ import * as L from '../game/local.js';
 import { HOST_AWAY_GRACE, HOST_AWAY_LONG, app, bannerEl, dlg, toastEl } from './core.js';
 import { S, money } from './state.js';
 import { currentView } from './views/screen.js';
+import { t } from '../i18n/index.js';
 
 let lastHtml = '';
 let lastKey = '';
@@ -75,19 +76,19 @@ function renderBanner() {
   let msg = '';
   let alert = false;
   if (S.mode !== 'home' && S.mode !== 'local' && !S.invalid && S.conn !== 'online') {
-    msg = S.conn === 'connecting' ? 'Conectando…' : 'Sem conexão. Tentando de novo…';
+    msg = S.conn === 'connecting' ? t('Conectando…') : t('Sem conexão. Tentando de novo…');
     alert = S.conn !== 'connecting';
   } else if (S.mode === 'player' && S.me?.joined && S.view && !S.view.closed && S.hostOnline === false) {
     const away = Date.now() - (S.hostAwaySince || 0);
     const host = S.view.host.name;
     if (away >= HOST_AWAY_LONG) {
-      msg = `O celular de ${host} está sem conexão há um tempo. Peça pra abrir o Migué de novo: a rodada continua de onde parou.`;
+      msg = t('O celular de {nome} está sem conexão há um tempo. Peça pra abrir o Migué de novo: a rodada continua de onde parou.', { nome: host });
       alert = true;
     } else if (away >= HOST_AWAY_GRACE) {
       const phase = S.view.round?.phase;
       msg = phase === 'playing' || phase === 'voting' || phase === 'guess'
-        ? `O celular de ${host} está sem conexão (tela apagada ou internet fraca). Podem seguir com as dicas: votos e palpites chegam quando o celular voltar.`
-        : `O celular de ${host} está sem conexão (tela apagada ou internet fraca). O jogo segue quando o celular voltar.`;
+        ? t('O celular de {nome} está sem conexão (tela apagada ou internet fraca). Podem seguir com as dicas: votos e palpites chegam quando o celular voltar.', { nome: host })
+        : t('O celular de {nome} está sem conexão (tela apagada ou internet fraca). O jogo segue quando o celular voltar.', { nome: host });
     }
   }
   bannerEl.hidden = !msg;

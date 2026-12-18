@@ -22,6 +22,8 @@ src/
   main.js        entrada: abre o jogo no modo certo e liga o botão voltar do Android
   app/           interface e fluxo do jogo (usa o DOM)
   game/          regras puras: rules, local, words, pairs, random. Rodam e são testadas no Node
+    content/     palavras e pares de cada idioma (pt/, en/); words.js e pairs.js só sorteiam
+  i18n/          idioma das telas: t('frase') e o dicionário en.js
   services/      conexão, criptografia, métricas, Firebase, loja, ponte com o app nativo, configuração
   vendor/        bibliotecas de terceiros (MQTT.js, realtime-js do Supabase, qrcode-generator)
 docs/            DESIGN, ARQUITETURA, PROXIMOS-PASSOS
@@ -34,10 +36,11 @@ android/, ios/   projetos nativos do Capacitor
 ## Camadas e regra de dependência
 
 ```
-src/main.js ─► src/app/ ─► src/services/ ─► src/game/
+src/main.js ─► src/app/ ─► src/services/ ─► src/game/ ─► src/i18n/
 ```
 
-- `game/` não importa nada fora de `game/`: são só regras, sem tela, sem rede e sem DOM.
+- `game/` não importa nada fora de `game/`, a não ser `i18n/`: são só regras, sem tela, sem rede e sem DOM.
+- `i18n/` não importa nada do projeto; qualquer camada pode usar `t()`.
 - `services/` pode importar `game/` (hoje só `random.js`) e `vendor/`.
 - `app/` pode importar `services/` e `game/`.
 - Nada importa de `app/`, a não ser o próprio `app/` e o `main.js`.
@@ -91,11 +94,21 @@ Os módulos de `app/` se importam em ciclo (a tela chama o fluxo e o fluxo chama
 
 Para ligar a checagem de tipos num arquivo, ponha `// @ts-check` na primeira linha, descreva os parâmetros com JSDoc (veja `src/game/random.js`) e rode `npm run typecheck`.
 
+## Idiomas
+
+O app abre no idioma do celular (português se o celular estiver em português, inglês para qualquer outro) e a pessoa troca em **Idioma · Language**, na tela inicial e nos menus. A escolha fica guardada no celular (`migue:idioma`) e o app recarrega no idioma novo; a sala ou a partida salva continua de onde estava.
+
+- **Textos das telas:** a chave é a própria frase em português, `t('Criar sala')`. Com nome ou número no meio, use marcador: `t('Rodada {n}', { n })`. Plural e concordância viram duas frases: `t(n === 1 ? '{n} voto' : '{n} votos', { n })`. O inglês fica em `src/i18n/en.js`; frase sem tradução aparece em português.
+- **Frase nova ou mudada:** acrescente o inglês em `en.js`. `node tools/i18n-keys.mjs --faltando` lista as que faltam, e `tests/i18n.mjs` falha se faltar alguma, se sobrar alguma ou se um marcador, HTML ou espaço não bater.
+- **Palavras do jogo:** `src/game/content/<idioma>/words.js` e `pairs.js`, com os mesmos ids de tema e nível. `poolFor`, `pairsFor` e `labelFor` recebem o idioma por último; sem ele, português.
+- **Idioma da sala:** numa sala com QR code as palavras são sorteadas no celular de quem criou, no idioma dele, e cada pessoa vê os botões no próprio idioma. O estado da sala leva `lang`, para o juiz convidado sugerir palavras no idioma certo. O placar leva `key` e `n` de cada prêmio, e cada celular escreve o prêmio no seu idioma.
+- **Textos montados na abertura** (como os rótulos do cronômetro) ficam certos porque trocar o idioma recarrega o app.
+
 ## Próximos passos de boas práticas
 
 Em ordem de prioridade:
 
-1. **Idiomas (i18n).** Criar `src/i18n/` com `t('chave')`, tirar os textos de `src/app/views/` e de `game/rules.js`, e separar palavras e pares por idioma (`content/pt/`, `content/en/`), deixando em `game/words.js` e `game/pairs.js` só a lógica. O idioma da sala é o do anfitrião, e a dica do impostor viaja como id do tema, não como texto.
+1. **Idiomas, o que falta.** Telas e palavras já têm inglês (veja "Idiomas" acima). Faltam a loja (`fastlane/` em inglês), a política de privacidade e a prévia do link (`index.html`) em inglês, e a revisão das listas por alguém fluente.
 2. **Protocolo da sala num lugar só.** Um `services/protocol.js` com cada tipo de mensagem (`card`, `hello`, voto, palpite), como montar e como validar, e um número de versão. Na Play cada pessoa pode estar numa versão diferente do app.
 3. **Tipos aos poucos.** Ligar `// @ts-check` primeiro nas regras puras (`game/rules.js`, `game/local.js`, `game/words.js`, `game/pairs.js`) e descrever `Round`, `Settings` e `Card` com `@typedef`.
 4. **Telas sem estado global.** Fazer as `view*()` receberem os dados por parâmetro em vez de ler `S`, para testar telas no Node.

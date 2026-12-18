@@ -30,7 +30,7 @@ try {
     executablePath: process.env.CHROME_PATH || browser.process()?.spawnfile,
     headless: true,
     args: [
-      '--no-sandbox', '--disable-dev-shm-usage', '--no-proxy-server',
+      '--no-sandbox', '--disable-dev-shm-usage', '--no-proxy-server', '--lang=pt-BR', '--accept-lang=pt-BR',
       '--host-resolver-rules=MAP migue.test 127.0.0.1',
       `--unsafely-treat-insecure-origin-as-secure=${SITE}`,
     ],

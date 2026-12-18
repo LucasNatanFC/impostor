@@ -1,0 +1,292 @@
+// Pares de palavras parecidas em inglês, pro modo "palavra parecida". RASCUNHO para revisão:
+// escrito para quem fala inglês, não traduzido da lista em português.
+// Easy: similar, but the clues give it away (car and bus).
+// Impossible: almost the same thing (nostalgia and homesickness).
+
+export const PAIRS = {
+  comida: {
+    facil: [
+      ['Pizza', 'Hamburger'], ['Ice cream', 'Popsicle'], ['Coffee', 'Tea'], ['Hot dog', 'Corn dog'],
+      ['Pancakes', 'Waffles'], ['Banana', 'Apple'], ['Orange juice', 'Lemonade'], ['Bread', 'Toast'],
+      ['French fries', 'Potato chips'], ['Chocolate cake', 'Carrot cake'], ['Milk', 'Yogurt'],
+      ['Watermelon', 'Melon'], ['Cookie', 'Cracker'], ['Popcorn', 'Peanuts'],
+    ],
+    medio: [
+      ['Burrito', 'Taco'], ['Lasagna', 'Spaghetti'], ['Bagel', 'Donut'], ['Brownie', 'Fudge'],
+      ['Cheesecake', 'Apple pie'], ['Milkshake', 'Smoothie'], ['Nachos', 'Tortilla chips'], ['Muffin', 'Cupcake'],
+      ['Croissant', 'Danish'], ['Mashed potatoes', 'Baked potato'], ['Ramen', 'Pho'], ['Dumplings', 'Spring rolls'],
+      ['Hummus', 'Guacamole'], ['Coleslaw', 'Potato salad'], ['Grilled cheese', 'Quesadilla'],
+    ],
+    dificil: [
+      ['Tiramisu', 'Trifle'], ['Ceviche', 'Sashimi'], ['Paella', 'Risotto'], ['Carpaccio', 'Roast beef'],
+      ['Gumbo', 'Jambalaya'], ['Pad thai', 'Lo mein'], ['Falafel', 'Meatball'], ['Baklava', 'Strudel'],
+      ['Gnocchi', 'Ravioli'], ['Brisket', 'Pulled pork'], ['Scone', 'Biscuit'], ['Creme brulee', 'Custard'],
+      ['Fondue', 'Raclette'], ['Poutine', 'Chili fries'], ['Key lime pie', 'Lemon tart'],
+    ],
+    impossivel: [
+      ['Umami', 'Savory'], ['Al dente', 'Medium rare'], ['Fermentation', 'Aging'], ['Caramelization', 'Browning'],
+      ['Gluten', 'Lactose'], ['Escargot', 'Oysters'], ['Foie gras', 'Pâté'], ['Truffle', 'Mushroom'],
+      ['Kombucha', 'Kefir'], ['Kimchi', 'Sauerkraut'], ['Tahini', 'Peanut butter'], ['Marinade', 'Seasoning'],
+      ['Brunch', 'Lunch'], ['Leftovers', 'Takeout'], ['Comfort food', 'Junk food'],
+    ],
+  },
+  lugares: {
+    facil: [
+      ['Beach', 'Swimming pool'], ['School', 'College'], ['Hospital', 'Clinic'], ['Movie theater', 'Theater'],
+      ['Supermarket', 'Corner store'], ['Park', 'Garden'], ['Restaurant', 'Cafeteria'], ['Library', 'Bookstore'],
+      ['Airport', 'Train station'], ['Zoo', 'Farm'], ['Bakery', 'Coffee shop'], ['Church', 'Temple'],
+      ['Gym', 'Sports center'], ['Hotel', 'Motel'],
+    ],
+    medio: [
+      ['Amusement park', 'Water park'], ['Aquarium', 'Zoo'], ['Bowling alley', 'Arcade'], ['Gas station', 'Car wash'],
+      ['Campsite', 'Cabin'], ['Stadium', 'Arena'], ['Fire station', 'Police station'], ['Barbershop', 'Hair salon'],
+      ['Diner', 'Food truck'], ['Lighthouse', 'Watchtower'], ['Castle', 'Palace'], ['Island', 'Peninsula'],
+      ['Desert', 'Savanna'], ['Jungle', 'Forest'], ['Waterfall', 'River'], ['Volcano', 'Mountain'], ['Cave', 'Tunnel'],
+    ],
+    dificil: [
+      ['Observatory', 'Planetarium'], ['Greenhouse', 'Nursery'], ['Monastery', 'Convent'], ['Embassy', 'Consulate'],
+      ['Prison', 'Jail'], ['Cemetery', 'Morgue'], ['Junkyard', 'Landfill'], ['Pawn shop', 'Thrift store'],
+      ['Flea market', 'Garage sale'], ['Wax museum', 'Art gallery'], ['Escape room', 'Haunted house'],
+      ['Recording studio', 'Radio station'], ['Bunker', 'Basement'], ['Attic', 'Loft'], ['Treehouse', 'Tree fort'],
+      ['Igloo', 'Snow fort'], ['Ghost town', 'Ruins'],
+    ],
+    impossivel: [
+      ['Atlantis', 'El Dorado'], ['Limbo', 'Purgatory'], ['Middle of nowhere', 'Back of beyond'],
+      ['Comfort zone', 'Safe space'], ['Waiting room', 'Lobby'], ['Underworld', 'Hell'], ['Utopia', 'Paradise'],
+      ['Parallel universe', 'Alternate reality'], ['Black hole', 'Wormhole'], ['Dream world', 'Fantasy land'],
+      ['Lost and found', 'Storage room'], ['Blind spot', 'Dead angle'], ['Dead end', 'Cul-de-sac'],
+      ['Crossroads', 'Roundabout'], ['Rabbit hole', 'Labyrinth'],
+    ],
+  },
+  animais: {
+    facil: [
+      ['Dog', 'Wolf'], ['Cat', 'Tiger'], ['Horse', 'Donkey'], ['Cow', 'Ox'], ['Chicken', 'Duck'],
+      ['Lion', 'Leopard'], ['Monkey', 'Gorilla'], ['Rabbit', 'Hamster'], ['Mouse', 'Rat'], ['Frog', 'Toad'],
+      ['Turtle', 'Tortoise'], ['Butterfly', 'Moth'], ['Bee', 'Wasp'], ['Shark', 'Dolphin'], ['Sheep', 'Goat'],
+      ['Owl', 'Eagle'],
+    ],
+    medio: [
+      ['Kangaroo', 'Wallaby'], ['Koala', 'Panda'], ['Crocodile', 'Alligator'], ['Hippo', 'Rhino'],
+      ['Cheetah', 'Jaguar'], ['Fox', 'Coyote'], ['Squirrel', 'Chipmunk'], ['Raccoon', 'Skunk'],
+      ['Hedgehog', 'Porcupine'], ['Parrot', 'Macaw'], ['Flamingo', 'Heron'], ['Octopus', 'Squid'],
+      ['Jellyfish', 'Starfish'], ['Crab', 'Lobster'], ['Seal', 'Sea lion'], ['Camel', 'Llama'],
+    ],
+    dificil: [
+      ['Platypus', 'Beaver'], ['Sloth', 'Koala'], ['Armadillo', 'Pangolin'], ['Chameleon', 'Iguana'],
+      ['Narwhal', 'Walrus'], ['Manatee', 'Dugong'], ['Stingray', 'Manta ray'], ['Seahorse', 'Pipefish'],
+      ['Toucan', 'Hornbill'], ['Pelican', 'Albatross'], ['Vulture', 'Condor'], ['Hummingbird', 'Sunbird'],
+      ['Otter', 'Mink'], ['Meerkat', 'Prairie dog'], ['Hyena', 'Jackal'], ['Alpaca', 'Llama'],
+      ['Bison', 'Buffalo'], ['Wombat', 'Badger'],
+    ],
+    impossivel: [
+      ['Axolotl', 'Salamander'], ['Tardigrade', 'Microbe'], ['Okapi', 'Giraffe'], ['Quokka', 'Wallaby'],
+      ['Capybara', 'Guinea pig'], ['Dodo', 'Ostrich'], ['Mammoth', 'Mastodon'], ['Velociraptor', 'T-rex'],
+      ['Kraken', 'Giant squid'], ['Unicorn', 'Pegasus'], ['Phoenix', 'Firebird'], ['Yeti', 'Bigfoot'],
+      ['Mermaid', 'Siren'], ['Werewolf', 'Vampire'], ['Griffin', 'Hippogriff'], ['Dragon', 'Wyvern'],
+    ],
+  },
+  objetos: {
+    facil: [
+      ['Phone', 'Tablet'], ['Chair', 'Stool'], ['Bed', 'Sofa'], ['Lamp', 'Flashlight'], ['Clock', 'Watch'],
+      ['Umbrella', 'Raincoat'], ['Toothbrush', 'Hairbrush'], ['Pillow', 'Cushion'], ['Backpack', 'Suitcase'],
+      ['Pencil', 'Pen'], ['Book', 'Notebook'], ['Glasses', 'Sunglasses'], ['Shoe', 'Sneaker'], ['Hat', 'Cap'],
+      ['Cup', 'Mug'], ['Spoon', 'Ladle'],
+    ],
+    medio: [
+      ['Microwave', 'Oven'], ['Blender', 'Mixer'], ['Toaster', 'Waffle iron'], ['Vacuum cleaner', 'Broom'],
+      ['Hair dryer', 'Fan'], ['Headphones', 'Earbuds'], ['Ladder', 'Stepstool'], ['Hammer', 'Mallet'],
+      ['Screwdriver', 'Wrench'], ['Stapler', 'Hole punch'], ['Thermometer', 'Barometer'], ['Compass', 'Map'],
+      ['Binoculars', 'Telescope'], ['Tent', 'Sleeping bag'], ['Alarm clock', 'Timer'], ['Teddy bear', 'Doll'],
+      ['Kite', 'Balloon'], ['Paperclip', 'Safety pin'], ['Hourglass', 'Stopwatch'],
+    ],
+    dificil: [
+      ['Metronome', 'Pendulum'], ['Typewriter', 'Keyboard'], ['Gramophone', 'Record player'], ['Sundial', 'Hourglass'],
+      ['Abacus', 'Calculator'], ['Stethoscope', 'Blood pressure cuff'], ['Periscope', 'Telescope'],
+      ['Kaleidoscope', 'Prism'], ['Lava lamp', 'Night light'], ['Walkie-talkie', 'Radio'],
+      ['Cassette tape', 'CD'], ['Floppy disk', 'USB stick'], ['Pager', 'Flip phone'], ['Whisk', 'Fork'],
+      ['Rolling pin', 'Cutting board'], ['Snorkel', 'Diving mask'], ['Quill', 'Fountain pen'], ['Pocket watch', 'Wristwatch'],
+    ],
+    impossivel: [
+      ['Time machine', 'Time capsule'], ['Invisibility cloak', 'Camouflage'], ['Magic lamp', 'Wishing well'],
+      ['Crystal ball', 'Tarot cards'], ['Holy Grail', 'Chalice'], ['Pandora\'s box', 'Can of worms'],
+      ['Trojan horse', 'Decoy'], ['Black box', 'Flight recorder'], ['Lucky charm', 'Amulet'],
+      ['Voodoo doll', 'Puppet'], ['Ouija board', 'Seance'], ['Message in a bottle', 'Letter'],
+      ['Fortune cookie', 'Horoscope'], ['Self-help book', 'Diary'], ['Participation trophy', 'Medal'],
+      ['Placebo pill', 'Vitamin'], ['Rosetta Stone', 'Dictionary'],
+    ],
+  },
+  profissoes: {
+    facil: [
+      ['Doctor', 'Nurse'], ['Teacher', 'Principal'], ['Police officer', 'Security guard'], ['Firefighter', 'Paramedic'],
+      ['Chef', 'Cook'], ['Farmer', 'Gardener'], ['Dentist', 'Orthodontist'], ['Pilot', 'Flight attendant'],
+      ['Singer', 'Rapper'], ['Actor', 'Comedian'], ['Painter', 'Sculptor'], ['Waiter', 'Host'],
+      ['Mechanic', 'Engineer'], ['Vet', 'Zookeeper'], ['Baker', 'Pastry chef'],
+    ],
+    medio: [
+      ['Lawyer', 'Judge'], ['Architect', 'Interior designer'], ['Journalist', 'Writer'], ['Photographer', 'Filmmaker'],
+      ['Plumber', 'Electrician'], ['Carpenter', 'Builder'], ['Librarian', 'Archivist'], ['Pharmacist', 'Chemist'],
+      ['Accountant', 'Banker'], ['Detective', 'Spy'], ['Magician', 'Illusionist'], ['DJ', 'Radio host'],
+      ['Personal trainer', 'Coach'], ['Tour guide', 'Travel agent'], ['Tailor', 'Fashion designer'],
+      ['Barista', 'Waiter'], ['Psychologist', 'Psychiatrist'], ['Referee', 'Umpire'],
+    ],
+    dificil: [
+      ['Archaeologist', 'Paleontologist'], ['Astronomer', 'Astrologer'], ['Geologist', 'Seismologist'],
+      ['Meteorologist', 'Climate scientist'], ['Translator', 'Interpreter'], ['Locksmith', 'Blacksmith'],
+      ['Beekeeper', 'Farmer'], ['Stuntman', 'Body double'], ['Ventriloquist', 'Puppeteer'], ['Auctioneer', 'Salesman'],
+      ['Notary', 'Clerk'], ['Diplomat', 'Ambassador'], ['Undertaker', 'Coroner'], ['Lumberjack', 'Forest ranger'],
+      ['Perfumer', 'Chemist'], ['Animator', 'Illustrator'], ['Anesthesiologist', 'Surgeon'],
+      ['Air traffic controller', 'Dispatcher'],
+    ],
+    impossivel: [
+      ['Ghost writer', 'Speechwriter'], ['Ethical hacker', 'Hacker'], ['Life coach', 'Therapist'],
+      ['Fortune teller', 'Psychic'], ['Food stylist', 'Food photographer'], ['Mystery shopper', 'Inspector'],
+      ['Body double', 'Stand-in'], ['Foley artist', 'Sound engineer'], ['Ice sculptor', 'Sculptor'],
+      ['Hand model', 'Model'], ['Bounty hunter', 'Private investigator'], ['Royal food taster', 'Food critic'],
+      ['Town crier', 'Announcer'], ['Hermit', 'Monk'], ['Professional mourner', 'Funeral singer'],
+      ['Feng shui consultant', 'Interior designer'], ['Crossword constructor', 'Puzzle maker'],
+      ['Chief happiness officer', 'HR manager'],
+    ],
+  },
+  lazer: {
+    facil: [
+      ['Soccer', 'Football'], ['Basketball', 'Volleyball'], ['Tennis', 'Badminton'], ['Swimming', 'Diving'],
+      ['Running', 'Walking'], ['Cycling', 'Skateboarding'], ['Baseball', 'Softball'], ['Golf', 'Mini golf'],
+      ['Dancing', 'Singing'], ['Video games', 'Board games'], ['Chess', 'Checkers'], ['Hide and seek', 'Tag'],
+      ['Fishing', 'Camping'], ['Karaoke', 'Concert'], ['Reading', 'Writing'], ['Bowling', 'Darts'],
+    ],
+    medio: [
+      ['Surfing', 'Bodyboarding'], ['Skiing', 'Snowboarding'], ['Ice skating', 'Roller skating'], ['Boxing', 'Wrestling'],
+      ['Karate', 'Judo'], ['Yoga', 'Pilates'], ['Hiking', 'Trekking'], ['Rock climbing', 'Bouldering'],
+      ['Table tennis', 'Tennis'], ['Hockey', 'Lacrosse'], ['Rugby', 'American football'], ['Gymnastics', 'Acrobatics'],
+      ['Marathon', 'Half marathon'], ['Archery', 'Darts'], ['Pool', 'Snooker'], ['Crossword', 'Sudoku'],
+      ['Charades', 'Pictionary'], ['Kayaking', 'Canoeing'], ['Frisbee', 'Boomerang'],
+    ],
+    dificil: [
+      ['Fencing', 'Sword fighting'], ['Curling', 'Bocce'], ['Polo', 'Water polo'], ['Cricket', 'Baseball'],
+      ['Squash', 'Racquetball'], ['Triathlon', 'Ironman'], ['Bobsled', 'Luge'], ['Pole vault', 'High jump'],
+      ['Javelin', 'Discus'], ['Parkour', 'Free running'], ['Bungee jumping', 'Skydiving'], ['Paragliding', 'Hang gliding'],
+      ['Kitesurfing', 'Windsurfing'], ['Origami', 'Paper crafts'], ['Knitting', 'Crochet'], ['Pottery', 'Sculpture'],
+      ['Backgammon', 'Mahjong'], ['Bridge', 'Poker'],
+    ],
+    impossivel: [
+      ['Chess boxing', 'Chess'], ['Quidditch', 'Dodgeball'], ['Underwater hockey', 'Water polo'],
+      ['Extreme ironing', 'Housework'], ['Cheese rolling', 'Egg race'], ['Toe wrestling', 'Arm wrestling'],
+      ['Competitive eating', 'Eating contest'], ['Speedrunning', 'Gaming'], ['Hat trick', 'Double'],
+      ['Home run', 'Touchdown'], ['Checkmate', 'Stalemate'], ['Hole in one', 'Birdie'], ['Overtime', 'Penalty shootout'],
+      ['Underdog', 'Dark horse'], ['Beginner\'s luck', 'Fluke'], ['Sore loser', 'Bad sport'], ['Photo finish', 'Tie'],
+    ],
+  },
+  festa: {
+    facil: [
+      ['Birthday', 'Anniversary'], ['Wedding', 'Engagement'], ['Christmas', 'Thanksgiving'], ['Halloween', 'Costume party'],
+      ['New Year\'s Eve', 'Fourth of July'], ['Easter', 'Passover'], ['Concert', 'Festival'], ['Balloon', 'Streamer'],
+      ['Birthday cake', 'Cupcakes'], ['Fireworks', 'Sparklers'], ['Present', 'Card'], ['Candles', 'Lanterns'],
+      ['Sleepover', 'Slumber party'], ['Graduation', 'Prom'], ['Barbecue', 'Picnic'],
+    ],
+    medio: [
+      ['Baby shower', 'Gender reveal'], ['Bachelor party', 'Bachelorette party'], ['Bridal shower', 'Engagement party'],
+      ['Homecoming', 'Prom'], ['Surprise party', 'Welcome party'], ['Toast', 'Speech'], ['Confetti', 'Glitter'],
+      ['Parade', 'March'], ['Carnival', 'Fair'], ['Masquerade', 'Costume party'], ['Housewarming', 'Open house'],
+      ['Block party', 'Street fair'], ['Potluck', 'Buffet'], ['Talent show', 'Karaoke night'], ['Honeymoon', 'Vacation'],
+    ],
+    dificil: [
+      ['Best man', 'Groomsman'], ['Maid of honor', 'Bridesmaid'], ['Flower girl', 'Ring bearer'],
+      ['Party favor', 'Goodie bag'], ['Guest list', 'RSVP'], ['Dress code', 'Black tie'], ['Gatecrasher', 'Plus one'],
+      ['Rave', 'Silent disco'], ['Conga line', 'Line dance'], ['Musical chairs', 'Hot potato'],
+      ['Secret Santa', 'White elephant'], ['Ugly sweater', 'Christmas jumper'], ['Mistletoe', 'Holly'],
+      ['Egg hunt', 'Scavenger hunt'], ['Jack-o\'-lantern', 'Scarecrow'], ['Bonfire', 'Campfire'],
+      ['Roast', 'Toast speech'],
+    ],
+    impossivel: [
+      ['Golden anniversary', 'Silver anniversary'], ['Day of the Dead', 'Halloween'], ['Hanukkah', 'Christmas'],
+      ['Diwali', 'Holi'], ['Lunar New Year', 'New Year\'s Day'], ['Mardi Gras', 'Carnival'],
+      ['Groundhog Day', 'April Fools\' Day'], ['Afterparty', 'After-hours'], ['Fashionably late', 'No-show'],
+      ['Irish goodbye', 'French exit'], ['Third wheel', 'Plus one'], ['Wallflower', 'Introvert'],
+      ['Life of the party', 'Center of attention'], ['Party pooper', 'Buzzkill'], ['Small talk', 'Chit-chat'],
+    ],
+  },
+  festa18: {
+    facil: [
+      ['Beer', 'Cider'], ['Wine', 'Champagne'], ['Vodka', 'Gin'], ['Whiskey', 'Bourbon'], ['Tequila', 'Mezcal'],
+      ['Happy hour', 'Last call'], ['Bar', 'Pub'], ['Hangover', 'Headache'], ['Open bar', 'Bar tab'],
+      ['Bartender', 'Barback'], ['Cocktail', 'Mocktail'], ['Shot', 'Chaser'], ['Beer pong', 'Flip cup'],
+    ],
+    medio: [
+      ['Mojito', 'Caipirinha'], ['Margarita', 'Daiquiri'], ['Sangria', 'Punch'], ['Mulled wine', 'Hot toddy'],
+      ['Eggnog', 'Irish coffee'], ['Sake', 'Soju'], ['Prosecco', 'Cava'], ['Brewery', 'Distillery'],
+      ['Wine cellar', 'Wine bar'], ['Pregame', 'Afterparty drinks'], ['Keg', 'Barrel'], ['Pub crawl', 'Bar hopping'],
+      ['Nightcap', 'Last round'], ['Beer garden', 'Rooftop bar'],
+    ],
+    dificil: [
+      ['Negroni', 'Americano'], ['Moscow mule', 'Dark and stormy'], ['Aperol spritz', 'Bellini'],
+      ['Cuba libre', 'Rum and coke'], ['Piña colada', 'Mai tai'], ['Old fashioned', 'Manhattan'],
+      ['Martini', 'Cosmopolitan'], ['Bloody Mary', 'Michelada'], ['Craft beer', 'Lager'], ['IPA', 'Stout'],
+      ['Sommelier', 'Bartender'], ['Corkscrew', 'Bottle opener'], ['Decanter', 'Carafe'], ['Dive bar', 'Speakeasy'],
+    ],
+    impossivel: [
+      ['Terroir', 'Vintage'], ['Malt', 'Hops'], ['Tannins', 'Acidity'], ['Brut', 'Dry'], ['Vermouth', 'Sherry'],
+      ['Bitters', 'Tonic'], ['Grappa', 'Brandy'], ['Absinthe', 'Ouzo'], ['Port wine', 'Madeira'],
+      ['Oktoberfest', 'Beer festival'], ['Prohibition', 'Dry law'], ['Single malt', 'Blended whisky'],
+      ['Hair of the dog', 'Hangover cure'], ['Beer goggles', 'Liquid courage'],
+    ],
+  },
+  transporte: {
+    facil: [
+      ['Car', 'Taxi'], ['Bus', 'Coach'], ['Bike', 'Motorcycle'], ['Train', 'Subway'], ['Airplane', 'Helicopter'],
+      ['Boat', 'Ship'], ['Truck', 'Van'], ['Ambulance', 'Fire truck'], ['Police car', 'Taxi cab'],
+      ['School bus', 'City bus'], ['Skateboard', 'Scooter'], ['Tractor', 'Bulldozer'], ['Rocket', 'Spaceship'],
+      ['Roller skates', 'Ice skates'], ['Canoe', 'Kayak'],
+    ],
+    medio: [
+      ['Limousine', 'Sedan'], ['Jeep', 'SUV'], ['Convertible', 'Sports car'], ['Pickup truck', 'Van'],
+      ['Tram', 'Streetcar'], ['Cable car', 'Ski lift'], ['Ferry', 'Cruise ship'], ['Sailboat', 'Yacht'],
+      ['Jet ski', 'Speedboat'], ['Hot air balloon', 'Blimp'], ['Submarine', 'Diving bell'], ['Tow truck', 'Garbage truck'],
+      ['Camper van', 'Trailer'], ['Golf cart', 'Go-kart'], ['Unicycle', 'Tandem bike'], ['Monorail', 'Train'],
+      ['Escalator', 'Elevator'], ['Sled', 'Toboggan'],
+    ],
+    dificil: [
+      ['Hovercraft', 'Airboat'], ['Zeppelin', 'Hot air balloon'], ['Glider', 'Hang glider'], ['Seaplane', 'Float plane'],
+      ['Forklift', 'Crane'], ['Steamroller', 'Bulldozer'], ['Snowmobile', 'Snowcat'], ['Gondola', 'Rowboat'],
+      ['Catamaran', 'Trimaran'], ['Tugboat', 'Barge'], ['Icebreaker', 'Tanker'], ['Bullet train', 'Express train'],
+      ['Segway', 'Hoverboard'], ['Penny-farthing', 'Tricycle'], ['Horse-drawn carriage', 'Stagecoach'],
+      ['Dog sled', 'Reindeer sleigh'], ['Space shuttle', 'Rocket'],
+    ],
+    impossivel: [
+      ['Teleporter', 'Portal'], ['Flying carpet', 'Magic broomstick'], ['Hyperloop', 'Maglev'], ['Jetpack', 'Rocket boots'],
+      ['Self-driving car', 'Robot taxi'], ['Flying car', 'Drone'], ['Warp drive', 'Hyperdrive'],
+      ['Space elevator', 'Space station'], ['Rush hour', 'Traffic jam'], ['Road rage', 'Honking'],
+      ['Jet lag', 'Time difference'], ['Layover', 'Connection'], ['Carpool', 'Ride share'],
+      ['Backseat driver', 'Navigator'], ['Batmobile', 'Sports car'],
+    ],
+  },
+  ideias: {
+    facil: [
+      ['Love', 'Crush'], ['Fear', 'Fright'], ['Joy', 'Happiness'], ['Sadness', 'Crying'], ['Anger', 'Hate'],
+      ['Sleepy', 'Tired'], ['Hunger', 'Thirst'], ['Cold', 'Heat'], ['Luck', 'Bad luck'], ['Dream', 'Nightmare'],
+      ['Friendship', 'Dating'], ['Pain', 'Itch'], ['Tickles', 'Goosebumps'], ['Laughter', 'Smile'],
+      ['Laziness', 'Boredom'], ['Kiss', 'Hug'], ['Hurry', 'Being late'],
+    ],
+    medio: [
+      ['Jealousy', 'Envy'], ['Embarrassment', 'Shyness'], ['Pride', 'Vanity'], ['Patience', 'Calm'],
+      ['Courage', 'Boldness'], ['Hope', 'Faith'], ['Nervous', 'Anxious'], ['Trust', 'Safety'],
+      ['Gratitude', 'Generosity'], ['Freedom', 'Independence'], ['Silence', 'Peace'], ['Lie', 'Secret'],
+      ['Promise', 'Oath'], ['Gossip', 'Rumor'], ['Regret', 'Guilt'], ['Stubbornness', 'Tantrum'],
+      ['Apology', 'Forgiveness'], ['Fame', 'Success'],
+    ],
+    dificil: [
+      ['Nostalgia', 'Homesickness'], ['Irony', 'Sarcasm'], ['Empathy', 'Compassion'], ['Grudge', 'Resentment'],
+      ['Suspicion', 'Doubt'], ['Ambition', 'Greed'], ['Humility', 'Modesty'], ['Tolerance', 'Respect'],
+      ['Justice', 'Revenge'], ['Destiny', 'Chance'], ['Intuition', 'Hunch'], ['Inspiration', 'Creativity'],
+      ['Memory', 'Recollection'], ['Imagination', 'Fantasy'], ['Routine', 'Habit'], ['Tradition', 'Custom'],
+      ['Ego', 'Self-esteem'], ['Wisdom', 'Intelligence'],
+    ],
+    impossivel: [
+      ['Déjà vu', 'Coincidence'], ['Procrastination', 'Laziness'], ['Butterfly effect', 'Domino effect'],
+      ['Paradox', 'Contradiction'], ['Free will', 'Destiny'], ['Serendipity', 'Luck'], ['Entropy', 'Chaos'],
+      ['Placebo', 'Superstition'], ['Impostor syndrome', 'Insecurity'], ['Secondhand embarrassment', 'Cringe'],
+      ['Midlife crisis', 'Quarter-life crisis'], ['Bureaucracy', 'Red tape'], ['Karma', 'Payback'],
+      ['Epiphany', 'Insight'], ['Utopia', 'Dystopia'], ['Dilemma', 'Choice'], ['Infinity', 'Eternity'],
+      ['Telepathy', 'Intuition'], ['FOMO', 'Envy'], ['Schadenfreude', 'Gloating'],
+    ],
+  },
+};

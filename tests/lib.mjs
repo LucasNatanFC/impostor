@@ -42,7 +42,8 @@ export async function setup() {
   const browser = await puppeteer.launch({
     executablePath: CHROME,
     headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+    // Celular em português: o app escolhe o idioma pelo do aparelho, e os testes conferem as frases em português.
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--lang=pt-BR', '--accept-lang=pt-BR'],
   });
 
   const phones = [];

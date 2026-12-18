@@ -11,6 +11,10 @@ import { S, adultOk, allowedCats, cid, guestAds, money, rt, setConn, shared, tra
 import { finishChoosing, redrawJudge, ruleGuess, saveHost, schedulePublish, takeGuess } from './host.js';
 import { render, renderBanner, toast } from './render.js';
 import { keepAwake } from './events.js';
+import { getLang, langOf, t } from '../i18n/index.js';
+
+// Idioma das palavras da sala: o do anfitrião (sala de versão antiga, sem lang: português).
+const roomLang = () => (S.mode === 'host' ? getLang() : langOf(S.view?.lang ?? 'pt'));
 
 function parseInvite() {
   if (!location.hash) return null;
@@ -132,7 +136,7 @@ const myTargets = (r) => (S.me?.vote?.n === r.n
 // Devolve null quando não muda nada (ex.: já circulou o máximo).
 function toggleVote(cur, target, limit) {
   if (limit <= 1) return cur[0] === target ? null : [target];
-  if (cur.includes(target)) return cur.filter((t) => t !== target);
+  if (cur.includes(target)) return cur.filter((x) => x !== target);
   return cur.length < limit ? [...cur, target] : null;
 }
 
@@ -180,10 +184,10 @@ async function sendWord() {
 }
 
 // Mensagem cifrada só pro anfitrião (palpite, decisão do juiz).
-async function sendSecret(t, payload) {
+async function sendSecret(kind, payload) {
   if (!rt.hostKey || !rt.net) return;
   const box = await seal(rt.hostKey, payload);
-  rt.net.send('inbox', await seal(rt.roomKey, { t, id: S.me.id, box }));
+  rt.net.send('inbox', await seal(rt.roomKey, { t: kind, id: S.me.id, box }));
 }
 
 async function sendGuess() {
@@ -259,7 +263,7 @@ async function passJudge() {
   const r = S.view?.round;
   if (r?.phase !== 'choosing' || r.judge !== S.me.id || !rt.net) return;
   rt.net.send('inbox', await seal(rt.roomKey, { t: 'pass', id: S.me.id, n: r.n, draw: r.draw }));
-  toast('Pedido enviado. Já vão sortear outro juiz.');
+  toast(t('Pedido enviado. Já vão sortear outro juiz.'));
 }
 
 // Convidado (juiz) recebe sugestões do tema escolhido, sempre sem palavras de bebida.
@@ -274,7 +278,7 @@ function suggestWord() {
   let cat;
   if (imp) {
     // Palavra parecida: sugere um par inteiro.
-    const pool = pairsFor(src?.cat || ALL.id, src?.level, suggestCats(src));
+    const pool = pairsFor(src?.cat || ALL.id, src?.level, suggestCats(src), roomLang());
     const pick = pool[randInt(pool.length)];
     const flip = randInt(2);
     word = pick.pair[flip];
@@ -282,7 +286,7 @@ function suggestWord() {
     imp.classList.remove('is-empty');
     cat = pick.cat;
   } else {
-    const pool = poolFor(src?.cat || ALL.id, src?.level, suggestCats(src));
+    const pool = poolFor(src?.cat || ALL.id, src?.level, suggestCats(src), roomLang());
     const pick = pool[randInt(pool.length)];
     word = pick.word;
     cat = pick.cat;
@@ -291,7 +295,7 @@ function suggestWord() {
     input.value = word;
     input.classList.remove('is-empty');
   }
-  if (theme) theme.value = labelFor(cat);
+  if (theme) theme.value = labelFor(cat, roomLang());
 }
 
 // Convidado que entrou pelo app: vê o intersticial no mesmo intervalo do anfitrião (brk no estado),
@@ -324,8 +328,8 @@ function appInvite(from) {
     track('guest_invite_view', { from });
   }
   return `<div class="app-invite" data-app-invite>
-      <p class="muted">Curtiu? No app do Migué você cria a sua sala e chama a galera.</p>
-      <a class="btn btn-paper" href="${esc(PLAY_URL)}" target="_blank" rel="noopener" data-invite="${esc(from)}">Baixar o Migué</a>
+      <p class="muted">${t('Curtiu? No app do Migué você cria a sua sala e chama a galera.')}</p>
+      <a class="btn btn-paper" href="${esc(PLAY_URL)}" target="_blank" rel="noopener" data-invite="${esc(from)}">${t('Baixar o Migué')}</a>
     </div>`;
 }
 

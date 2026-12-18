@@ -12,8 +12,10 @@ import { render } from './app/render.js';
 import { showMenu } from './app/menus.js';
 import { keepAwake } from './app/events.js';
 import { ageAnswered, askAge, checkPlayAge } from './app/age.js';
+import { syncDocument, t } from './i18n/index.js';
 
 async function boot() {
+  syncDocument();
   await askAge();
   checkPlayAge().catch(() => {});
   syncFirebase();
@@ -24,7 +26,7 @@ async function boot() {
     if (hash) history.replaceState(null, '', location.pathname + hash);
   }
   if (!(window.isSecureContext || isNative()) || !crypto?.subtle) {
-    app.innerHTML = viewMessage('Abra pelo link seguro', 'O jogo precisa de uma conexão https para funcionar.');
+    app.innerHTML = viewMessage('Abra pelo link seguro', t('O jogo precisa de uma conexão https para funcionar.'));
     return;
   }
   const invite = parseInvite();

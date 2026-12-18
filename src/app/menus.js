@@ -7,21 +7,24 @@ import { playerLeave } from './player.js';
 import { localExit, saveLocal } from './local-game.js';
 import { POINTS_HELP, awardsList, scoreSlip } from './views/room.js';
 import { render } from './render.js';
-import { sheet, showComplete, showRules } from './sheets.js';
+import { sheet, showComplete, showLanguage, showRules } from './sheets.js';
+import { t } from '../i18n/index.js';
 
 async function showLocalMenu() {
   const busy = L.busy(S.local);
   const ret = await sheet(`
-    <h2 class="sheet-title">Num celular só</h2>
+    <h2 class="sheet-title">${t('Num celular só')}</h2>
     <div class="stack">
-      <button class="btn btn-paper" type="button" data-ret="score">Placar e prêmios</button>
-      <button class="btn btn-paper" type="button" data-ret="rules">Como jogar</button>
-      ${busy ? '' : '<button class="btn btn-paper" type="button" data-ret="setup">Mudar roda e opções</button>'}
-      <button class="btn btn-paper" type="button" data-ret="home">Voltar ao início</button>
-      <button class="btn btn-danger" type="button" data-ret="end">Encerrar o jogo</button>
-      <button class="link link--paper" type="button" data-ret="close">Fechar</button>
+      <button class="btn btn-paper" type="button" data-ret="score">${t('Placar e prêmios')}</button>
+      <button class="btn btn-paper" type="button" data-ret="rules">${t('Como jogar')}</button>
+      <button class="btn btn-paper" type="button" data-ret="lang" lang="pt-BR">Idioma · <span lang="en">Language</span></button>
+      ${busy ? '' : `<button class="btn btn-paper" type="button" data-ret="setup">${t('Mudar roda e opções')}</button>`}
+      <button class="btn btn-paper" type="button" data-ret="home">${t('Voltar ao início')}</button>
+      <button class="btn btn-danger" type="button" data-ret="end">${t('Encerrar o jogo')}</button>
+      <button class="link link--paper" type="button" data-ret="close">${t('Fechar')}</button>
     </div>`);
   if (ret === 'rules') showRules();
+  else if (ret === 'lang') showLanguage();
   else if (ret === 'score') showScore();
   else if (ret === 'setup') {
     S.localView = 'setup';
@@ -29,11 +32,11 @@ async function showLocalMenu() {
   } else if (ret === 'home') localExit(false);
   else if (ret === 'end') {
     const ok = await sheet(`
-      <h2 class="sheet-title">Encerrar o jogo?</h2>
-      <p>A roda, a rodada e o placar são apagados deste celular.</p>
+      <h2 class="sheet-title">${t('Encerrar o jogo?')}</h2>
+      <p>${t('A roda, a rodada e o placar são apagados deste celular.')}</p>
       <div class="stack">
-        <button class="btn btn-danger" type="button" data-ret="yes">Encerrar o jogo</button>
-        <button class="link link--paper" type="button" data-ret="no">Continuar jogando</button>
+        <button class="btn btn-danger" type="button" data-ret="yes">${t('Encerrar o jogo')}</button>
+        <button class="link link--paper" type="button" data-ret="no">${t('Continuar jogando')}</button>
       </div>`);
     if (ok === 'yes') localExit(true);
   }
@@ -42,39 +45,41 @@ async function showLocalMenu() {
 async function showMenu() {
   if (S.mode === 'local') return showLocalMenu();
   const isHost = S.mode === 'host';
-  const title = isHost ? 'Sua sala' : `Sala de ${esc(S.view?.host?.name || '')}`;
+  const title = isHost ? t('Sua sala') : t('Sala de {nome}', { nome: esc(S.view?.host?.name || '') });
   const ret = await sheet(`
     <h2 class="sheet-title">${title}</h2>
     <div class="stack">
-      <button class="btn btn-paper" type="button" data-ret="score">Placar e prêmios</button>
-      <button class="btn btn-paper" type="button" data-ret="rules">Como jogar</button>
-      ${money.canBuy() && !money.isPremium() ? '<button class="btn btn-paper" type="button" data-ret="complete">Migué Completo</button>' : ''}
+      <button class="btn btn-paper" type="button" data-ret="score">${t('Placar e prêmios')}</button>
+      <button class="btn btn-paper" type="button" data-ret="rules">${t('Como jogar')}</button>
+      <button class="btn btn-paper" type="button" data-ret="lang" lang="pt-BR">Idioma · <span lang="en">Language</span></button>
+      ${money.canBuy() && !money.isPremium() ? `<button class="btn btn-paper" type="button" data-ret="complete">${t('Migué Completo')}</button>` : ''}
       ${isHost
-        ? `<button class="btn btn-paper" type="button" data-ret="share">Mandar convite por link</button>
-           <button class="btn btn-danger" type="button" data-ret="end">Encerrar sala</button>`
-        : '<button class="btn btn-danger" type="button" data-ret="leave">Sair da sala</button>'}
-      <button class="link link--paper" type="button" data-ret="close">Fechar</button>
+        ? `<button class="btn btn-paper" type="button" data-ret="share">${t('Mandar convite por link')}</button>
+           <button class="btn btn-danger" type="button" data-ret="end">${t('Encerrar sala')}</button>`
+        : `<button class="btn btn-danger" type="button" data-ret="leave">${t('Sair da sala')}</button>`}
+      <button class="link link--paper" type="button" data-ret="close">${t('Fechar')}</button>
     </div>`);
   if (ret === 'rules') showRules();
+  else if (ret === 'lang') showLanguage();
   else if (ret === 'score') showScore();
   else if (ret === 'complete') showComplete();
   else if (ret === 'share') shareInvite();
   else if (ret === 'end') {
     const ok = await sheet(`
-      <h2 class="sheet-title">Encerrar a sala?</h2>
-      <p>Todo mundo sai e o QR code para de funcionar.</p>
+      <h2 class="sheet-title">${t('Encerrar a sala?')}</h2>
+      <p>${t('Todo mundo sai e o QR code para de funcionar.')}</p>
       <div class="stack">
-        <button class="btn btn-danger" type="button" data-ret="yes">Encerrar sala</button>
-        <button class="link link--paper" type="button" data-ret="no">Continuar jogando</button>
+        <button class="btn btn-danger" type="button" data-ret="yes">${t('Encerrar sala')}</button>
+        <button class="link link--paper" type="button" data-ret="no">${t('Continuar jogando')}</button>
       </div>`);
     if (ok === 'yes') endRoom();
   } else if (ret === 'leave') {
     const ok = await sheet(`
-      <h2 class="sheet-title">Sair da sala?</h2>
-      <p>Você sai da roda. Pra voltar, é só escanear o QR code de novo.</p>
+      <h2 class="sheet-title">${t('Sair da sala?')}</h2>
+      <p>${t('Você sai da roda. Pra voltar, é só escanear o QR code de novo.')}</p>
       <div class="stack">
-        <button class="btn btn-danger" type="button" data-ret="yes">Sair da sala</button>
-        <button class="link link--paper" type="button" data-ret="no">Continuar jogando</button>
+        <button class="btn btn-danger" type="button" data-ret="yes">${t('Sair da sala')}</button>
+        <button class="link link--paper" type="button" data-ret="no">${t('Continuar jogando')}</button>
       </div>`);
     if (ok === 'yes') playerLeave();
   }
@@ -86,24 +91,24 @@ async function showScore() {
   const score = local ? L.scoreTable(S.local) : isHost ? scoreFor(S.host) : S.view?.score;
   const myId = local ? null : isHost ? S.host.id : S.me?.id;
   const ret = await sheet(`
-    <h2 class="sheet-title">Placar</h2>
+    <h2 class="sheet-title">${t('Placar')}</h2>
     ${score
       ? `${scoreSlip(score, myId, { plain: true })}
-         ${score.awards.length ? `<h3 class="sheet-sub">Prêmios da noite</h3>${awardsList(score)}` : ''}`
-      : '<p>O placar começa quando a primeira rodada for revelada.</p>'}
-    <h3 class="sheet-sub">Como ganha ponto</h3>
+         ${score.awards.length ? `<h3 class="sheet-sub">${t('Prêmios da noite')}</h3>${awardsList(score)}` : ''}`
+      : `<p>${t('O placar começa quando a primeira rodada for revelada.')}</p>`}
+    <h3 class="sheet-sub">${t('Como ganha ponto')}</h3>
     ${POINTS_HELP}
     <div class="stack">
-      ${isHost && score ? '<button class="btn btn-danger" type="button" data-ret="reset">Zerar placar</button>' : ''}
-      <button class="btn btn-primary" type="button" data-ret="ok">Fechar</button>
+      ${isHost && score ? `<button class="btn btn-danger" type="button" data-ret="reset">${t('Zerar placar')}</button>` : ''}
+      <button class="btn btn-primary" type="button" data-ret="ok">${t('Fechar')}</button>
     </div>`);
   if (ret === 'reset') {
     const ok = await sheet(`
-      <h2 class="sheet-title">Zerar o placar?</h2>
-      <p>Os pontos e os prêmios voltam pra zero. A sala e a roda continuam.</p>
+      <h2 class="sheet-title">${t('Zerar o placar?')}</h2>
+      <p>${t('Os pontos e os prêmios voltam pra zero. A sala e a roda continuam.')}</p>
       <div class="stack">
-        <button class="btn btn-danger" type="button" data-ret="yes">Zerar placar</button>
-        <button class="link link--paper" type="button" data-ret="no">Cancelar</button>
+        <button class="btn btn-danger" type="button" data-ret="yes">${t('Zerar placar')}</button>
+        <button class="link link--paper" type="button" data-ret="no">${t('Cancelar')}</button>
       </div>`);
     if (ok === 'yes') {
       if (local) {
@@ -118,11 +123,11 @@ async function showScore() {
 async function confirmKick(id) {
   const name = esc(nameIn(S.host.players, id));
   const ok = await sheet(`
-    <h2 class="sheet-title">Tirar ${name} da roda?</h2>
-    <p>Essa pessoa para de receber palavras. Se quiser voltar, entra de novo pelo QR code.</p>
+    <h2 class="sheet-title">${t('Tirar {nome} da roda?', { nome: name })}</h2>
+    <p>${t('Essa pessoa para de receber palavras. Se quiser voltar, entra de novo pelo QR code.')}</p>
     <div class="stack">
-      <button class="btn btn-danger" type="button" data-ret="yes">Tirar da roda</button>
-      <button class="link link--paper" type="button" data-ret="no">Cancelar</button>
+      <button class="btn btn-danger" type="button" data-ret="yes">${t('Tirar da roda')}</button>
+      <button class="link link--paper" type="button" data-ret="no">${t('Cancelar')}</button>
     </div>`);
   if (ok === 'yes') removePlayer(id, true);
 }

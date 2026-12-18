@@ -1,5 +1,6 @@
 // Regras do jogo que não dependem da tela: contagem de votos, palpite do impostor,
 // resultado da rodada, pontos do placar e prêmios. Tudo aqui é testável no Node.
+import { t, joinList } from '../i18n/index.js';
 
 // Nome de jogador: espaços arrumados, no máximo 20 letras.
 export const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 20);
@@ -16,10 +17,8 @@ export const maxImpostors = (n) => (n >= 9 ? 3 : n >= 6 ? 2 : 1);
 
 export const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 
-export function joinNames(names) {
-  if (names.length < 2) return names.join('');
-  return `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`;
-}
+// "Ana, Bia e Caio" no idioma da tela.
+export const joinNames = (names) => joinList(names);
 
 // Pontos de cada coisa que dá ponto.
 export const POINTS = {
@@ -104,10 +103,10 @@ export function guessersFor(r) {
 
 // Resultado completo da rodada, com o palpite.
 export function outcome(r) {
-  const t = tally(r);
+  const tl = tally(r);
   const guessers = asList(r.guessers);
   const right = guessers.filter((id) => guessRight(r, id));
-  return { ...t, guessers, right, stolen: right.length > 0 };
+  return { ...tl, guessers, right, stolen: right.length > 0 };
 }
 
 // Frase grande + frase pequena do resultado, do ponto de vista de quem está olhando.
@@ -117,57 +116,57 @@ export function verdictText(r, o, myId, nameOf, phase = 'reveal') {
   const k = imps.length;
   const multi = k > 1;
   const imIt = imps.includes(myId);
-  const who = (ids) => joinNames(ids.map((id) => (id === myId ? 'você' : nameOf(id))));
+  const who = (ids) => joinNames(ids.map((id) => (id === myId ? t('você') : nameOf(id))));
   const pending = o.guessers.filter((id) => !r.guesses?.[id] && !r.guessed?.includes(id));
   const misses = o.guessers.filter((id) => !o.right.includes(id)).map((id) => {
     const g = r.guesses?.[id];
-    const name = id === myId ? 'Você' : nameOf(id);
-    return g ? `${name} chutou “${g.text}” e errou.` : `${name} não chutou.`;
+    const name = id === myId ? t('Você') : nameOf(id);
+    return g ? t('{nome} chutou “{palpite}” e errou.', { nome: name, palpite: g.text }) : t('{nome} não chutou.', { nome: name });
   }).join(' ');
 
   if (phase === 'guess') {
     const gotMe = o.guessers.includes(myId);
     const tryLine = gotMe
-      ? 'Ainda dá pra roubar a vitória: adivinhe a palavra.'
-      : `Agora ${who(o.guessers)} ${o.guessers.length > 1 ? 'tentam' : 'tenta'} adivinhar a palavra.`;
-    if (!o.verdict) return ['Hora do palpite', tryLine];
-    if (gotMe) return ['Pegaram você!', tryLine];
-    if (o.verdict === 'caught') return [multi ? 'A roda pegou os impostores!' : 'A roda acertou!', tryLine];
-    if (imIt) return [r.similar ? 'Você escapou!' : 'Seu migué colou!', tryLine];
-    return [`A roda pegou ${o.caught.length} de ${k} impostores.`, tryLine];
+      ? t('Ainda dá pra roubar a vitória: adivinhe a palavra.')
+      : t(o.guessers.length > 1 ? 'Agora {nomes} tentam adivinhar a palavra.' : 'Agora {nomes} tenta adivinhar a palavra.', { nomes: who(o.guessers) });
+    if (!o.verdict) return [t('Hora do palpite'), tryLine];
+    if (gotMe) return [t('Pegaram você!'), tryLine];
+    if (o.verdict === 'caught') return [t(multi ? 'A roda pegou os impostores!' : 'A roda acertou!'), tryLine];
+    if (imIt) return [t(r.similar ? 'Você escapou!' : 'Seu migué colou!'), tryLine];
+    return [t('A roda pegou {n} de {k} impostores.', { n: o.caught.length, k }), tryLine];
   }
 
   if (o.stolen) {
-    const verb = o.right.length > 1 ? 'acertaram a palavra e roubaram' : 'acertou a palavra e roubou';
-    if (o.right.includes(myId)) return ['Você acertou a palavra e roubou a vitória!', 'Ponto pro impostor.'];
-    if (imIt) return [`${who(o.right)} ${verb} a vitória!`, 'Vitória dos impostores.'];
-    return [`${who(o.right)} ${verb} a vitória!`, 'A roda pegou, mas não adiantou.'];
+    const stole = t(o.right.length > 1 ? '{nomes} acertaram a palavra e roubaram a vitória!' : '{nomes} acertou a palavra e roubou a vitória!', { nomes: who(o.right) });
+    if (o.right.includes(myId)) return [t('Você acertou a palavra e roubou a vitória!'), t('Ponto pro impostor.')];
+    if (imIt) return [stole, t('Vitória dos impostores.')];
+    return [stole, t('A roda pegou, mas não adiantou.')];
   }
 
   if (!o.verdict) {
     if (!o.guessers.length || pending.length === o.guessers.length) return null;
-    return [multi ? 'Os impostores erraram a palavra.' : 'O impostor errou a palavra.', misses];
+    return [t(multi ? 'Os impostores erraram a palavra.' : 'O impostor errou a palavra.'), misses];
   }
   const gotMe = o.caught.includes(myId);
   if (o.verdict === 'caught') {
-    if (gotMe) return ['Pegaram você!', misses];
-    return [multi ? 'A roda pegou os impostores!' : 'A roda acertou!', misses];
+    if (gotMe) return [t('Pegaram você!'), misses];
+    return [t(multi ? 'A roda pegou os impostores!' : 'A roda acertou!'), misses];
   }
   if (o.verdict === 'partial') {
     const got = o.caught.length;
     const free = k - got;
-    if (gotMe) return ['Pegaram você!', `${misses} ${free === 1 ? 'Mas um impostor escapou.' : `Mas ${free} impostores escaparam.`}`];
-    if (imIt) return [r.similar ? 'Você escapou!' : 'Seu migué colou!', got === 1 ? 'Pegaram um impostor, mas não você.' : `Pegaram ${got} impostores, mas não você.`];
-    return [`A roda pegou ${got} de ${k} impostores.`, `${misses} ${free === 1 ? 'Um escapou.' : `${free} escaparam.`}`];
+    if (gotMe) return [t('Pegaram você!'), `${misses} ${free === 1 ? t('Mas um impostor escapou.') : t('Mas {n} impostores escaparam.', { n: free })}`];
+    if (imIt) return [t(r.similar ? 'Você escapou!' : 'Seu migué colou!'), got === 1 ? t('Pegaram um impostor, mas não você.') : t('Pegaram {n} impostores, mas não você.', { n: got })];
+    return [t('A roda pegou {n} de {k} impostores.', { n: got, k }), `${misses} ${free === 1 ? t('Um escapou.') : t('{n} escaparam.', { n: free })}`];
   }
   if (o.verdict === 'missed') {
     // Na palavra parecida o impostor nem sabia que era: o migué dele não foi de propósito.
-    if (imIt) return [r.similar ? 'Você enganou a roda!' : 'Seu migué colou!', 'A roda votou em quem não era. Ponto pro impostor.'];
-    if (r.similar) return [multi ? 'Os impostores enganaram a roda!' : 'O impostor enganou a roda!', 'A roda votou em quem não era.'];
-    return [multi ? 'Os impostores deram o migué!' : 'O impostor deu o migué na roda!', 'A roda votou em quem não era.'];
+    if (imIt) return [t(r.similar ? 'Você enganou a roda!' : 'Seu migué colou!'), t('A roda votou em quem não era. Ponto pro impostor.')];
+    if (r.similar) return [t(multi ? 'Os impostores enganaram a roda!' : 'O impostor enganou a roda!'), t('A roda votou em quem não era.')];
+    return [t(multi ? 'Os impostores deram o migué!' : 'O impostor deu o migué na roda!'), t('A roda votou em quem não era.')];
   }
-  if (imIt) return ['Deu empate. Você escapou!', 'Ponto pro impostor.'];
-  return ['Deu empate na votação.', multi ? 'Os impostores escaparam.' : 'O impostor escapou.'];
+  if (imIt) return [t('Deu empate. Você escapou!'), t('Ponto pro impostor.')];
+  return [t('Deu empate na votação.'), t(multi ? 'Os impostores escaparam.' : 'O impostor escapou.')];
 }
 
 // ---------- placar ----------
@@ -188,7 +187,7 @@ export function scoreRound(r) {
   if (voted) {
     for (const [voter, v] of Object.entries(r.votes || {})) {
       if (imps.includes(voter)) continue;
-      const hits = asList(v).filter((t) => imps.includes(t)).length;
+      const hits = asList(v).filter((x) => imps.includes(x)).length;
       if (hits) add(voter, hits * POINTS.correct, 'detective', hits);
     }
     for (const id of imps) if (!o.accused.includes(id)) add(id, POINTS.escaped, 'escaped');
@@ -221,11 +220,19 @@ export function scoreboard(rounds) {
 }
 
 export const AWARDS = [
-  { key: 'detective', title: 'Detetive', desc: (n) => `acertou ${n} ${n === 1 ? 'impostor' : 'impostores'} no voto` },
-  { key: 'escaped', title: 'Mestre do disfarce', desc: (n) => `escapou ${n} ${n === 1 ? 'vez' : 'vezes'} sendo impostor` },
-  { key: 'stole', title: 'Ladrão de vitória', desc: (n) => `adivinhou a palavra ${n} ${n === 1 ? 'vez' : 'vezes'} depois de pego` },
-  { key: 'blamed', title: 'Bode expiatório', desc: (n) => `levou ${n} ${n === 1 ? 'voto' : 'votos'} sem ser impostor` },
+  { key: 'detective', title: () => t('Detetive'), desc: (n) => t(n === 1 ? 'acertou {n} impostor no voto' : 'acertou {n} impostores no voto', { n }) },
+  { key: 'escaped', title: () => t('Mestre do disfarce'), desc: (n) => t(n === 1 ? 'escapou {n} vez sendo impostor' : 'escapou {n} vezes sendo impostor', { n }) },
+  { key: 'stole', title: () => t('Ladrão de vitória'), desc: (n) => t(n === 1 ? 'adivinhou a palavra {n} vez depois de pego' : 'adivinhou a palavra {n} vezes depois de pego', { n }) },
+  { key: 'blamed', title: () => t('Bode expiatório'), desc: (n) => t(n === 1 ? 'levou {n} voto sem ser impostor' : 'levou {n} votos sem ser impostor', { n }) },
 ];
+
+// Título e frase de um prêmio no idioma de quem está olhando. O placar viaja do anfitrião
+// com key e n; o title/desc que vêm junto ficam para versões antigas do app.
+export function awardText(a) {
+  const def = AWARDS.find((x) => x.key === a.key);
+  if (!def || !Number.isInteger(a.n)) return { title: a.title, desc: a.desc };
+  return { title: def.title(), desc: def.desc(a.n) };
+}
 
 // Prêmios da noite: quem lidera cada estatística (empate leva junto).
 export function awards(stats) {
@@ -234,7 +241,7 @@ export function awards(stats) {
     const best = Math.max(0, ...Object.values(stats).map((s) => s[a.key] || 0));
     if (!best) continue;
     const ids = Object.keys(stats).filter((id) => (stats[id][a.key] || 0) === best);
-    out.push({ key: a.key, title: a.title, desc: a.desc(best), ids });
+    out.push({ key: a.key, n: best, title: a.title(), desc: a.desc(best), ids });
   }
   return out;
 }

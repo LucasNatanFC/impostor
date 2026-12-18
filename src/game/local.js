@@ -7,6 +7,7 @@ import { CATEGORIES, ALL, DEFAULT_LEVEL, poolFor, labelFor, levelOf } from './wo
 import { pairsFor, pairKey } from './pairs.js';
 import { guessMatches, guessersFor, scoreboard, awards, cleanName, cleanWord, maxImpostors } from './rules.js';
 import { randInt, randomId, shuffle } from './random.js';
+import { getLang } from '../i18n/index.js';
 
 export { maxImpostors };
 
@@ -100,7 +101,7 @@ export const busy = (G) => !!G.round && G.round.phase !== 'reveal';
 function drawWord(G, rand, allowed) {
   const s = G.settings;
   if (s.similar) {
-    const pool = pairsFor(s.cat, s.level, allowed);
+    const pool = pairsFor(s.cat, s.level, allowed, getLang());
     let fresh = pool.filter((x) => !G.usedPairs.includes(pairKey(x.pair)));
     if (!fresh.length) {
       const inPool = new Set(pool.map((x) => pairKey(x.pair)));
@@ -112,7 +113,7 @@ function drawWord(G, rand, allowed) {
     const flip = rand(2);
     return { word: pick.pair[flip], impWord: pick.pair[1 - flip], cat: pick.cat };
   }
-  const pool = poolFor(s.cat, s.level, allowed);
+  const pool = poolFor(s.cat, s.level, allowed, getLang());
   let fresh = pool.filter((w) => !G.used.includes(w.word));
   if (!fresh.length) {
     const inPool = new Set(pool.map((w) => w.word));
@@ -147,7 +148,7 @@ export function startRound(G, rand = randInt, allowed = null) {
     impWord,
     similar: !!impWord,
     cat,
-    hint: G.settings.hint && !impWord ? labelFor(cat) : null,
+    hint: G.settings.hint && !impWord ? labelFor(cat, getLang()) : null,
     first: participants[rand(participants.length)],
     vote: G.settings.vote,
     timer: G.settings.timer,
@@ -290,7 +291,7 @@ export function scoreTable(G) {
       id, name: nameOf(id), pts: total[id] || 0, delta: delta[id] || 0, c: G.players.find((p) => p.id === id)?.c ?? null,
     }))
     .sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name, 'pt-BR'));
-  const aw = awards(stats).map((a) => ({ title: a.title, desc: a.desc, names: a.ids.map(nameOf) }));
+  const aw = awards(stats).map((a) => ({ key: a.key, n: a.n, title: a.title, desc: a.desc, names: a.ids.map(nameOf) }));
   return { rounds: all.length, rows, awards: aw };
 }
 

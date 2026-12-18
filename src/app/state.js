@@ -10,6 +10,7 @@ import { SUPABASE, APP_VERSION } from '../services/config.js';
 import { AGE_KEY, store, testBroker } from './core.js';
 import { schedulePublish } from './host.js';
 import { render, renderBanner, toast } from './render.js';
+import { t } from '../i18n/index.js';
 
 // Eventos de uso e configuração remota. Nos testes com broker local fica desligado.
 const metrics = createMetrics({
@@ -42,7 +43,7 @@ const money = createMonetize({
   age: () => store.get(AGE_KEY),
   // A loja avisou sozinha que a compra mudou (Pix compensou, reembolso): atualiza a tela e a sala.
   onPremium: (on) => {
-    if (on) toast('Pronto! O Migué Completo está ativo neste celular.');
+    if (on) toast(t('Pronto! O Migué Completo está ativo neste celular.'));
     if (S.mode === 'host') schedulePublish();
     render();
   },

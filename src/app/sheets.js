@@ -9,6 +9,7 @@ import { saveHost, schedulePublish } from './host.js';
 import { saveLocal } from './local-game.js';
 import { render, syncAdBanner, toast } from './render.js';
 import { buyComplete, completeBlock, restoreComplete } from './premium.js';
+import { getLang, setLang, t } from '../i18n/index.js';
 
 // Só uma folha por vez: abrir outra fecha a anterior como "cancelada" (sem isso, um toque
 // na folha nova também respondia a antiga).
@@ -44,20 +45,20 @@ function sheet(html) {
   });
 }
 
-const RULES = `
-  <h2 class="sheet-title">Como jogar</h2>
+const rulesHtml = () => `
+  <h2 class="sheet-title">${t('Como jogar')}</h2>
   <ol class="rules">
-    <li>Quem cria a sala mostra o QR code. Cada pessoa aponta a câmera do celular e entra com o nome.</li>
-    <li>A cada rodada, todo mundo recebe a mesma palavra. Menos o impostor, que só fica sabendo que é o impostor. Ele dá o migué: finge que sabe a palavra pra não ser pego.</li>
-    <li>Começando por quem o app indicar e seguindo a roda, cada um fala uma palavra ligada à sua, sem entregar demais.</li>
-    <li>Depois de uma ou duas voltas, quem criou a sala abre a votação e cada um vota no celular em quem acha que é o impostor. Com 2 ou mais impostores, dá pra circular até esse número de nomes. Os votos ficam secretos até a revelação.</li>
-    <li>Os mais votados (um por impostor) são os acusados. Se o acusado for o impostor, a roda acertou. Empate é ponto pro impostor.</li>
-    <li>O impostor pego ainda pode roubar a vitória: ele chuta a palavra no celular antes de ela aparecer pra todo mundo.</li>
+    <li>${t('Quem cria a sala mostra o QR code. Cada pessoa aponta a câmera do celular e entra com o nome.')}</li>
+    <li>${t('A cada rodada, todo mundo recebe a mesma palavra. Menos o impostor, que só fica sabendo que é o impostor. Ele dá o migué: finge que sabe a palavra pra não ser pego.')}</li>
+    <li>${t('Começando por quem o app indicar e seguindo a roda, cada um fala uma palavra ligada à sua, sem entregar demais.')}</li>
+    <li>${t('Depois de uma ou duas voltas, quem criou a sala abre a votação e cada um vota no celular em quem acha que é o impostor. Com 2 ou mais impostores, dá pra circular até esse número de nomes. Os votos ficam secretos até a revelação.')}</li>
+    <li>${t('Os mais votados (um por impostor) são os acusados. Se o acusado for o impostor, a roda acertou. Empate é ponto pro impostor.')}</li>
+    <li>${t('O impostor pego ainda pode roubar a vitória: ele chuta a palavra no celular antes de ela aparecer pra todo mundo.')}</li>
   </ol>
-  <p><strong>Palavra parecida:</strong> com essa opção ligada, o impostor recebe uma palavra parecida com a da roda (ônibus em vez de carro) e não sabe que é o impostor.</p>
-  <p><strong>Placar:</strong> voto certo num impostor vale ${POINTS.correct}, impostor que escapa vale ${POINTS.escaped} e impostor pego que acerta a palavra vale ${POINTS.stole}.</p>
-  <p><strong>Num celular só:</strong> sem internet e sem QR code. Escreva os nomes da roda e passe o celular: cada um segura o papel pra ver a própria carta. Na hora de votar, o celular passa de novo pra cada um votar escondido, ou todo mundo aponta junto pra quem acha que é o impostor.</p>
-  <p><strong>Com juiz:</strong> a cada rodada alguém é sorteado pra escrever a palavra e fica de fora. O juiz não recebe palavra e não vota, mas sabe quem é o impostor. Todo mundo é juiz uma vez antes de alguém repetir.</p>
+  <p><strong>${t('Palavra parecida:')}</strong> ${t('com essa opção ligada, o impostor recebe uma palavra parecida com a da roda (ônibus em vez de carro) e não sabe que é o impostor.')}</p>
+  <p><strong>${t('Placar:')}</strong> ${t('voto certo num impostor vale {a}, impostor que escapa vale {b} e impostor pego que acerta a palavra vale {c}.', { a: POINTS.correct, b: POINTS.escaped, c: POINTS.stole })}</p>
+  <p><strong>${t('Num celular só:')}</strong> ${t('sem internet e sem QR code. Escreva os nomes da roda e passe o celular: cada um segura o papel pra ver a própria carta. Na hora de votar, o celular passa de novo pra cada um votar escondido, ou todo mundo aponta junto pra quem acha que é o impostor.')}</p>
+  <p><strong>${t('Com juiz:')}</strong> ${t('a cada rodada alguém é sorteado pra escrever a palavra e fica de fora. O juiz não recebe palavra e não vota, mas sabe quem é o impostor. Todo mundo é juiz uma vez antes de alguém repetir.')}</p>
 `;
 
 // Política de privacidade: no site é a página ao lado; no app, a do site público (abre no navegador).
@@ -66,23 +67,23 @@ const privacyUrl = () => new URL('privacidade.html', siteBase().replace(/[?#].*$
 async function showRules() {
   const on = metrics.isOn();
   if (money.available() && !money.isPremium() && money.canBuy()) track('offer_view', { from: 'rules', promo: money.offer().promo });
-  const ret = await sheet(`${RULES}
-  <p><strong>Privacidade:</strong> o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras, e manda um relatório quando o app dá erro. <a class="tap-link" href="${esc(privacyUrl())}" target="_blank" rel="noopener">Política de privacidade</a></p>
-  <button class="link" type="button" data-ret="stats">${on ? 'Não enviar estatísticas de uso' : 'Voltar a enviar estatísticas de uso'}</button>
+  const ret = await sheet(`${rulesHtml()}
+  <p><strong>${t('Privacidade:')}</strong> ${t('o jogo não pede conta, e-mail nem localização. Pra melhorar o jogo, ele conta o uso sem saber quem é você (quantas rodadas, em qual modo), sem nomes e sem as palavras, e manda um relatório quando o app dá erro.')} <a class="tap-link" href="${esc(privacyUrl())}" target="_blank" rel="noopener">${t('Política de privacidade')}</a></p>
+  <button class="link" type="button" data-ret="stats">${on ? t('Não enviar estatísticas de uso') : t('Voltar a enviar estatísticas de uso')}</button>
   ${completeBlock()}
-  <button class="btn btn-primary" type="button" data-ret="ok">Entendi</button>`);
+  <button class="btn btn-primary" type="button" data-ret="ok">${t('Entendi')}</button>`);
   if (ret === 'stats') {
     metrics.setEnabled(!on);
     syncFirebase();
-    toast(on ? 'Pronto, o jogo não envia mais estatísticas de uso.' : 'Pronto, as estatísticas de uso voltaram.');
+    toast(on ? t('Pronto, o jogo não envia mais estatísticas de uso.') : t('Pronto, as estatísticas de uso voltaram.'));
   } else if (ret?.startsWith('buy')) buyComplete('rules', ret);
   else if (ret === 'restore') restoreComplete();
   else if (ret === 'adchoices') {
-    if (!(await money.adChoices())) toast('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.');
+    if (!(await money.adChoices())) toast(t('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.'));
   } else if (ret === 'age') changeAge();
 }
 
-const AGE_LABEL = { menos13: 'menos de 13 anos', '13a17': 'de 13 a 17 anos', '18mais': '18 anos ou mais' };
+const ageLabels = () => ({ menos13: t('menos de 13 anos'), '13a17': t('de 13 a 17 anos'), '18mais': t('18 anos ou mais') });
 
 // Configuração salva com o antigo tema Festa +18 vira Festa (a idade decide a cada rodada se a bebida entra).
 function dropAdultTheme() {
@@ -94,20 +95,20 @@ function dropAdultTheme() {
 async function changeAge() {
   const cur = store.get(AGE_KEY);
   const ret = await sheet(`
-    <h2 class="sheet-title">Faixa de idade</h2>
-    <p>Usada só pra ajustar anúncios e estatísticas à sua idade.${AGE_LABEL[cur] ? ` Agora: ${AGE_LABEL[cur]}.` : ''}</p>
+    <h2 class="sheet-title">${t('Faixa de idade')}</h2>
+    <p>${t('Usada só pra ajustar anúncios e estatísticas à sua idade.')}${ageLabels()[cur] ? ` ${t('Agora: {idade}.', { idade: ageLabels()[cur] })}` : ''}</p>
     <div class="stack">
-      ${Object.entries(AGE_LABEL).map(([id, label]) => `<button class="btn btn-paper" type="button" data-ret="${id}">${label[0].toUpperCase()}${label.slice(1)}</button>`).join('')}
-      <button class="link link--paper" type="button" data-ret="close">Fechar</button>
+      ${Object.entries(ageLabels()).map(([id, label]) => `<button class="btn btn-paper" type="button" data-ret="${id}">${label[0].toUpperCase()}${label.slice(1)}</button>`).join('')}
+      <button class="link link--paper" type="button" data-ret="close">${t('Fechar')}</button>
     </div>`);
-  if (AGE_LABEL[ret]) {
+  if (ageLabels()[ret]) {
     store.set(AGE_KEY, ret);
     if (ret === 'menos13') metrics.drop();
     syncFirebase();
     dropAdultTheme();
     toast(money.ageChanged()
-      ? 'Pronto, faixa de idade atualizada. Os anúncios voltam quando você abrir o jogo de novo.'
-      : 'Pronto, faixa de idade atualizada.');
+      ? t('Pronto, faixa de idade atualizada. Os anúncios voltam quando você abrir o jogo de novo.')
+      : t('Pronto, faixa de idade atualizada.'));
   }
 }
 
@@ -115,16 +116,38 @@ async function changeAge() {
 async function showComplete() {
   if (!money.isPremium() && money.canBuy()) track('offer_view', { from: 'menu', promo: money.offer().promo });
   const ret = await sheet(`
-    <h2 class="sheet-title">Migué Completo</h2>
+    <h2 class="sheet-title">${t('Migué Completo')}</h2>
     ${completeBlock()}
-    <button class="link link--paper" type="button" data-ret="close">Fechar</button>`);
+    <button class="link link--paper" type="button" data-ret="close">${t('Fechar')}</button>`);
   if (ret?.startsWith('buy')) buyComplete('menu', ret);
   else if (ret === 'restore') restoreComplete();
   else if (ret === 'adchoices') {
-    if (!(await money.adChoices())) toast('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.');
+    if (!(await money.adChoices())) toast(t('Não deu pra abrir as opções de anúncios agora. Tente de novo com internet.'));
   } else if (ret === 'age') changeAge();
 }
 
+// Idioma das telas. O app recarrega no idioma novo: textos montados na abertura também mudam,
+// e a sala ou a partida salva continua de onde estava.
+const LANG_BUTTON = '<button class="link" type="button" data-act="lang" lang="pt-BR">Idioma · <span lang="en">Language</span></button>';
+
+async function showLanguage() {
+  const cur = getLang();
+  const opt = (id, label, lang) => `<button class="btn ${cur === id ? 'btn-primary' : 'btn-paper'}" type="button" data-ret="${id}" lang="${lang}" aria-pressed="${cur === id}">${label}</button>`;
+  const ret = await sheet(`
+    <h2 class="sheet-title">Idioma · <span lang="en">Language</span></h2>
+    <p>${t('As palavras do jogo numa sala com QR code seguem o idioma de quem criou a sala.')}</p>
+    <div class="stack">
+      ${opt('pt', 'Português', 'pt-BR')}
+      ${opt('en', 'English', 'en')}
+      <button class="link link--paper" type="button" data-ret="close">${t('Fechar')}</button>
+    </div>`);
+  if ((ret === 'pt' || ret === 'en') && ret !== cur) {
+    track('language', { lang: ret });
+    setLang(ret);
+    location.reload();
+  }
+}
+
 export {
-  closeSheet, sheet, showComplete, showRules,
+  LANG_BUTTON, closeSheet, sheet, showComplete, showLanguage, showRules,
 };

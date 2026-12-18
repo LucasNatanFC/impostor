@@ -1,5 +1,6 @@
 // Telas do modo num celular só.
-import { ALL, LEVELS, levelOf, shownCatId } from '../../game/words.js';
+import { ALL, labelFor, levelsFor, levelOf, shownCatId } from '../../game/words.js';
+import { getLang } from '../../i18n/index.js';
 import { outcome, verdictText } from '../../game/rules.js';
 import * as L from '../../game/local.js';
 import { esc, nameIn, pcClass, pcOf, pcStyle } from '../core.js';
@@ -8,6 +9,7 @@ import { TIMER_LABEL, timerBlock } from '../timer.js';
 import { menuButton } from './home.js';
 import { chip, lockAttr, lockNote } from './limits.js';
 import { eFace, guessesBlock, impostorSlip, scoreSlip, secretSlip, tallySlip, verdictBlock } from './room.js';
+import { t } from '../../i18n/index.js';
 
 // Quem está na roda e quem já saiu (pra rodada antiga ainda mostrar o nome certo).
 function localPeople() {
@@ -17,9 +19,9 @@ function localPeople() {
 }
 
 function localRoster(G, editable) {
-  const items = G.players.map((p, i) => `<li${pcStyle(p.c)}><span class="dot" aria-hidden="true"></span><span class="nm">${i + 1}. ${esc(p.name)}</span>${editable ? `<button class="x" type="button" data-act="local-del" data-id="${esc(p.id)}" aria-label="Tirar ${esc(p.name)} da roda">tirar</button>` : ''}</li>`);
-  if (!items.length) return '<p class="muted">Ninguém na roda ainda.</p>';
-  return `<div class="paper"><ul class="slip slip--list" aria-label="Pessoas na roda" data-local-roster>${items.join('')}</ul></div>`;
+  const items = G.players.map((p, i) => `<li${pcStyle(p.c)}><span class="dot" aria-hidden="true"></span><span class="nm">${i + 1}. ${esc(p.name)}</span>${editable ? `<button class="x" type="button" data-act="local-del" data-id="${esc(p.id)}" aria-label="${t('Tirar {nome} da roda', { nome: esc(p.name) })}">${t('tirar')}</button>` : ''}</li>`);
+  if (!items.length) return `<p class="muted">${t('Ninguém na roda ainda.')}</p>`;
+  return `<div class="paper"><ul class="slip slip--list" aria-label="${t('Pessoas na roda')}" data-local-roster>${items.join('')}</ul></div>`;
 }
 
 function viewLocalSetup() {
@@ -33,81 +35,81 @@ function viewLocalSetup() {
   const level = levelOf(s.level);
   const score = L.scoreTable(G);
   const full = n >= L.LOCAL_MAX;
-  const impNote = maxImp === 1 ? 'Com 6 pessoas ou mais, dá pra ter 2.' : maxImp === 2 ? 'Com 9 pessoas ou mais, dá pra ter 3.' : '';
+  const impNote = maxImp === 1 ? t('Com 6 pessoas ou mais, dá pra ter 2.') : maxImp === 2 ? t('Com 9 pessoas ou mais, dá pra ter 3.') : '';
   const r = G.round;
   let actions;
   if (busy) {
-    actions = '<button class="btn btn-primary" type="button" data-act="local-game">Voltar pra rodada</button>';
+    actions = `<button class="btn btn-primary" type="button" data-act="local-game">${t('Voltar pra rodada')}</button>`;
   } else {
-    const label = missing ? (missing === 1 ? 'Falta 1 pessoa' : `Faltam ${missing} pessoas`) : r ? 'Próxima rodada' : 'Começar rodada';
+    const label = missing ? (missing === 1 ? t('Falta 1 pessoa') : t('Faltam {n} pessoas', { n: missing })) : r ? t('Próxima rodada') : t('Começar rodada');
     actions = `<button class="btn btn-primary" type="button" data-act="local-start" ${missing ? 'disabled' : ''}>${label}</button>
-      ${r ? `<button class="btn btn-ghost" type="button" data-act="local-game">Ver resultado da rodada ${r.n}</button>` : ''}`;
+      ${r ? `<button class="btn btn-ghost" type="button" data-act="local-game">${t('Ver resultado da rodada {n}', { n: r.n })}</button>` : ''}`;
   }
   return `
   <section class="screen screen--lobby" data-local>
-    <header class="top"><h1 class="title">Num celular só</h1>${menuButton()}</header>
-    <p class="muted">O celular passa de mão em mão. Escreva os nomes na ordem em que vocês estão sentados.</p>
+    <header class="top"><h1 class="title">${t('Num celular só')}</h1>${menuButton()}</header>
+    <p class="muted">${t('O celular passa de mão em mão. Escreva os nomes na ordem em que vocês estão sentados.')}</p>
     <section>
-      <h2 class="section-title">Na roda <span class="count">${n}</span></h2>
+      <h2 class="section-title">${t('Na roda')} <span class="count">${n}</span></h2>
       ${localRoster(G, !busy)}
-      ${busy ? '<p class="row-sub note">A rodada está no meio. A roda muda quando ela acabar.</p>'
-        : full ? `<p class="row-sub note">A roda já tem ${L.LOCAL_MAX} pessoas, o máximo.</p>`
+      ${busy ? `<p class="row-sub note">${t('A rodada está no meio. A roda muda quando ela acabar.')}</p>`
+        : full ? `<p class="row-sub note">${t('A roda já tem {n} pessoas, o máximo.', { n: L.LOCAL_MAX })}</p>`
           : `<form class="stack add-row" data-form="local-add" novalidate>
           <label class="field">
-            <span class="field-label">Nome</span>
-            <input id="local-nome" name="nome" maxlength="20" required autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Quem mais está na roda?">
+            <span class="field-label">${t('Nome')}</span>
+            <input id="local-nome" name="nome" maxlength="20" required autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="${t('Quem mais está na roda?')}">
           </label>
-          <button class="btn btn-ghost" type="submit">Pôr na roda</button>
+          <button class="btn btn-ghost" type="submit">${t('Pôr na roda')}</button>
         </form>`}
     </section>
     ${score ? `<section>
-      <h2 class="section-title">Placar <span class="count">${score.rounds} ${score.rounds === 1 ? 'rodada' : 'rodadas'}</span></h2>
+      <h2 class="section-title">${t('Placar')} <span class="count">${score.rounds} ${score.rounds === 1 ? t('rodada') : t('rodadas')}</span></h2>
       ${scoreSlip(score, null)}
     </section>` : ''}
-    <section class="settings" aria-label="Ajustes da rodada">
+    <section class="settings" aria-label="${t('Ajustes da rodada')}">
       <div>
-        <h2 class="section-title">Tema das palavras</h2>
-        <div class="chips" role="group" aria-label="Tema das palavras">
-          ${[ALL, ...shownCats()].map((c) => chip('cat', c.id, c.label, shownCatId(s.cat) === c.id, 'data-act="cat" data-cat')).join('')}
+        <h2 class="section-title">${t('Tema das palavras')}</h2>
+        <div class="chips" role="group" aria-label="${t('Tema das palavras')}">
+          ${[ALL, ...shownCats()].map((c) => chip('cat', c.id, labelFor(c.id, getLang()), shownCatId(s.cat) === c.id, 'data-act="cat" data-cat')).join('')}
         </div>
       </div>
       <div>
-        <h2 class="section-title">Dificuldade</h2>
-        <div class="chips" role="group" aria-label="Dificuldade das palavras">
-          ${LEVELS.map((l) => chip('level', l.id, l.label, level === l.id, 'data-act="level" data-level', 'chip--level')).join('')}
+        <h2 class="section-title">${t('Dificuldade')}</h2>
+        <div class="chips" role="group" aria-label="${t('Dificuldade das palavras')}">
+          ${levelsFor(getLang()).map((l) => chip('level', l.id, l.label, level === l.id, 'data-act="level" data-level', 'chip--level')).join('')}
         </div>
-        <p class="row-sub level-note">${LEVELS.find((l) => l.id === level).note}</p>
+        <p class="row-sub level-note">${levelsFor(getLang()).find((l) => l.id === level).note}</p>
       </div>
       <div class="row">
-        <div><span class="row-title">Impostores</span>${impNote ? `<span class="row-sub">${impNote}</span>` : ''}</div>
+        <div><span class="row-title">${t('Impostores')}</span>${impNote ? `<span class="row-sub">${impNote}</span>` : ''}</div>
         <div class="stepper">
-          <button type="button" data-act="imp" data-d="-1" aria-label="Menos impostores" ${imp <= 1 ? 'disabled' : ''}>−</button>
+          <button type="button" data-act="imp" data-d="-1" aria-label="${t('Menos impostores')}" ${imp <= 1 ? 'disabled' : ''}>−</button>
           <output aria-live="polite">${imp}</output>
-          <button type="button" data-act="imp" data-d="1" aria-label="Mais impostores" ${imp >= maxImp ? 'disabled' : ''}>+</button>
+          <button type="button" data-act="imp" data-d="1" aria-label="${t('Mais impostores')}" ${imp >= maxImp ? 'disabled' : ''}>+</button>
         </div>
       </div>
       <label class="row">
-        <span><span class="row-title">Impostor com palavra parecida${lockNote('mode', 'similar')}</span><span class="row-sub">Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.</span></span>
+        <span><span class="row-title">${t('Impostor com palavra parecida')}${lockNote('mode', 'similar')}</span><span class="row-sub">${t('Recebe uma palavra parecida (ônibus em vez de carro) e não sabe que é o impostor.')}</span></span>
         <input class="switch" type="checkbox" data-act="similar" ${lockAttr('mode', 'similar')} ${s.similar ? 'checked' : ''}>
       </label>
       ${s.similar ? '' : `<label class="row">
-        <span><span class="row-title">Dica pro impostor</span><span class="row-sub">Ele fica sabendo o tema da palavra.</span></span>
+        <span><span class="row-title">${t('Dica pro impostor')}</span><span class="row-sub">${t('Ele fica sabendo o tema da palavra.')}</span></span>
         <input class="switch" type="checkbox" data-act="hint" ${s.hint ? 'checked' : ''}>
       </label>`}
       <div>
-        <h2 class="section-title">Votação</h2>
-        <div class="chips" role="group" aria-label="Como votar">
-          <button class="chip" type="button" data-act="local-vote-mode" data-mode="phone" aria-pressed="${s.vote === 'phone'}">No celular, escondido</button>
-          <button class="chip" type="button" data-act="local-vote-mode" data-mode="point" aria-pressed="${s.vote === 'point'}">Apontar o dedo</button>
+        <h2 class="section-title">${t('Votação')}</h2>
+        <div class="chips" role="group" aria-label="${t('Como votar')}">
+          <button class="chip" type="button" data-act="local-vote-mode" data-mode="phone" aria-pressed="${s.vote === 'phone'}">${t('No celular, escondido')}</button>
+          <button class="chip" type="button" data-act="local-vote-mode" data-mode="point" aria-pressed="${s.vote === 'point'}">${t('Apontar o dedo')}</button>
         </div>
         <p class="row-sub level-note">${s.vote === 'point'
-          ? 'Todo mundo aponta junto pra quem acha que é o impostor, e alguém marca no celular.'
-          : 'O celular passa de novo e cada um vota sem ninguém ver.'}</p>
+          ? t('Todo mundo aponta junto pra quem acha que é o impostor, e alguém marca no celular.')
+          : t('O celular passa de novo e cada um vota sem ninguém ver.')}</p>
       </div>
       <div>
-        <h2 class="section-title">Cronômetro</h2>
-        <div class="chips" role="group" aria-label="Tempo da rodada">
-          ${L.TIMERS.map((t) => `<button class="chip" type="button" data-act="local-timer" data-t="${t}" aria-pressed="${s.timer === t}">${TIMER_LABEL[t]}</button>`).join('')}
+        <h2 class="section-title">${t('Cronômetro')}</h2>
+        <div class="chips" role="group" aria-label="${t('Tempo da rodada')}">
+          ${L.TIMERS.map((sec) => `<button class="chip" type="button" data-act="local-timer" data-t="${sec}" aria-pressed="${s.timer === sec}">${TIMER_LABEL[sec]}</button>`).join('')}
         </div>
       </div>
     </section>
@@ -117,18 +119,18 @@ function viewLocalSetup() {
 
 // "Passe o celular para Fulano": não mostra nada de ninguém até a pessoa confirmar.
 function localPass(r, who, what, done) {
-  const name = esc(S.local.names[who] ?? 'alguém');
+  const name = esc(S.local.names[who] ?? t('alguém'));
   return `
   <section class="screen screen--msg" data-pass="${esc(who)}">
-    <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
+    <header class="top"><h1 class="title">${t('Rodada {n}', { n: r.n })}</h1>${menuButton()}</header>
     <div class="paper tilt-l"><div class="slip slip--msg">
-      <span class="slip-small">Passe o celular para</span>
+      <span class="slip-small">${t('Passe o celular para')}</span>
       <span class="slip-big" data-fit data-pass-name>${name}</span>
       <span class="slip-small">${what}</span>
     </div></div>
     <p class="muted" data-progress>${done}</p>
     <div class="actions">
-      <button class="btn btn-primary" type="button" data-act="local-ready">Sou ${name}</button>
+      <button class="btn btn-primary" type="button" data-act="local-ready">${t('Sou {nome}', { nome: name })}</button>
     </div>
   </section>`;
 }
@@ -138,12 +140,12 @@ function viewLocalCard(r, who) {
   const last = r.at === r.participants.length - 1;
   return `
   <section class="screen screen--round" data-round="${r.n}" data-card-of="${esc(who)}">
-    <header class="top"><h1 class="title">${esc(name)}, sua carta</h1></header>
+    <header class="top"><h1 class="title">${t('{nome}, sua carta', { nome: esc(name) })}</h1></header>
     ${secretSlip(L.cardFor(r, who), r.n, localPeople())}
-    <p class="muted">Segure o papel pra ver e solte pra esconder. Depois, passe o celular.</p>
-    ${r.similar ? '<p class="muted">Alguém recebeu uma palavra parecida e não sabe que é o impostor. Pode ser você.</p>' : ''}
+    <p class="muted">${t('Segure o papel pra ver e solte pra esconder. Depois, passe o celular.')}</p>
+    ${r.similar ? `<p class="muted">${t('Alguém recebeu uma palavra parecida e não sabe que é o impostor. Pode ser você.')}</p>` : ''}
     <div class="actions">
-      <button class="btn btn-primary" type="button" data-act="local-seen">${last ? 'Já vi. Começar a rodada' : 'Já vi. Passar adiante'}</button>
+      <button class="btn btn-primary" type="button" data-act="local-seen">${last ? t('Já vi. Começar a rodada') : t('Já vi. Passar adiante')}</button>
     </div>
   </section>`;
 }
@@ -153,17 +155,17 @@ function viewLocalPlaying(r) {
   const nImp = r.impostors.length;
   return `
   <section class="screen screen--round" data-round="${r.n}">
-    <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
+    <header class="top"><h1 class="title">${t('Rodada {n}', { n: r.n })}</h1>${menuButton()}</header>
     <div class="stack-tight">
-      <p class="first" data-first>Quem começa: ${esc(G.names[r.first])}.</p>
-      <p class="muted">Cada um fala uma palavra ligada à sua, seguindo a roda. Depois de uma ou duas voltas, votem.</p>
-      ${nImp > 1 ? `<p class="muted">Nesta rodada são ${nImp} impostores.</p>` : ''}
-      ${r.similar ? '<p class="muted">Alguém recebeu uma palavra parecida e não sabe que é o impostor.</p>' : ''}
+      <p class="first" data-first>${t('Quem começa: {nome}.', { nome: esc(G.names[r.first]) })}</p>
+      <p class="muted">${t('Cada um fala uma palavra ligada à sua, seguindo a roda. Depois de uma ou duas voltas, votem.')}</p>
+      ${nImp > 1 ? `<p class="muted">${t('Nesta rodada são {n} impostores.', { n: nImp })}</p>` : ''}
+      ${r.similar ? `<p class="muted">${t('Alguém recebeu uma palavra parecida e não sabe que é o impostor.')}</p>` : ''}
     </div>
     ${timerBlock(r, 'local-timer-go')}
     <div class="actions">
-      <button class="btn btn-primary" type="button" data-act="local-vote">${r.vote === 'point' ? 'Hora de apontar' : 'Votar'}</button>
-      <button class="link" type="button" data-act="local-skip">Revelar sem votar</button>
+      <button class="btn btn-primary" type="button" data-act="local-vote">${r.vote === 'point' ? t('Hora de apontar') : t('Votar')}</button>
+      <button class="link" type="button" data-act="local-skip">${t('Revelar sem votar')}</button>
     </div>
   </section>`;
 }
@@ -191,28 +193,28 @@ function localBallot(r, voter, q, hint) {
 function viewLocalVote(r, who) {
   const name = esc(S.local.names[who]);
   const limit = L.voteLimit(r);
-  const q = limit > 1 ? `${name}, quem são os impostores?` : `${name}, quem é o impostor?`;
+  const q = t(limit > 1 ? '{nome}, quem são os impostores?' : '{nome}, quem é o impostor?', { nome: name });
   return `
   <section class="screen screen--vote" data-round="${r.n}" data-voter="${esc(who)}">
-    <header class="top"><h1 class="title">Votação da rodada ${r.n}</h1></header>
-    ${localBallot(r, who, q, limit > 1 ? `Circule até ${limit} nomes. Ninguém mais vê o seu voto.` : 'Ninguém mais vê o seu voto.')}
+    <header class="top"><h1 class="title">${t('Votação da rodada {n}', { n: r.n })}</h1></header>
+    ${localBallot(r, who, q, limit > 1 ? t('Circule até {n} nomes. Ninguém mais vê o seu voto.', { n: limit }) : t('Ninguém mais vê o seu voto.'))}
     <div class="actions">
-      <button class="btn btn-primary" type="button" data-act="local-confirm" ${S.localPick.length ? '' : 'disabled'}>Confirmar voto</button>
+      <button class="btn btn-primary" type="button" data-act="local-confirm" ${S.localPick.length ? '' : 'disabled'}>${t('Confirmar voto')}</button>
     </div>
   </section>`;
 }
 
 function viewLocalPoint(r) {
   const limit = L.voteLimit(r);
-  const q = limit > 1 ? `Em quem a roda apontou? (até ${limit})` : 'Em quem a roda apontou?';
+  const q = limit > 1 ? t('Em quem a roda apontou? (até {n})', { n: limit }) : t('Em quem a roda apontou?');
   return `
   <section class="screen screen--vote" data-round="${r.n}" data-pointing>
-    <header class="top"><h1 class="title">Rodada ${r.n}: apontem!</h1>${menuButton()}</header>
-    <p class="lead">Contem até três e apontem todos juntos pra quem acham que é ${limit > 1 ? 'impostor' : 'o impostor'}.</p>
-    ${localBallot(r, null, q, 'Marque quem levou mais dedos. Se ficou dividido, é empate.')}
+    <header class="top"><h1 class="title">${t('Rodada {n}: apontem!', { n: r.n })}</h1>${menuButton()}</header>
+    <p class="lead">${t(limit > 1 ? 'Contem até três e apontem todos juntos pra quem acham que é impostor.' : 'Contem até três e apontem todos juntos pra quem acham que é o impostor.')}</p>
+    ${localBallot(r, null, q, t('Marque quem levou mais dedos. Se ficou dividido, é empate.'))}
     <div class="actions">
-      <button class="btn btn-primary" type="button" data-act="local-confirm">${S.localPick.length ? 'Confirmar' : 'Deu empate'}</button>
-      <button class="link" type="button" data-act="local-skip">Revelar sem votar</button>
+      <button class="btn btn-primary" type="button" data-act="local-confirm">${S.localPick.length ? t('Confirmar') : t('Deu empate')}</button>
+      <button class="link" type="button" data-act="local-skip">${t('Revelar sem votar')}</button>
     </div>
   </section>`;
 }
@@ -232,13 +234,13 @@ function viewLocalGuessPass(r, who) {
   const name = esc(S.local.names[who]);
   return `
   <section class="screen screen--guess" data-round="${r.n}">
-    <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
+    <header class="top"><h1 class="title">${t('Rodada {n}', { n: r.n })}</h1>${menuButton()}</header>
     ${localVerdict(r, 'guess')}
     ${impostorSlip(r, localPeople(), null)}
-    <p class="lead">Passe o celular para ${name} chutar a palavra.</p>
+    <p class="lead">${t('Passe o celular para {nome} chutar a palavra.', { nome: name })}</p>
     <div class="actions">
-      <button class="btn btn-primary" type="button" data-act="local-ready">Sou ${name}</button>
-      <button class="btn btn-ghost" type="button" data-act="local-show-word">Mostrar a palavra agora</button>
+      <button class="btn btn-primary" type="button" data-act="local-ready">${t('Sou {nome}', { nome: name })}</button>
+      <button class="btn btn-ghost" type="button" data-act="local-show-word">${t('Mostrar a palavra agora')}</button>
     </div>
   </section>`;
 }
@@ -246,15 +248,15 @@ function viewLocalGuessPass(r, who) {
 function viewLocalGuess(r, who) {
   return `
   <section class="screen screen--guess" data-round="${r.n}" data-guesser="${esc(who)}">
-    <header class="top"><h1 class="title">${esc(S.local.names[who])}, seu palpite</h1></header>
+    <header class="top"><h1 class="title">${t('{nome}, seu palpite', { nome: esc(S.local.names[who]) })}</h1></header>
     <form class="stack" data-form="local-guess" novalidate>
       <label class="field">
-        <span class="field-label">${r.similar ? 'Qual era a palavra da roda?' : 'Qual era a palavra?'}</span>
+        <span class="field-label">${r.similar ? t('Qual era a palavra da roda?') : t('Qual era a palavra?')}</span>
         <input id="palpite" name="palpite" maxlength="30" required autocomplete="off" autocapitalize="sentences"
-          spellcheck="false" enterkeyhint="send" placeholder="Seu palpite">
+          spellcheck="false" enterkeyhint="send" placeholder="${t('Seu palpite')}">
       </label>
-      <p class="muted">${r.similar ? 'A sua palavra era parecida, mas não era a mesma. ' : ''}Você tem uma chance.</p>
-      <button class="btn btn-primary" type="submit">Chutar</button>
+      <p class="muted">${r.similar ? t('A sua palavra era parecida, mas não era a mesma. ') : ''}${t('Você tem uma chance.')}</p>
+      <button class="btn btn-primary" type="submit">${t('Chutar')}</button>
     </form>
   </section>`;
 }
@@ -267,23 +269,23 @@ function viewLocalReveal(r) {
   const score = L.scoreTable(G);
   return `
   <section class="screen screen--reveal" data-round="${r.n}">
-    <header class="top"><h1 class="title">Rodada ${r.n}</h1>${menuButton()}</header>
+    <header class="top"><h1 class="title">${t('Rodada {n}', { n: r.n })}</h1>${menuButton()}</header>
     ${localVerdict(r, 'reveal')}
     ${impostorSlip(r, players, null)}
     <div class="paper tilt-l drop drop--late"><div class="slip">
-      <span class="face-label">${r.similar ? 'A palavra da roda era' : 'A palavra era'}</span>
+      <span class="face-label">${r.similar ? t('A palavra da roda era') : t('A palavra era')}</span>
       <span class="word" data-word data-fit>${esc(r.word)}</span>
-      ${r.similar && r.impWord ? `<span class="slip-small imp-word">${multi ? 'os impostores tinham' : 'o impostor tinha'} <span data-imp-word>${esc(r.impWord)}</span></span>` : ''}
+      ${r.similar && r.impWord ? `<span class="slip-small imp-word">${multi ? t('os impostores tinham') : t('o impostor tinha')} <span data-imp-word>${esc(r.impWord)}</span></span>` : ''}
     </div></div>
     ${guessesBlock(r, o, players, null, true)}
     ${o.rows.length && !r.pointed ? tallySlip(r, o, players, null) : ''}
     ${score ? `<section>
-      <h2 class="section-title">Placar</h2>
+      <h2 class="section-title">${t('Placar')}</h2>
       ${scoreSlip(score, null, { delta: true })}
     </section>` : ''}
     <div class="actions">
-      <button class="btn btn-primary" type="button" data-act="local-start" ${L.canStart(G) ? '' : 'disabled'}>Próxima rodada</button>
-      <button class="btn btn-ghost" type="button" data-act="local-setup">Mudar roda e opções</button>
+      <button class="btn btn-primary" type="button" data-act="local-start" ${L.canStart(G) ? '' : 'disabled'}>${t('Próxima rodada')}</button>
+      <button class="btn btn-ghost" type="button" data-act="local-setup">${t('Mudar roda e opções')}</button>
     </div>
   </section>`;
 }
