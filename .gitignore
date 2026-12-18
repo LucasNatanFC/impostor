@@ -18,3 +18,18 @@ GoogleService-Info.plist
 # Site do convite montado por tools/build-site.mjs (Firebase Hosting)
 site-dist/
 .firebase/
+
+# Variações de .env, chaves e credenciais (nunca no repositório)
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore.properties
+service-account*.json
+*-service-account.json
+
+# Configuração local de editores e do Claude Code
+.claude/settings.local.json
+.idea/
+*.log
+npm-debug.log*
