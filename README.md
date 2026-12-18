@@ -101,6 +101,8 @@ npm run cap:ios       # o mesmo pro Xcode
 | --- | --- |
 | `index.html`, `styles.css` | página e visual (post-its numa mesa escura, cores da Tríade neon; sem modo claro) |
 | `docs/DESIGN.md` | cores, fontes e os motivos de cada escolha |
+| `docs/COMO-FUNCIONA.md` | como o jogo funciona por dentro, em linguagem simples e com desenhos de fluxo |
+| `docs/Migue-Documentacao-do-Projeto.pdf` | tudo num documento só, para ler ou compartilhar: visão geral, como funciona, a reorganização, boas práticas, sugestões e o plano do inglês |
 | `docs/ARQUITETURA.md` | como o código está organizado, as regras de dependência e os próximos passos de boas práticas |
 | `docs/REFATORACAO.md` | a reorganização de dezembro de 2026: antes e depois, como foi feita, ganhos esperados e boas práticas |
 | `src/main.js` | ponto de entrada: abre o jogo no modo certo (sala, convite, celular só) e liga o botão voltar do Android |

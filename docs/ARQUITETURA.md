@@ -2,6 +2,8 @@
 
 Como o código do Migué está organizado, as regras para mexer nele e o que ainda falta para seguir as boas práticas de um app de celular.
 
+Para uma explicação em linguagem simples, com desenhos de fluxo, veja [COMO-FUNCIONA.md](COMO-FUNCIONA.md).
+
 ## Visão geral
 
 O jogo é um site estático em JavaScript puro (módulos ES, sem framework e **sem build**). O mesmo código roda:
@@ -97,7 +99,7 @@ Em ordem de prioridade:
 2. **Protocolo da sala num lugar só.** Um `services/protocol.js` com cada tipo de mensagem (`card`, `hello`, voto, palpite), como montar e como validar, e um número de versão. Na Play cada pessoa pode estar numa versão diferente do app.
 3. **Tipos aos poucos.** Ligar `// @ts-check` primeiro nas regras puras (`game/rules.js`, `game/local.js`, `game/words.js`, `game/pairs.js`) e descrever `Round`, `Settings` e `Card` com `@typedef`.
 4. **Telas sem estado global.** Fazer as `view*()` receberem os dados por parâmetro em vez de ler `S`, para testar telas no Node.
-5. **Ações por mapa.** Trocar a sequência de `if (act === '...')` em `events.js` por um mapa `{ acao: funcao }` que cada módulo preenche.
+5. **Ações por mapa.** Trocar o `switch` de cerca de 40 ações em `app/events.js` por um mapa `{ acao: funcao }` que cada módulo preenche com as próprias ações.
 6. **Segurança do WebView.** Content-Security-Policy no `index.html` (só `self`, Supabase e os brokers), mantendo o `esc()` em todo texto vindo de jogador.
 7. **Acessibilidade.** Conferir com TalkBack e VoiceOver: rótulos dos botões de ícone, foco ao abrir folhas e anúncios do resultado com `aria-live`.
 8. **Desempenho em celular fraco.** Medir com o Chrome DevTools em modo Android lento; `render()` troca o HTML inteiro, então vale atualizar só o que mudou nas telas que redesenham a cada segundo (cronômetro).
