@@ -29,7 +29,7 @@ service-account*.json
 *-service-account.json
 
 # Configuração local de editores e do Claude Code
-.claude/settings.local.json
+.claude/
 .idea/
 *.log
 npm-debug.log*

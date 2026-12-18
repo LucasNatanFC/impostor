@@ -17,7 +17,7 @@ export const GROUPS = {
   // Regras, conteúdo, build e serviços com falsos locais. Sem Chrome; segundos.
   unit: ['versao', 'i18n', 'contrast', 'words', 'rules', 'local', 'native', 'site-build', 'metrics', 'monetize', 'firebase', 'transport', 'transport-supabase'],
   // O jogo inteiro no Chrome, com um anfitrião e vários jogadores.
-  e2e: ['e2e', 'sala-queda', 'juiz', 'parecida', 'site'],
+  e2e: ['e2e', 'sala-queda', 'juiz', 'parecida', 'injecao', 'site'],
 };
 const LIMIT = { unit: 120, e2e: 420 };
 
