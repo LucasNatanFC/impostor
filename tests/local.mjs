@@ -6,8 +6,8 @@ import {
   newGame, addPlayer, removePlayer, movePlayer, setSetting, canStart, busy, startRound, cardFor, holder,
   cardSeen, startTimer, timeLeft, openVoting, castVote, point, skipVoting, takeGuess, showWord, rule,
   scoreTable, resetScore, maxImpFor, LOCAL_MAX,
-} from '../local.js';
-import { outcome, tally } from '../rules.js';
+} from '../src/game/local.js';
+import { outcome, tally } from '../src/game/rules.js';
 
 let fails = 0;
 const check = (cond, msg) => {
@@ -26,7 +26,6 @@ const seeded = (seed = 7) => {
     return x % max;
   };
 };
-const idOf = (G, name) => G.players.find((p) => p.name === name).id;
 const passAll = (r) => {
   while (r.phase === 'pass') cardSeen(r);
 };
@@ -184,10 +183,10 @@ console.log('\nFunciona sem internet');
     if (seen.has(file)) return;
     seen.add(file);
     const src = readFileSync(join(root, file), 'utf8');
-    for (const m of src.matchAll(/^\s*(?:import|export)[^'"]*from\s+['"]\.\/([^'"]+)['"]/gm)) walk(m[1]);
+    for (const m of src.matchAll(/^\s*(?:import|export)[^'"]*from\s+['"](\.\.?\/[^'"]+)['"]/gm)) walk(join(dirname(file), m[1]));
   };
-  walk('local.js');
-  const bad = [...seen].filter((f) => /net\.js|transport|vendor\/|config\.js/.test(f));
+  walk('src/game/local.js');
+  const bad = [...seen].filter((f) => /services\/|vendor\/|app\//.test(f));
   check(!bad.length, `local.js só usa ${[...seen].sort().join(', ')}`);
 }
 

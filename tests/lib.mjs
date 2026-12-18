@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import puppeteer from 'puppeteer-core';
-import mqtt from 'mqtt';
+import mqtt from './mqtt-node.mjs';
 import { startServers } from './serve.mjs';
 
 export const SHOTS = new URL('./screens/', import.meta.url).pathname;

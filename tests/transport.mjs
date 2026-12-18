@@ -6,18 +6,19 @@ import { startServers } from './serve.mjs';
 import { register } from 'node:module';
 
 // O app carrega o MQTT feito para o navegador (vendor/mqtt.esm.js). Aqui, sem navegador,
-// troca só esse arquivo pelo pacote mqtt do Node (a mesma biblioteca, versão para servidor).
+// troca só esse arquivo pelo pacote mqtt do Node (a mesma biblioteca, versão para servidor),
+// pelo WebSocket nativo do Node (tests/mqtt-node.mjs).
 register(
   'data:text/javascript,' +
     encodeURIComponent(`
       export async function resolve(spec, ctx, next) {
-        if (spec.endsWith('/vendor/mqtt.esm.js')) return next('mqtt', ctx);
+        if (spec.endsWith('/vendor/mqtt.esm.js')) return next(${JSON.stringify(new URL('./mqtt-node.mjs', import.meta.url).href)}, ctx);
         return next(spec, ctx);
       }`),
   import.meta.url,
 );
-const { openRoom, serverUrl, isKnownServer } = await import('../transport.js');
-const { BROKERS, randomId } = await import('../net.js');
+const { openRoom, serverUrl, isKnownServer } = await import('../src/services/transport.js');
+const { BROKERS, randomId } = await import('../src/services/net.js');
 
 let fails = 0;
 const check = (cond, msg) => {

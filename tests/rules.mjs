@@ -1,10 +1,10 @@
 // Testes das regras puras: contagem de votos, palpite, resultado, placar, prêmios e pares.
 import {
   tally, guessMatches, outcome, verdictText, scoreRound, scoreboard, awards,
-} from '../rules.js';
-import { PAIRS, pairsFor } from '../pairs.js';
-import { CATEGORIES, LEVELS } from '../words.js';
-import { normalize } from '../rules.js';
+} from '../src/game/rules.js';
+import { PAIRS, pairsFor } from '../src/game/pairs.js';
+import { CATEGORIES, LEVELS } from '../src/game/words.js';
+import { normalize } from '../src/game/rules.js';
 
 let fails = 0;
 const check = (cond, msg) => {

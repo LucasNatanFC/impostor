@@ -1,7 +1,7 @@
 // Anúncios e compra única (monetize.js) com plugins falsos do AdMob e da RevenueCat, sem rede.
 //   node tests/monetize.mjs
 import assert from 'node:assert/strict';
-import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText, adAudience, offerState, isLocked, freeTier, createGuestAdTracker } from '../monetize.js';
+import { createMonetize, shouldShowInterstitial, qrNeedsUnlock, priceText, adAudience, offerState, isLocked, freeTier, createGuestAdTracker } from '../src/services/monetize.js';
 
 let checks = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); checks += 1; };

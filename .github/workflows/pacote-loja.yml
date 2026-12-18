@@ -4,7 +4,7 @@
 # O que muda em relação ao APK de teste:
 # - anúncios reais do AdMob (MIGUE_LOJA=1 troca testing: true por false só dentro do pacote);
 # - pacote assinado com a chave de envio (upload key) da Play App Signing;
-# - versionCode = número desta execução (sobe sozinho a cada envio), versionName = APP_VERSION de config.js.
+# - versionCode = número desta execução (sobe sozinho a cada envio), versionName = APP_VERSION de src/services/config.js.
 #
 # Chave de envio: na primeira execução o CI cria a chave e guarda no repositório só a cópia
 # criptografada (android/chave-envio.p12.enc, AES-256 com PBKDF2), cifrada com o segredo
@@ -114,7 +114,7 @@ jobs:
       - name: Versão
         id: versao
         run: |
-          nome=$(node -e "const s=require('fs').readFileSync('config.js','utf8');const m=s.match(/APP_VERSION = '([^']+)'/);if(!m)process.exit(1);console.log(m[1])")
+          nome=$(node -e "const s=require('fs').readFileSync('src/services/config.js','utf8');const m=s.match(/APP_VERSION = '([^']+)'/);if(!m)process.exit(1);console.log(m[1])")
           echo "nome=$nome" >> "$GITHUB_OUTPUT"
           echo "codigo=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
       - name: Abrir a chave de envio
@@ -140,7 +140,7 @@ jobs:
           aab=android/app/build/outputs/bundle/release/app-release.aab
           test -f "$aab"
           jarsigner -verify "$aab" | grep -q "jar verified" || { echo "::error::O .aab não está assinado."; exit 1; }
-          unzip -p "$aab" base/assets/public/config.js > "$RUNNER_TEMP/config.js"
+          unzip -p "$aab" base/assets/public/src/services/config.js > "$RUNNER_TEMP/config.js"
           if ! grep -Eq '^ {4}testing: false,' "$RUNNER_TEMP/config.js" || grep -Eq '^ {4}testing: true,' "$RUNNER_TEMP/config.js"; then
             echo "::error::O pacote saiu com anúncios de teste."; exit 1
           fi

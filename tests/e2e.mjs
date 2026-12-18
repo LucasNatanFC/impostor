@@ -2,7 +2,7 @@
 // separado, conversando por um broker MQTT local.
 //   npm install && npm test        (usa o Chrome instalado; ou defina CHROME_PATH)
 import { setup, openWith, sleep } from './lib.mjs';
-import { poolFor } from '../words.js';
+import { poolFor } from '../src/game/words.js';
 
 const inPool = (word, cat, level) => poolFor(cat, level).some((w) => w.word === word);
 

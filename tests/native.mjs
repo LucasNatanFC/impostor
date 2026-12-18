@@ -1,6 +1,6 @@
 // Ponte com o app nativo (native.js), sem celular: o Capacitor é de mentira.
-import { SITE_URL } from '../config.js';
-import { isNative, guestOnlySite, siteBase, vibrate, share, inviteHash, launchInvite, onInvite, playAgeRange } from '../native.js';
+import { SITE_URL } from '../src/services/config.js';
+import { isNative, guestOnlySite, siteBase, vibrate, share, inviteHash, launchInvite, onInvite, playAgeRange } from '../src/services/native.js';
 
 let fails = 0;
 const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };

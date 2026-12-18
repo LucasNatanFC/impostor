@@ -1,6 +1,6 @@
 // Eventos de uso e configuração remota (metrics.js), com um Supabase de mentira e sem rede.
-import { createMetrics, cleanProps, mergeConfig, DEFAULT_CONFIG } from '../metrics.js';
-import { offerState, freeTier } from '../monetize.js';
+import { createMetrics, cleanProps, mergeConfig, DEFAULT_CONFIG } from '../src/services/metrics.js';
+import { offerState, freeTier } from '../src/services/monetize.js';
 
 let fails = 0;
 const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };

@@ -1,5 +1,5 @@
 // Firebase (firebase.js) com plugins de mentira: idade, escolha de estatísticas e erros do jogo.
-import { createFirebase, firebaseState, parseStack, cleanMessage } from '../firebase.js';
+import { createFirebase, firebaseState, parseStack, cleanMessage } from '../src/services/firebase.js';
 
 let fails = 0;
 const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };

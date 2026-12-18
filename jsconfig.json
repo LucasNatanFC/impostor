@@ -1,0 +1,18 @@
+{
+  // Checagem de tipos sem TypeScript e sem build: o TypeScript lê o JavaScript e os comentários JSDoc.
+  // Só é conferido o arquivo que começa com // @ts-check (adoção aos poucos, arquivo por arquivo).
+  // Rodar: npm run typecheck
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.js"],
+  "exclude": ["node_modules", "src/vendor", "www", "site-dist", "android", "ios"]
+}

@@ -1,8 +1,8 @@
 // Sala com QR: nome repetido ganha número, quem caiu não entra no sorteio da rodada seguinte
 // e quem só tem o link não consegue pegar a carta de outra pessoa.
 import { setup, sleep } from './lib.mjs';
-import mqtt from 'mqtt';
-import * as net from '../net.js';
+import mqtt from './mqtt-node.mjs';
+import * as net from '../src/services/net.js';
 
 const { check, phone, createRoom, join, cards, click, s, finish } = await setup();
 const lsHost = (p) => p.page.evaluate(() => JSON.parse(localStorage.getItem('impostor:anfitriao')));

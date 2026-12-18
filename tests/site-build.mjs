@@ -10,17 +10,20 @@ const out = `${root}site-dist/`;
 
 execFileSync(process.execPath, [`${root}tools/build-site.mjs`], { stdio: 'ignore' });
 console.log('Site do convite');
-check(existsSync(`${out}index.html`) && existsSync(`${out}app.js`) && existsSync(`${out}sw.js`), 'página do jogo pro convidado');
+check(existsSync(`${out}index.html`) && existsSync(`${out}src/main.js`) && existsSync(`${out}sw.js`), 'página do jogo pro convidado');
 check(existsSync(`${out}privacidade.html`), 'política de privacidade no mesmo endereço');
 check(existsSync(`${out}.well-known/assetlinks.json`) && existsSync(`${out}.well-known/apple-app-site-association`), 'App Links e Universal Links na raiz do domínio');
-const nat = readFileSync(`${out}native.js`, 'utf8');
+const nat = readFileSync(`${out}src/services/native.js`, 'utf8');
 check(/^const DEV_HOSTS = new Set\(\);/m.test(nat) && !/'localhost'/.test(nat), 'no site publicado, só convidado até no localhost');
-check(/'localhost'/.test(readFileSync(`${root}native.js`, 'utf8')), 'o repositório segue completo no localhost (testes)');
+check(/'localhost'/.test(readFileSync(`${root}src/services/native.js`, 'utf8')), 'o repositório segue completo no localhost (testes)');
 const { readdirSync } = await import('node:fs');
 const missing = [];
-for (const f of readdirSync(out).filter((n) => n.endsWith('.js'))) {
+// Todo módulo de src/ (menos as bibliotecas de terceiros): todo import relativo precisa existir na cópia.
+const jsFiles = readdirSync(out, { recursive: true }).filter((n) => n.endsWith('.js') && n.startsWith('src/') && !n.startsWith('src/vendor/'));
+check(jsFiles.includes('src/main.js') && jsFiles.some((n) => n.startsWith('src/app/')), 'o código de src/ vai junto pro site');
+for (const f of jsFiles) {
   const src = readFileSync(`${out}${f}`, 'utf8');
-  for (const m of src.matchAll(/(?:import\s[^'"]*?from\s*|import\s*\(\s*)['"](\.\/[^'"]+)['"]/g)) {
+  for (const m of src.matchAll(/(?:import\s[^'"]*?from\s*|import\s*\(\s*)['"](\.\.?\/[^'"]+)['"]/g)) {
     if (!existsSync(new URL(m[1], `file://${out}${f}`))) missing.push(`${f} -> ${m[1]}`);
   }
 }

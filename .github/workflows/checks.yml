@@ -1,0 +1,36 @@
+# Verificação de código: lint, tipos e testes (com Chrome) em todo pull request e na main.
+# Os workflows de APK, loja e site continuam rodando os testes de novo antes de gerar o pacote.
+name: Verificação
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, tipos e testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Lint (ESLint)
+        run: npm run lint
+      - name: Tipos (arquivos com // @ts-check)
+        run: npm run typecheck
+      - name: Testes
+        run: npm test
+        env:
+          CHROME_PATH: /usr/bin/google-chrome

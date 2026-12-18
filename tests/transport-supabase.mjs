@@ -3,9 +3,9 @@
 // mensagens, Presence com entrada e saída). Confere o mesmo contrato do transporte MQTT:
 // quem chega recebe o que estaria guardado, a carta só chega ao dono e a despedida
 // chega quando alguém cai sem avisar.
-import { openSupabaseRoom, SUPABASE_SERVER } from '../transport-supabase.js';
-import { openRoom, isKnownServer } from '../transport.js';
-import { randomId } from '../net.js';
+import { openSupabaseRoom, SUPABASE_SERVER } from '../src/services/transport-supabase.js';
+import { openRoom, isKnownServer } from '../src/services/transport.js';
+import { randomId } from '../src/services/net.js';
 
 let fails = 0;
 const check = (cond, msg) => {

@@ -1,7 +1,7 @@
 // Confere a lista de palavras: cada tema tem os 4 níveis, com pelo menos 20 palavras em cada,
 // sem palavra repetida dentro do mesmo tema e sem espaços sobrando.
-import { CATEGORIES, LEVELS, poolFor, ALL, isAdultCat } from '../words.js';
-import { pairsFor } from '../pairs.js';
+import { CATEGORIES, LEVELS, poolFor, ALL, isAdultCat } from '../src/game/words.js';
+import { pairsFor } from '../src/game/pairs.js';
 
 const MIN = 20;
 let fails = 0;

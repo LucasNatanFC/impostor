@@ -2,12 +2,12 @@
 // e fica de fora (não recebe palavra, não vota, mas sabe quem é o impostor).
 //   npm install && npm test
 import { setup, openWith, sleep } from './lib.mjs';
-import { poolFor } from '../words.js';
+import { poolFor } from '../src/game/words.js';
 
 const {
   check, phone, shot, click, text, waitText, createRoom, join, waitCard, cards, checkRound,
   listen, optionNames, vote, waitVoted, verdictOf, tallyOf, finish,
-  guess, wordHidden, verdictNow, waitVerdict, rule, waitScore,
+  guess, wordHidden, waitVerdict, rule, waitScore,
 } = await setup();
 
 // Espera a rodada n ter um juiz definido em todos os celulares: só ele vê o formulário,

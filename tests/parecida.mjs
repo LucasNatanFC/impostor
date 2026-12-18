@@ -2,8 +2,8 @@
 // com a da roda e não sabe que é o impostor.
 //   npm install && npm test
 import { setup, sleep } from './lib.mjs';
-import { pairsFor } from '../pairs.js';
-import { normalize } from '../rules.js';
+import { pairsFor } from '../src/game/pairs.js';
+import { normalize } from '../src/game/rules.js';
 
 const {
   check, phone, shot, click, text, waitText, createRoom, join, cards, vote, waitVoted, verdictOf,

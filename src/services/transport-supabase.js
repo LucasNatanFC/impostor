@@ -10,7 +10,7 @@
 //     e a despedida não é entregue.
 // Tudo que passa aqui já vai cifrado pelo app; o Supabase só repassa.
 
-import { RealtimeClient } from './vendor/realtime.esm.js';
+import { RealtimeClient } from '../vendor/realtime.esm.js';
 import { randomId } from './net.js';
 
 export const SUPABASE_SERVER = 'sb';

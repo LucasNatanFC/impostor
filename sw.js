@@ -1,6 +1,6 @@
 // Service worker simples: sempre busca a versão mais nova na rede e guarda uma cópia
 // para abrir sem internet. No site só o convidado entra numa sala (precisa de internet); o jogo completo é no app.
-const CACHE = 'impostor-v16';
+const CACHE = 'impostor-v17';
 
 self.addEventListener('install', () => self.skipWaiting());
 

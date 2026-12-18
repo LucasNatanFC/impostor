@@ -1,0 +1,78 @@
+// Trancas do Migué Completo nas telas (só no app).
+import { CATEGORIES, ALL, LEVELS, DEFAULT_LEVEL, levelOf, isAdultCat, shownCatId } from '../../game/words.js';
+import { joinNames } from '../../game/rules.js';
+import { freeTier } from '../../services/monetize.js';
+import { esc } from '../core.js';
+import { S, money, track } from '../state.js';
+import { toast } from '../render.js';
+import { buyComplete, offerSheet, restoreComplete, videoFailText } from '../premium.js';
+
+const LOCK_SVG = '<svg class="lock" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 7V5a3 3 0 0 1 6 0v2h.5A1.5 1.5 0 0 1 13 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-5A1.5 1.5 0 0 1 4.5 7H5Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z"/></svg>';
+
+// Chip de tema ou dificuldade: trancado mostra o cadeado e, ao tocar, a oferta.
+function chip(kind, id, label, pressed, attr, extra = '') {
+  const locked = money.locked(kind, id);
+  const name = locked ? ` aria-label="${esc(label)}, do Migué Completo"` : '';
+  return `<button class="chip${extra ? ` ${extra}` : ''}${locked ? ' chip--locked' : ''}" type="button" ${attr}="${id}"${locked ? ' data-locked' : ''}${name} aria-pressed="${pressed}">${locked ? LOCK_SVG : ''}${label}</button>`;
+}
+const lockAttr = (kind, id) => (money.locked(kind, id) ? 'data-locked' : '');
+const lockNote = (kind, id) => (money.locked(kind, id) ? ` <span class="lock-tag">${LOCK_SVG}Completo</span>` : '');
+
+// Nome do que está trancado e a concordância ("liberado" ou "liberada").
+const LOCK_NAME = {
+  cat: (id) => [`O tema ${CATEGORIES.find((c) => c.id === id)?.label || id}`, 'liberado'],
+  level: (id) => [`O nível ${LEVELS.find((l) => l.id === id)?.label || id}`, 'liberado'],
+  mode: (id) => (id === 'judge' ? ['O modo juiz', 'liberado'] : ['A palavra parecida', 'liberada']),
+};
+
+// Toque em algo trancado: oferta com compra ou vídeo que libera só isso até fechar o app.
+async function unlockFeature(kind, id) {
+  track('lock_tap', { kind, item: id });
+  const [what, done] = LOCK_NAME[kind](id);
+  const ret = await offerSheet({
+    title: `${what} é do Migué Completo`,
+    lead: money.canBuy()
+      ? 'Compre uma vez e libere tudo, ou assista um vídeo pra liberar só isso até fechar o app.'
+      : 'Assista um vídeo pra liberar só isso até fechar o app.',
+    watch: 'Assistir um vídeo e liberar',
+    from: `lock_${kind}`,
+  });
+  if (ret?.startsWith('buy')) return buyComplete(`lock_${kind}`, ret);
+  if (ret === 'restore') { await restoreComplete(); return !money.locked(kind, id); }
+  if (ret === 'watch') {
+    const res = await money.watchToUnlock(`${kind}:${id}`);
+    if (res === 'ok') { toast(`${what} está ${done} até você fechar o app.`); return true; }
+    toast(res === 'cancelled' ? 'O vídeo fechou antes do fim, então não liberou.' : videoFailText(res));
+  }
+  return false;
+}
+
+// Antes de começar: opção trancada que ficou salva (liberada por vídeo numa sessão anterior)
+// volta pra uma grátis, com aviso. Devolve false quando mudou algo, pra pessoa ver antes de começar.
+function freeCheck(st, set) {
+  // Configuração antiga com o tema Festa +18: vira Festa (as palavras de bebida entram só quando a idade deixa).
+  if (isAdultCat(st.cat)) set('cat', shownCatId(st.cat));
+  const changed = [];
+  if (money.locked('cat', st.cat)) { set('cat', ALL.id); changed.push('o tema'); }
+  if (money.locked('level', levelOf(st.level))) { set('level', freeTier(S.config).levels.includes(DEFAULT_LEVEL) ? DEFAULT_LEVEL : freeTier(S.config).levels[0] || DEFAULT_LEVEL); changed.push('a dificuldade'); }
+  if (st.similar && money.locked('mode', 'similar')) { set('similar', false); changed.push('a palavra parecida'); }
+  if (st.judge && money.locked('mode', 'judge')) { set('judge', false); changed.push('o modo juiz'); }
+  if (!changed.length) return true;
+  toast(`Sem o Migué Completo, mudei ${joinNames(changed)}. Confira e comece de novo.`);
+  return false;
+}
+
+// Sala com QR no modo grátis: avisa o limite antes, e não só na hora de começar.
+function limitNote(n) {
+  if (!money.qrLimited()) return '';
+  const max = money.qrMax();
+  if (n <= max) return `<p class="muted note" data-limit>A sala grátis vai até ${max} pessoas.</p>`;
+  return `<div class="limit-box" data-limit role="status">
+      <p>Com ${n} pessoas, a sala passou do limite grátis de ${max}. Pra começar, libere a sala ou toque em <strong>tirar</strong> em alguém.</p>
+      <button class="btn btn-ghost btn-small" type="button" data-act="unlock">Liberar a sala</button>
+    </div>`;
+}
+
+export {
+  chip, freeCheck, limitNote, lockAttr, lockNote, unlockFeature,
+};

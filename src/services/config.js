@@ -1,3 +1,4 @@
+// @ts-check
 // Configuração pública do app. Tudo aqui vai para o celular de qualquer jogador,
 // então só entra o que pode ser público: nunca chave secreta, senha ou keystore.
 

@@ -88,7 +88,7 @@ npm run cap:ios       # o mesmo pro Xcode
 
 - **Identificador do app:** `com.jubart.impostor` (em `capacitor.config.json`). É provisório e fica fixo depois da primeira publicação nas lojas.
 - **Dentro do app** a tela fica acesa o tempo todo, só em pé, a vibração usa o motor do celular, o compartilhar usa a folha do sistema e o service worker não roda (os arquivos já estão no celular).
-- **Convites feitos no app** apontam pro site público (`SITE_URL` em `config.js`), nunca pra `localhost`. O site precisa estar na mesma versão do app, senão os dois não se entendem.
+- **Convites feitos no app** apontam pro site público (`SITE_URL` em `src/services/config.js`), nunca pra `localhost`. O site precisa estar na mesma versão do app, senão os dois não se entendem.
 - **QR que abre o app:** o Android já tem o filtro do link no `AndroidManifest.xml`. Falta publicar os arquivos de `well-known/` no domínio do convite (veja `well-known/LEIA.md`) e, no iOS, ligar Associated Domains no Xcode.
 
 ## Como funciona por dentro
@@ -100,29 +100,32 @@ npm run cap:ios       # o mesmo pro Xcode
 | Arquivo | O que é |
 | --- | --- |
 | `index.html`, `styles.css` | página e visual (post-its numa mesa escura, cores da Tríade neon; sem modo claro) |
-| `DESIGN.md` | cores, fontes e os motivos de cada escolha |
-| `app.js` | telas e fluxo do jogo (anfitrião, jogadores e modo de um celular) |
-| `metrics.js` | eventos de uso (tabela `app_events`, sem nome, palavra ou localização; o aparelho é um número aleatório) e configuração remota (tabela `app_config`: limite do QR grátis, ritmo dos anúncios, preço), com fila pra quando está sem internet |
-| `monetize.js` | anúncios e compra única (só no app Android na v1; no iPhone fica desligado até configurar o ID do AdMob e a chave da App Store): consentimento do Google antes de qualquer anúncio, intersticial entre partidas no ritmo do `app_config`, vídeo com prêmio pra sala com QR acima do limite grátis, compra "Migué Completo" pela RevenueCat e restaurar compra. No site não faz nada |
-| `native.js` | ponte com o app nativo: vibração, compartilhar, barra de status e convite que abre o app (no navegador cai no jeito web) |
-| `rules.js` | regras sem tela: contagem de votos (no celular ou apontando o dedo), palpite, resultado, placar e prêmios |
-| `local.js` | modo de um celular, sem tela e sem internet: roda, opções, passar o celular, votos, palpite e placar |
-| `random.js` | sorteios justos (impostor, palavra, quem começa) |
-| `transport.js` | camada de transporte: como os celulares da sala trocam mensagens (Supabase Realtime, com os brokers MQTT de reserva; o resto do app não sabe qual serviço está por baixo) |
-| `transport-supabase.js` | transporte pelo Supabase Realtime (Broadcast e Presence) |
-| `config.js` | configuração pública: endereço do Supabase, chave publicável (nunca chave secreta), endereço público do jogo pros convites e `MONETIZE` (IDs do AdMob e chave pública da RevenueCat) |
-| `net.js` | conexão MQTT e criptografia |
-| `words.js` | palavras por tema e nível de dificuldade |
-| `pairs.js` | pares de palavras parecidas, por tema e nível |
+| `docs/DESIGN.md` | cores, fontes e os motivos de cada escolha |
+| `docs/ARQUITETURA.md` | como o código está organizado, as regras de dependência e os próximos passos de boas práticas |
+| `docs/REFATORACAO.md` | a reorganização de dezembro de 2026: antes e depois, como foi feita, ganhos esperados e boas práticas |
+| `src/main.js` | ponto de entrada: abre o jogo no modo certo (sala, convite, celular só) e liga o botão voltar do Android |
+| `src/app/` | telas e fluxo do jogo, um módulo por assunto (anfitrião, convidado, celular só, telas, menus, loja). Veja [docs/ARQUITETURA.md](docs/ARQUITETURA.md) |
+| `src/services/metrics.js` | eventos de uso (tabela `app_events`, sem nome, palavra ou localização; o aparelho é um número aleatório) e configuração remota (tabela `app_config`: limite do QR grátis, ritmo dos anúncios, preço), com fila pra quando está sem internet |
+| `src/services/monetize.js` | anúncios e compra única (só no app Android na v1; no iPhone fica desligado até configurar o ID do AdMob e a chave da App Store): consentimento do Google antes de qualquer anúncio, intersticial entre partidas no ritmo do `app_config`, vídeo com prêmio pra sala com QR acima do limite grátis, compra "Migué Completo" pela RevenueCat e restaurar compra. No site não faz nada |
+| `src/services/native.js` | ponte com o app nativo: vibração, compartilhar, barra de status e convite que abre o app (no navegador cai no jeito web) |
+| `src/game/rules.js` | regras sem tela: contagem de votos (no celular ou apontando o dedo), palpite, resultado, placar e prêmios |
+| `src/game/local.js` | modo de um celular, sem tela e sem internet: roda, opções, passar o celular, votos, palpite e placar |
+| `src/game/random.js` | sorteios justos (impostor, palavra, quem começa) |
+| `src/services/transport.js` | camada de transporte: como os celulares da sala trocam mensagens (Supabase Realtime, com os brokers MQTT de reserva; o resto do app não sabe qual serviço está por baixo) |
+| `src/services/transport-supabase.js` | transporte pelo Supabase Realtime (Broadcast e Presence) |
+| `src/services/config.js` | configuração pública: endereço do Supabase, chave publicável (nunca chave secreta), endereço público do jogo pros convites e `MONETIZE` (IDs do AdMob e chave pública da RevenueCat) |
+| `src/services/net.js` | conexão MQTT e criptografia |
+| `src/game/words.js` | palavras por tema e nível de dificuldade |
+| `src/game/pairs.js` | pares de palavras parecidas, por tema e nível |
 | `manifest.webmanifest`, `sw.js`, `icons/` | instalar como app no celular |
-| `vendor/` | [MQTT.js](https://github.com/mqttjs/MQTT.js), [realtime-js](https://github.com/supabase/supabase-js) do Supabase e [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) |
+| `src/vendor/` | [MQTT.js](https://github.com/mqttjs/MQTT.js), [realtime-js](https://github.com/supabase/supabase-js) do Supabase e [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) |
 | `fonts/` | Shantell Sans e Atkinson Hyperlegible Next (licença OFL) |
 | `tests/` | servidor local e testes (`contrast.mjs` do contraste das cores nos dois modos, `words.mjs` das palavras, `rules.mjs` das regras e dos pares, `local.mjs` do modo de um celular do começo ao fim, `native.mjs` da ponte com o app nativo, `metrics.mjs` dos eventos e da configuração remota com um Supabase falso, `transport.mjs` da camada de transporte no MQTT, `transport-supabase.mjs` do transporte Supabase com um Realtime falso, sem rede, `e2e.mjs` do jogo, `juiz.mjs` do modo juiz, `parecida.mjs` da palavra parecida) |
 | `tools/migue-icons.py`, `tools/android-icons.py` | geram o ícone do Migué (o É com sorriso nervoso), a imagem do convite e o ícone e a abertura do Android |
 | `tools/android-icons.py` | gera o ícone e a tela de abertura do Android a partir de `icons/` (precisa do Pillow e do NumPy) |
 | `supabase/migrations/` | tabelas `app_events` e `app_config` do projeto Supabase só do Impostor, com as regras de acesso |
 | `.github/workflows/apk-teste.yml` | a cada push na branch `apk-teste`, roda os testes com Chrome e gera um APK de teste (debug) anexado numa versão de teste do GitHub |
-| `tools/build-web.mjs` | junta os arquivos do site em `www/` pro app nativo |
+| `tools/build-web.mjs` | junta a página e `src/` em `www/` pro app nativo |
 | `capacitor.config.json`, `android/`, `ios/` | app nativo (Capacitor) |
 | `well-known/` | modelos dos arquivos que fazem o QR abrir o app |
 | `privacidade.html` | política de privacidade (rascunho: faltam a data da publicação, o tempo de guarda e onde fica a opção de anúncios) |
@@ -130,28 +133,35 @@ npm run cap:ios       # o mesmo pro Xcode
 
 ## Rodar e testar no computador
 
-Precisa de Node 18+ e do Google Chrome instalado (ou da variável `CHROME_PATH` apontando pro Chrome/Chromium).
+Precisa do Node 24 (o mesmo do CI; está no `.nvmrc`) e do Google Chrome instalado (ou da variável `CHROME_PATH` apontando pro Chrome/Chromium).
 
 ```bash
 npm install
 npm run dev   # app em http://127.0.0.1:8080/?broker=ws://127.0.0.1:9001 (broker local)
-npm test      # simula o anfitrião e mais 4 ou 5 jogadores e confere o jogo inteiro
+npm test           # todos os testes, um arquivo por vez, com limite de tempo e resumo no fim
+npm run test:unit  # só os rápidos (regras, palavras, build, serviços), sem Chrome
+npm run test:e2e   # o jogo inteiro no Chrome: anfitrião e mais 4 ou 5 jogadores
+npm run lint       # regras de código (ESLint)
+npm run typecheck  # tipos nos arquivos com // @ts-check
+npm run check      # lint, tipos e testes: o mesmo que o CI roda em cada pull request
 ```
+
+Pra rodar só alguns arquivos: `node tests/run.mjs juiz rules`.
 
 O teste confere: entrada pelo convite, um impostor por rodada (e dois com 6 pessoas), mesma palavra pra todo o resto, quem começa, palavra nova a cada rodada, votação (roda acerta, roda erra, empate, mudar o voto, não votar em si mesmo, recarregar no meio, circular até 2 nomes com 2 impostores, pegar os dois ou só um), palpite do impostor com a palavra escondida (chute certo, errado, sem acento, "valeu" e "não valeu", dois impostores chutando sem ver o chute do outro), placar, tirar alguém e deixar voltar, quem chega atrasado não vota, sair, encerrar a sala e se dá pra espiar cartas ou votos pelo broker (não dá). O do modo juiz confere o sorteio e o rodízio do juiz, a palavra e o tema escritos por ele, a sugestão, passar a vez, sortear outro juiz, o anfitrião como juiz, tirar o juiz no meio da escolha, a votação sem o juiz, o juiz decidindo se o palpite vale e o sigilo da palavra dele. O da palavra parecida confere que o impostor recebe a outra palavra do par sem saber, o juiz escrevendo as duas e a revelação com as duas. O das regras confere as contas do placar, os prêmios e os mais de 600 pares.
 
 ## Personalizar
 
-- **Palavras:** edite as listas em `words.js`. Cada tema tem uma lista por nível (`facil`, `medio`, `dificil`, `impossivel`). O `npm test` avisa se uma palavra repetir dentro do tema ou se um nível ficar com menos de 20.
+- **Palavras:** edite as listas em `src/game/words.js`. Cada tema tem uma lista por nível (`facil`, `medio`, `dificil`, `impossivel`). O `npm test` avisa se uma palavra repetir dentro do tema ou se um nível ficar com menos de 20.
 - **Cores e fontes:** variáveis no topo de `styles.css`.
 - **Ícones e imagem do convite:** `python3 tools/migue-icons.py` gera tudo em `icons/` e `python3 tools/android-icons.py` passa pro Android (precisa de `pip install pillow numpy fonttools brotli`). Depois de mudar um ícone, aumente o `?v=` nos endereços em `manifest.webmanifest` e `index.html` (senão o celular de quem já instalou continua com o antigo). Se publicar em outro endereço, troque o `og:image` em `index.html`.
-- **Servidor de mensagens:** lista `BROKERS` em `net.js`. Para colocar um novo, acrescente no fim da lista (a posição faz parte dos convites). Sala nova tenta primeiro o Supabase (`config.js`); se ele não responder em 6 segundos, usa esses brokers. Com `url` ou `key` vazios em `config.js`, o app usa só o MQTT.
-- **Pares de palavras parecidas:** edite `pairs.js` (um par `['palavra', 'parecida']` por linha, no tema e nível). O `npm test` avisa se um nível ficar com menos de 12 pares ou se um par repetir.
-- **Pontos do placar:** `POINTS` no topo de `rules.js`.
-- **Anúncios e compra (`MONETIZE` em `config.js`):** enquanto `admob.testing` for `true`, o app só usa os anúncios de teste do Google (nunca clique no anúncio real do próprio app, a conta pode ser suspensa). Os blocos reais (`admob.live`) e o ID do app Migué (`admob_app_id` em `android/app/src/main/res/values/strings.xml`) já estão preenchidos; pra valer, só no pacote da loja, mude `testing` pra `false`. A compra só aparece com `revenuecat.androidKey` preenchida (chave pública `goog_…`, nunca a secreta) e com o produto não consumível `impostor_completo` ligado ao direito `Completo` na RevenueCat.
-- **Configuração remota:** mude uma linha da tabela `app_config` no Supabase (`qr_free_max_players`, `ad_interstitial`, `price_brl`) e o app usa o valor novo na próxima abertura, sem publicar versão. Valor fora do esperado é ignorado e vale o padrão de `metrics.js`.
-- **Eventos de uso:** `track('nome_do_evento', { ... })` em `app.js`. Só números, sim/não e textos curtos; nunca nome de jogador nem a palavra. Mudou o que é coletado, atualize a política de privacidade e os formulários das lojas.
+- **Servidor de mensagens:** lista `BROKERS` em `src/services/net.js`. Para colocar um novo, acrescente no fim da lista (a posição faz parte dos convites). Sala nova tenta primeiro o Supabase (`src/services/config.js`); se ele não responder em 6 segundos, usa esses brokers. Com `url` ou `key` vazios em `src/services/config.js`, o app usa só o MQTT.
+- **Pares de palavras parecidas:** edite `src/game/pairs.js` (um par `['palavra', 'parecida']` por linha, no tema e nível). O `npm test` avisa se um nível ficar com menos de 12 pares ou se um par repetir.
+- **Pontos do placar:** `POINTS` no topo de `src/game/rules.js`.
+- **Anúncios e compra (`MONETIZE` em `src/services/config.js`):** enquanto `admob.testing` for `true`, o app só usa os anúncios de teste do Google (nunca clique no anúncio real do próprio app, a conta pode ser suspensa). Os blocos reais (`admob.live`) e o ID do app Migué (`admob_app_id` em `android/app/src/main/res/values/strings.xml`) já estão preenchidos; pra valer, só no pacote da loja, mude `testing` pra `false`. A compra só aparece com `revenuecat.androidKey` preenchida (chave pública `goog_…`, nunca a secreta) e com o produto não consumível `impostor_completo` ligado ao direito `Completo` na RevenueCat.
+- **Configuração remota:** mude uma linha da tabela `app_config` no Supabase (`qr_free_max_players`, `ad_interstitial`, `price_brl`) e o app usa o valor novo na próxima abertura, sem publicar versão. Valor fora do esperado é ignorado e vale o padrão de `src/services/metrics.js`.
+- **Eventos de uso:** `track('nome_do_evento', { ... })` (vem de `app/state.js`). Só números, sim/não e textos curtos; nunca nome de jogador nem a palavra. Mudou o que é coletado, atualize a política de privacidade e os formulários das lojas.
 
 ## Próximos passos
 
-O que ainda não dá pra fazer sem servidor próprio, conta na loja ou mais decisões (ranking geral, contas, broker próprio, Play Store, propaganda) está em [PROXIMOS-PASSOS.md](PROXIMOS-PASSOS.md).
+O que ainda não dá pra fazer sem servidor próprio, conta na loja ou mais decisões (ranking geral, contas, broker próprio, Play Store, propaganda) está em [docs/PROXIMOS-PASSOS.md](docs/PROXIMOS-PASSOS.md).

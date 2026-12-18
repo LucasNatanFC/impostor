@@ -24,7 +24,7 @@ Os brokers públicos (EMQX, HiveMQ e Mosquitto) são gratuitos e compartilhados 
 
 O que seria preciso:
 - um broker dedicado (EMQX Cloud e HiveMQ Cloud têm planos gratuitos pequenos e planos pagos);
-- trocar a lista `BROKERS` em `net.js`, acrescentando o novo no fim da lista.
+- trocar a lista `BROKERS` em `src/services/net.js`, acrescentando o novo no fim da lista.
 
 ### Sala que não depende do celular do anfitrião
 Se o celular de quem criou a sala descarregar ou fechar o navegador, a partida fica parada até ele voltar. Os outros veem o aviso "sem conexão". Com um servidor guardando o estado da sala, qualquer pessoa poderia assumir o lugar de anfitrião.

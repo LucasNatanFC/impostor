@@ -21,7 +21,7 @@ Os concorrentes costumam ir de fundo preto com vermelho neon ("suspense") ou de 
 
 ## Tokens
 
-Ficam no começo de `styles.css`.
+Ficam no começo de `styles.css` (na raiz do projeto).
 
 | Token | Cor | Uso |
 | --- | --- | --- |

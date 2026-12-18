@@ -8,11 +8,11 @@
 
 // A biblioteca MQTT (o maior arquivo do jogo) só baixa se o Supabase não responder.
 let mqttLib = null;
-export const loadMqtt = () => (mqttLib ??= import('./vendor/mqtt.esm.js').then((m) => m.default).catch((err) => {
+export const loadMqtt = () => (mqttLib ??= import('../vendor/mqtt.esm.js').then((m) => m.default).catch((err) => {
   mqttLib = null; // deixa tentar de novo na próxima conexão
   throw err;
 }));
-import { randomId } from './random.js';
+import { randomId } from '../game/random.js';
 
 // Brokers públicos, em ordem de preferência. O anfitrião usa o primeiro que responder,
 // e o índice escolhido vai no convite para todo mundo usar o mesmo.
@@ -46,7 +46,7 @@ export function unb64u(str) {
 }
 
 // Sorteios ficam em random.js (o modo de um celular usa sem carregar a conexão).
-export { randomId, randInt, shuffle } from './random.js';
+export { randomId, randInt, shuffle } from '../game/random.js';
 
 // ---------- criptografia ----------
 
