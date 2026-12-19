@@ -6,7 +6,7 @@ name: APK de teste
 
 on:
   push:
-    branches: [apk-teste, monetizacao, qa-apk15]
+    branches: [apk-teste, monetizacao, qa-apk15, apk-teste-idioma]
 
 permissions:
   contents: read
