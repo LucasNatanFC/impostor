@@ -35,6 +35,7 @@ eq(priceText('9,90 €', 19.9, false), '9,90 €', 'preço da loja em euro, fora
   eq(offerState(CFG).fullBrl, 19.9, 'o price_brl antigo (7,90) não vale mais');
   const p = offerState(promo, at('2027-01-12T23:59:00-03:00'));
   ok(p.promo && p.promoBrl === 9.9 && p.until === '12/01', 'último dia da promoção, à noite em Brasília');
+  ok(JSON.stringify(p.untilDate) === JSON.stringify({ y: 2027, m: 1, d: 12, year: false }), 'a data vai também em partes, pra tela escrever no idioma dela');
   ok(!offerState(promo, at('2027-01-13T00:00:00-03:00')).promo, 'dia seguinte: acabou');
   ok(!offerState({ offer: { promo_until: 'amanhã' } }).promo, 'data inválida: sem promoção');
   ok(!offerState({ offer: { promo_until: '2027-01-12', promo_brl: 25 } }, at('2027-01-01T12:00:00Z')).promo, 'promoção maior que o cheio é ignorada');

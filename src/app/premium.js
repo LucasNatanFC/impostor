@@ -5,7 +5,7 @@ import { S, money, shownCats, track } from './state.js';
 import { schedulePublish } from './host.js';
 import { render, toast } from './render.js';
 import { sheet } from './sheets.js';
-import { t } from '../i18n/index.js';
+import { getLang, locale, t } from '../i18n/index.js';
 
 function completeBlock() {
   if (!money.available()) return '';
@@ -26,8 +26,17 @@ function completeBlock() {
 // Texto do botão de compra: com o preço quando há, senão sem número.
 const buyLabel = () => {
   const p = money.price();
-  return p ? `Comprar por ${p}` : t('Comprar o Migué Completo');
+  return p ? t('Comprar por {preco}', { preco: p }) : t('Comprar o Migué Completo');
 };
+
+// Último dia da promoção no formato do idioma: 12/01 em português, Jan 12 em inglês.
+function untilText(o) {
+  const u = o.untilDate;
+  if (!u) return o.until;
+  const opts = getLang() === 'en' ? { month: 'short', day: 'numeric' } : { day: '2-digit', month: '2-digit' };
+  if (u.year) opts.year = 'numeric';
+  return new Intl.DateTimeFormat(locale(), { ...opts, timeZone: 'UTC' }).format(new Date(Date.UTC(u.y, u.m - 1, u.d)));
+}
 
 // O que vem no Migué Completo, com o preço da hora. Na promoção, o preço cheio aparece riscado
 // e a data de fim aparece sempre (sem contagem regressiva).
@@ -44,10 +53,10 @@ function offerBox() {
   let price = nowLine;
   if (o.promo && o.kind === 'sale') {
     price = `${now && full ? `<p class="offer-price" data-offer-price><s data-offer-full><span class="sr-only">${t('de')} </span>${esc(full)}</s> <strong><span class="sr-only">${t('por')} </span>${esc(now)}</strong></p>` : nowLine}
-       ${now ? `<p class="offer-until" data-offer-until>${t('{oferta} até {data}.', { oferta: esc(o.label), data: o.until })}</p>` : ''}`;
+       ${now ? `<p class="offer-until" data-offer-until>${t('{oferta} até {data}.', { oferta: esc(o.label), data: esc(untilText(o)) })}</p>` : ''}`;
   } else if (o.promo) {
     price = `${nowLine}
-       ${now ? `<p class="offer-until" data-offer-until>${t('{oferta} até {data}.', { oferta: esc(o.label), data: o.until })}${full ? ` ${t('Depois, {preco}.', { preco: esc(full) })}` : ''}</p>` : ''}`;
+       ${now ? `<p class="offer-until" data-offer-until>${t('{oferta} até {data}.', { oferta: esc(o.label), data: esc(untilText(o)) })}${full ? ` ${t('Depois, {preco}.', { preco: esc(full) })}` : ''}</p>` : ''}`;
   }
   return `<p class="offer-name">${t('Migué Completo')}</p>
     ${price}

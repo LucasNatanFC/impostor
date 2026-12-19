@@ -6,7 +6,7 @@ import EN from '../src/i18n/en.js';
 import { t, joinList, langOf, deviceLang, getLang } from '../src/i18n/index.js';
 import { LEVELS, CATEGORIES, levelsFor, categoriesFor, poolFor, labelFor, ALL } from '../src/game/words.js';
 import { PAIRS, pairsByLang, pairsFor } from '../src/game/pairs.js';
-import { normalize, joinNames } from '../src/game/rules.js';
+import { normalize, joinNames, guessMatches } from '../src/game/rules.js';
 
 let fails = 0;
 let oks = 0;
@@ -66,7 +66,7 @@ for (const c of enCats) {
     const ps = new Set();
     for (const p of pairs) {
       check(p.length === 2 && p.every((x) => x && x === x.trim()), `${c.label} / ${id}: par mal escrito ${JSON.stringify(p)}`);
-      check(normalize(p[0]) !== normalize(p[1]), `${c.label} / ${id}: par com palavras iguais ${p.join(' / ')}`);
+      check(!guessMatches(p[0], p[1]), `${c.label} / ${id}: par que o palpite aceita como a mesma palavra ${p.join(' / ')}`);
       const k = p.map(normalize).sort().join('|');
       check(!ps.has(k), `${c.label} / ${id}: par repetido ${p.join(' / ')}`);
       ps.add(k);

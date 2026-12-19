@@ -97,6 +97,8 @@ export function offerState(cfg, now = Date.now()) {
     fullBrl: full,
     promoBrl,
     until: promo ? `${m[3]}/${m[2]}${y !== thisYear ? `/${y}` : ''}` : null,
+    // A mesma data em partes, pra tela escrever no formato do idioma ("Jan 12" em inglês).
+    untilDate: promo ? { y, m: mo, d, year: y !== thisYear } : null,
     label: String(o.promo_label || (kind === 'launch' ? 'Preço de lançamento' : 'Promoção')).slice(0, 40),
   };
 }

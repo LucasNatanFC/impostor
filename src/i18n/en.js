@@ -435,6 +435,7 @@ export default {
   'Pronto! O Migué Completo está ativo neste celular.': 'Done! Migué Complete is active on this phone.',
   'Restaurar compra': 'Restore purchase',
   'Comprar o Migué Completo': 'Buy Migué Complete',
+  'Comprar por {preco}': 'Buy for {preco}',
   'de': 'was',
   'por': 'now',
   '{oferta} até {data}.': '{oferta} until {data}.',

@@ -84,8 +84,10 @@ export function guessMatches(guess, word) {
   const w = normalize(word);
   if (!g || !w) return false;
   if (g === w) return true;
-  const sing = (x) => x.replace(/(es|s)$/, '');
-  return sing(g) === sing(w);
+  // Plural tirando "s" (cakes → cake, capivaras → capivara) ou "es" (flores → flor, boxes → box).
+  const forms = (x) => new Set([x, x.replace(/s$/, ''), x.replace(/es$/, '')]);
+  const gs = forms(g);
+  return [...forms(w)].some((x) => x && gs.has(x));
 }
 
 // Vale a decisão de quem confere (anfitrião ou juiz); sem decisão, vale a conferência automática.

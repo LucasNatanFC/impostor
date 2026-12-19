@@ -693,7 +693,7 @@ async function takeGuess(id, text) {
   const r = S.host?.round;
   if (r?.phase !== 'guess' || !r.guessers.includes(id) || r.guesses[id]) return;
   const txt = cleanWord(text);
-  if (!t) return;
+  if (!txt) return;
   r.guesses[id] = { text: txt, ok: guessMatches(txt, r.word) };
   saveHost();
   if (!(await maybeFinishGuess())) {
